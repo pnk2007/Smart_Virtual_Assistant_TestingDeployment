@@ -1,0 +1,77 @@
+# ==========================================
+# 1. SECRETS & CREDENTIALS (CRITICAL - R7)
+# ==========================================
+# Never commit real API keys or environment configs!
+# Note: .env.example IS tracked so teammates have a template.
+.env
+.env.local
+.env.*.local
+secrets.toml
+.streamlit/secrets.toml
+*.pem
+*.key
+credentials.json
+
+# ==========================================
+# 2. PYTHON CACHE & VIRTUAL ENVIRONMENTS
+# ==========================================
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Virtual environments (each member creates their own locally)
+.venv/
+venv/
+env/
+ENV/
+
+# Distribution / packaging
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# ==========================================
+# 3. TESTING & EVALUATION CACHES
+# ==========================================
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+.mypy_cache/
+.ruff_cache/
+
+# ==========================================
+# 4. DATABASES & LOCAL RUNTIME DATA
+# ==========================================
+# Ignore local runtime databases or vector store caches,
+# while keeping your tracked sample JSON files in data/
+*.db
+*.sqlite
+*.sqlite3
+chroma_db/
+faiss_index/
+
+# Temporary runtime logs (keep official evaluation results in evaluation/results/)
+*.log
+logs/
+tmp/
+temp/
+
+# ==========================================
+# 5. IDE & OPERATING SYSTEM JUNK FILES
+# ==========================================
+# VS Code (ignore personal settings, keep shared if needed)
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# macOS & Windows system files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Jupyter Notebooks checkpoints (if used for prototyping)
+.ipynb_checkpoints/
