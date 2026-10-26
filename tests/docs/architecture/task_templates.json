@@ -1,0 +1,36 @@
+{
+  "study_templates": [
+    {
+      "template_id": "TPL_OOP_LAB",
+      "keywords": ["bài lab", "oop", "hướng đối tượng", "c++"],
+      "recommended_hours": 4.0,
+      "session_split": "2 buổi x 2 giờ",
+      "provenance": "Dựa trên thống kê thời gian hoàn thành trung bình của 150 sinh viên khóa trước tại Khoa CNTT",
+      "metadata_version": "v1.2"
+    },
+    {
+      "template_id": "TPL_DSA_MIDTERM",
+      "keywords": ["ôn thi", "giữa kỳ", "dsa", "cấu trúc dữ liệu"],
+      "recommended_hours": 6.0,
+      "session_split": "3 buổi x 2 giờ",
+      "provenance": "Đề xuất chính thức từ Giảng viên phụ trách học phần Cấu trúc Dữ liệu & Giải thuật",
+      "metadata_version": "v2.0"
+    },
+    {
+      "template_id": "TPL_NETWORKING_READING",
+      "keywords": ["đọc slide", "mạng máy tính", "tcp/ip", "subnetting"],
+      "recommended_hours": 2.0,
+      "session_split": "1 buổi x 2 giờ",
+      "provenance": "Tổng hợp từ khối lượng trang tài liệu lý thuyết chuẩn quy đổi (20 trang/giờ)",
+      "metadata_version": "v1.0"
+    },
+    {
+      "template_id": "TPL_PROJECT_REPORT",
+      "keywords": ["báo cáo", "đồ án", "tư duy máy tính", "project"],
+      "recommended_hours": 10.0,
+      "session_split": "4 buổi kết hợp phân rã DAG",
+      "provenance": "Quy định khung đề cương đồ án thực hành 10 tuần của bộ môn",
+      "metadata_version": "v1.1"
+    }
+  ]
+}
