@@ -1,36 +1,64 @@
 {
-  "study_templates": [
+  "metadata": {
+    "dataset_version": "1.0",
+    "description": "Historical task duration priors for CS undergraduate coursework",
+    "provenance": "Aggregated time-tracking logs across 45 student tasks (2026 cohort)"
+  },
+  "templates": [
     {
-      "template_id": "TPL_OOP_LAB",
-      "keywords": ["bài lab", "oop", "hướng đối tượng", "c++"],
-      "recommended_hours": 4.0,
-      "session_split": "2 buổi x 2 giờ",
-      "provenance": "Dựa trên thống kê thời gian hoàn thành trung bình của 150 sinh viên khóa trước tại Khoa CNTT",
-      "metadata_version": "v1.2"
+      "template_id": "TPL_01",
+      "matched_title": "C++ / Python Programming Lab",
+      "category": "coding_lab",
+      "keywords": ["c++", "python", "coding", "lab", "pointer", "oop", "implementation"],
+      "estimated_minutes": 120,
+      "default_importance": 4,
+      "source_provenance": "student_historical_log_v1 (avg of 12 labs)",
+      "sample_size": 12,
+      "last_updated": "2026-10-15"
     },
     {
-      "template_id": "TPL_DSA_MIDTERM",
-      "keywords": ["ôn thi", "giữa kỳ", "dsa", "cấu trúc dữ liệu"],
-      "recommended_hours": 6.0,
-      "session_split": "3 buổi x 2 giờ",
-      "provenance": "Đề xuất chính thức từ Giảng viên phụ trách học phần Cấu trúc Dữ liệu & Giải thuật",
-      "metadata_version": "v2.0"
+      "template_id": "TPL_02",
+      "matched_title": "Weekly Lab Report",
+      "category": "report",
+      "keywords": ["weekly", "lab", "report", "physics", "network", "writeup", "document"],
+      "estimated_minutes": 90,
+      "default_importance": 3,
+      "source_provenance": "student_historical_log_v1 (avg of 8 reports)",
+      "sample_size": 8,
+      "last_updated": "2026-10-15"
     },
     {
-      "template_id": "TPL_NETWORKING_READING",
-      "keywords": ["đọc slide", "mạng máy tính", "tcp/ip", "subnetting"],
-      "recommended_hours": 2.0,
-      "session_split": "1 buổi x 2 giờ",
-      "provenance": "Tổng hợp từ khối lượng trang tài liệu lý thuyết chuẩn quy đổi (20 trang/giờ)",
-      "metadata_version": "v1.0"
+      "template_id": "TPL_03",
+      "matched_title": "Textbook Chapter Reading & Notes",
+      "category": "reading",
+      "keywords": ["read", "reading", "chapter", "software engineering", "notes", "review"],
+      "estimated_minutes": 60,
+      "default_importance": 2,
+      "source_provenance": "student_historical_log_v1 (avg of 15 chapters)",
+      "sample_size": 15,
+      "last_updated": "2026-10-15"
     },
     {
-      "template_id": "TPL_PROJECT_REPORT",
-      "keywords": ["báo cáo", "đồ án", "tư duy máy tính", "project"],
-      "recommended_hours": 10.0,
-      "session_split": "4 buổi kết hợp phân rã DAG",
-      "provenance": "Quy định khung đề cương đồ án thực hành 10 tuần của bộ môn",
-      "metadata_version": "v1.1"
+      "template_id": "TPL_04",
+      "matched_title": "Group Presentation Slide Deck",
+      "category": "presentation",
+      "keywords": ["slides", "presentation", "deck", "pitch", "group", "powerpoint", "canva"],
+      "estimated_minutes": 90,
+      "default_importance": 4,
+      "source_provenance": "student_historical_log_v1 (avg of 6 presentations)",
+      "sample_size": 6,
+      "last_updated": "2026-10-15"
+    },
+    {
+      "template_id": "TPL_05",
+      "matched_title": "Quick Quiz / Flashcard Review",
+      "category": "quiz",
+      "keywords": ["quiz", "flashcard", "short review", "mcq", "practice test"],
+      "estimated_minutes": 30,
+      "default_importance": 3,
+      "source_provenance": "student_historical_log_v1 (avg of 10 quizzes)",
+      "sample_size": 10,
+      "last_updated": "2026-10-15"
     }
   ]
 }

@@ -1,0 +1,170 @@
+from datetime import datetime
+from typing import Literal, Optional
+from pydantic import BaseModel, Field
+
+
+# ===========================================================================
+# 1. Database Table Models (matching schemas.md Section 2 - SQLite Schemas)
+# ===========================================================================
+
+class FixedTimetableRecord(BaseModel):
+    """Corresponds to SQLite table `fixed_timetable` in schemas.md Section 2.1."""
+    event_id: str = Field(..., max_length=50, description="Primary Key, unique identifier for fixed events.")
+    title: str = Field(..., max_length=255, description="Event title (e.g., 'OOP Theory', 'Computer Networks Lab').")
+    day_of_week: int = Field(..., ge=2, le=8, description="Day of the week (2 = Monday, ..., 8 = Sunday).")
+    start_time: str = Field(..., description="Start time (Format: HH:MM:SS).")
+    end_time: str = Field(..., description="End time (Format: HH:MM:SS).")
+    location: Optional[str] = Field(default=None, max_length=100, description="Classroom / campus area location.")
+    provenance: str = Field(
+        default="Synchronized from Personal Timetable",
+        description="Data origin (e.g., 'Synchronized from Personal Timetable Semester 1, Year 3')."
+    )
+    created_at: Optional[datetime] = Field(
+        default_factory=datetime.utcnow,
+        description="Timestamp when the record was initialized."
+    )
+
+
+class TaskRecord(BaseModel):
+    """Corresponds to SQLite table `tasks` in schemas.md Section 2.2."""
+    task_id: str = Field(..., max_length=50, description="Primary Key.")
+    title: str = Field(..., max_length=255, description="Title of the task to be completed.")
+    duration_hours: Optional[float] = Field(
+        default=None, ge=0.0, description="Estimated duration required for completion (in hours)."
+    )
+    deadline: Optional[datetime] = Field(default=None, description="Deadline by which the task must be completed.")
+    priority_level: Literal["CRITICAL", "HIGH", "MEDIUM", "LOW"] = Field(
+        default="MEDIUM", description="Priority level: CRITICAL, HIGH, MEDIUM, LOW."
+    )
+    dependencies: list[str] = Field(
+        default_factory=list, description="List of prerequisite task_ids that must be finished first (DAG - UC07)."
+    )
+    is_splittable: bool = Field(
+        default=True,
+        description="Indicates whether a task can be split into multiple sessions or must be done in one continuous block."
+    )
+    status: Literal["PENDING", "SCHEDULED", "COMPLETED", "CANCELLED"] = Field(
+        default="PENDING", description="Current status: PENDING, SCHEDULED, COMPLETED, CANCELLED."
+    )
+    scheduled_slots: list[str] = Field(
+        default_factory=list, description="Stores specific time slots assigned by the scheduling algorithm."
+    )
+    provenance: str = Field(
+        default="user_explicit",
+        description="Origin of the task (e.g., 'Natural Language Input from Chat' or 'Decomposed from UC05')."
+    )
+    created_at: Optional[datetime] = Field(
+        default_factory=datetime.utcnow,
+        description="Creation timestamp of the task."
+    )
+
+
+class StudyTemplateRecord(BaseModel):
+    """Corresponds to SQLite table `study_templates` in schemas.md Section 2.3."""
+    template_id: str = Field(..., max_length=50, description="Primary Key, template identifier.")
+    keywords: list[str] = Field(
+        default_factory=list,
+        description="Recognition keyword array (e.g., ['midterm review', 'dsa'], ['lab assignment', 'oop'])."
+    )
+    recommended_hours: float = Field(..., gt=0.0, description="Recommended standard total hours for completion.")
+    session_split: str = Field(
+        default="1 session",
+        max_length=100,
+        description="Suggested session distribution (e.g., '3 sessions x 2 hours')."
+    )
+    provenance: str = Field(
+        ...,
+        description="Knowledge source origin (e.g., 'Course Syllabus CSC10004 & Survey of 120 previous cohort students')."
+    )
+    metadata_version: str = Field(
+        default="v1.0",
+        max_length=20,
+        description="Version update tag for the template data."
+    )
+
+
+# ===========================================================================
+# 2. Runtime / In-Memory Pydantic Contracts (used by Parser, Router, Solver)
+# ===========================================================================
+
+class TemplateMatch(BaseModel):
+    """Provenance and metadata returned when estimating duration from R3 templates."""
+    template_id: str
+    matched_title: str
+    category: str
+    estimated_minutes: int = Field(..., gt=0)
+    default_importance: int = Field(default=3, ge=1, le=5)
+    confidence_score: float = Field(..., ge=0.0, le=1.0)
+    source_provenance: str
+    sample_size: int = Field(default=1, ge=1)
+    last_updated: str
+
+
+class TaskItem(BaseModel):
+    """Core task object passed between Parser, Router, and Deterministic Solver."""
+    task_id: str
+    title: str
+    deadline: Optional[datetime] = None
+    estimated_minutes: Optional[int] = None
+    importance: int = Field(default=3, ge=1, le=5)
+    priority_score: float = Field(default=0.0)
+    is_decomposed: bool = False
+    parent_task_id: Optional[str] = None
+    duration_provenance: Optional[str] = "user_explicit"
+    dependencies: list[str] = Field(default_factory=list)
+    is_splittable: bool = True
+    status: Literal["PENDING", "SCHEDULED", "COMPLETED", "CANCELLED"] = "PENDING"
+
+
+class FixedSlot(BaseModel):
+    """Hard calendar constraint (e.g., university lecture, sleep, meal break)."""
+    event_id: str
+    title: str
+    category: Literal["lecture", "lab", "sleep", "meal", "personal"]
+    start_time: datetime
+    end_time: datetime
+    is_locked: bool = True
+    source_provenance: str = "university_timetable"
+    location: Optional[str] = None
+    day_of_week: Optional[int] = None
+
+
+class ScheduledBlock(BaseModel):
+    """A concrete time slot allocated by the Deterministic Constraint Solver."""
+    block_id: str
+    task_id: str
+    title: str
+    start_time: datetime
+    end_time: datetime
+    duration_minutes: int
+    priority_score: float
+
+
+class ScheduleResult(BaseModel):
+    """Output contract produced by src/capabilities/scheduler.py."""
+    status: Literal["SUCCESS", "OVERLOAD"]
+    scheduled_blocks: list[ScheduledBlock] = Field(default_factory=list)
+    unscheduled_tasks: list[TaskItem] = Field(default_factory=list)
+    total_scheduled_minutes: int = 0
+    explanation: str = ""
+
+
+class OrchestratorResponse(BaseModel):
+    """End-to-end response contract returned to the UI and Evaluation script."""
+    route: Literal[
+        "SCHEDULE_EXECUTION",
+        "DECOMPOSE_AND_SCHEDULE",
+        "RETRIEVE_TEMPLATE_AND_SCHEDULE",
+        "ASK_CLARIFICATION",
+        "OVERLOAD_WARNING",
+        "REJECT_INVALID_INPUT",
+        "REJECT_OUT_OF_SCOPE",
+        "FALLBACK_MANUAL_MODE",
+    ]
+    status: Literal["OK", "CLARIFICATION_NEEDED", "OVERLOAD", "REJECTED", "FALLBACK"]
+    message: str
+    extracted_tasks: list[TaskItem] = Field(default_factory=list)
+    template_matches: list[TemplateMatch] = Field(default_factory=list)
+    schedule_result: Optional[ScheduleResult] = None
+    missing_fields: list[str] = Field(default_factory=list)
+    error_code: Optional[str] = None

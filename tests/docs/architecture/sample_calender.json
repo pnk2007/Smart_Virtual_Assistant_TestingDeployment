@@ -1,44 +1,64 @@
 {
-  "fixed_timetable": [
+  "metadata": {
+    "owner": "undergraduate_cs_student",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "source_provenance": "Academic Portal Timetable Export & User Sleep Rules",
+    "last_updated": "2026-10-20"
+  },
+  "fixed_slots": [
     {
-      "event_id": "FIXED_01",
-      "title": "Lý thuyết Cấu trúc Dữ liệu và Giải thuật",
-      "day_of_week": 2,
-      "start_time": "07:30:00",
-      "end_time": "10:00:00",
-      "location": "Phòng I.51",
-      "provenance": "Đồng bộ từ Cổng thông tin Đào tạo sinh viên học kỳ 1 - 2026",
-      "created_at": "2026-10-01T08:00:00Z"
+      "event_id": "FIX_01",
+      "title": "Night Sleep Window",
+      "category": "sleep",
+      "start_time": "2026-10-20T00:00:00",
+      "end_time": "2026-10-20T06:30:00",
+      "is_locked": true,
+      "source_provenance": "user_health_constraint"
     },
     {
-      "event_id": "FIXED_02",
-      "title": "Thực hành Lập trình Hướng Đối Tượng (OOP)",
-      "day_of_week": 3,
-      "start_time": "13:30:00",
-      "end_time": "16:50:00",
-      "location": "Phòng Lab F.202",
-      "provenance": "Đồng bộ từ Cổng thông tin Đào tạo sinh viên học kỳ 1 - 2026",
-      "created_at": "2026-10-01T08:00:00Z"
+      "event_id": "FIX_02",
+      "title": "CSC10014 Computational Thinking Lecture",
+      "category": "lecture",
+      "start_time": "2026-10-20T07:30:00",
+      "end_time": "2026-10-20T11:30:00",
+      "is_locked": true,
+      "source_provenance": "university_portal_semester_1"
     },
     {
-      "event_id": "FIXED_03",
-      "title": "Lý thuyết Mạng Máy Tính",
-      "day_of_week": 4,
-      "start_time": "09:30:00",
-      "end_time": "11:50:00",
-      "location": "Phòng B.302",
-      "provenance": "Đồng bộ từ Cổng thông tin Đào tạo sinh viên học kỳ 1 - 2026",
-      "created_at": "2026-10-01T08:00:00Z"
+      "event_id": "FIX_03",
+      "title": "Lunch & Midday Break",
+      "category": "meal",
+      "start_time": "2026-10-20T11:30:00",
+      "end_time": "2026-10-20T12:45:00",
+      "is_locked": true,
+      "source_provenance": "user_daily_routine"
     },
     {
-      "event_id": "FIXED_04",
-      "title": "Tiếng Anh Chuyên Ngành CNTT",
-      "day_of_week": 5,
-      "start_time": "13:30:00",
-      "end_time": "15:50:00",
-      "location": "Phòng C.101",
-      "provenance": "Đồng bộ từ Cổng thông tin Đào tạo sinh viên học kỳ 1 - 2026",
-      "created_at": "2026-10-01T08:00:00Z"
+      "event_id": "FIX_04",
+      "title": "Data Structures & Algorithms Lab",
+      "category": "lab",
+      "start_time": "2026-10-20T13:00:00",
+      "end_time": "2026-10-20T15:00:00",
+      "is_locked": true,
+      "source_provenance": "university_portal_semester_1"
+    },
+    {
+      "event_id": "FIX_05",
+      "title": "Dinner Break",
+      "category": "meal",
+      "start_time": "2026-10-20T18:00:00",
+      "end_time": "2026-10-20T19:00:00",
+      "is_locked": true,
+      "source_provenance": "user_daily_routine"
+    },
+    {
+      "event_id": "FIX_06",
+      "title": "Night Sleep Window",
+      "category": "sleep",
+      "start_time": "2026-10-20T23:30:00",
+      "end_time": "2026-10-21T06:30:00",
+      "is_locked": true,
+      "source_provenance": "user_health_constraint"
     }
   ]
 }
