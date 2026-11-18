@@ -1,129 +1,171 @@
 # smart-virtual-assistant
 A modular, smart personal assistant built to optimize focus, manage schedules, and boost daily efficiency. 🧠
 
-# LLM Decomposer Setup & Testing Guide
+# Developer Setup & Testing Guide
 
-This guide provides step-by-step instructions to set up your Python environment, install required dependencies, configure your API key, and run the LLM Decomposer module on both **Linux (Ubuntu/WSL)** and **Windows**.
+This guide provides step-by-step instructions for developers to set up the Python environment, install dependencies, configure the API key, and run module smoke tests and `pytest` suites across **Linux (Ubuntu/WSL)** and **Windows**.
 
 ---
 
-## 1. Prerequisites
+## 1. Project Architecture Overview
 
-Before starting, ensure you have the following:
+```text
+smart-virtual-assistant/
+├── data/
+│   ├── sample_calendar.json      # Fixed calendar slots (lectures, labs, sleep, meals)
+│   └── task_templates.json       # Historical task duration templates (R3)
+├── src/
+│   ├── schemas.py                # Locked Pydantic data contracts (TaskItem, FixedSlot, OrchestratorResponse, ...)
+│   ├── capabilities/
+│   │   ├── retrieval.py          # R3: Fixed calendar loader & historical duration lookup
+│   │   ├── scheduler.py          # R2: Deterministic scheduling solver (DAG, Max-Heap, Backtracking)
+│   │   ├── llm_decomposer.py     # R4: Gemini structured task extraction, decomposition & offline fallback
+│   │   └── validator.py          # Legacy Stage 1/2 input validation helpers
+│   ├── safety/
+│   │   └── guardrails.py         # R7: Pre-LLM guardrails, parameter bounds & zero-conflict verification
+│   └── orchestration/
+│       └── router.py             # R5: End-to-end 8-step request orchestration pipeline
+└── tests/
+    └── test_router.py            # End-to-end pytest suite for the orchestration router
+```
+
+---
+
+## 2. Prerequisites
+
 * **Python 3.10+** installed on your system.
-* A **Google Gemini API Key** (from [Google AI Studio](https://aistudio.google.com/)).
+* *(Optional for offline testing)* A **Google Gemini API Key** (from [Google AI Studio](https://aistudio.google.com/)).
+  * If no API key is configured—or if `GEMINI_API_KEY=your_api_key_here`—the assistant automatically runs in **deterministic offline fallback mode** (regex parser + deterministic task chunker) so all unit tests and smoke tests work without internet access.
 
 ---
 
-## 2. Environment Variable Setup (`.env`)
+## 3. Environment Variable Setup (`.env`)
 
-In the root folder of your project (`smart-virtual-assistant/`), create or open the `.env` file and add your Gemini API key:
+In the root folder of the project (`smart-virtual-assistant/`), create or open the `.env` file:
 
 ```env
-GEMINI_API_KEY=your_actual_api_key_here
+# Use your real key for live Gemini extraction, or leave the placeholder for offline fallback mode:
+GEMINI_API_KEY=your_api_key_here
+MODEL_NAME=gemini-2.5-flash
+REQUEST_TIMEOUT_SECONDS=5.0
 ```
 
-*(Make sure `.env` is listed in your `.gitignore` so your API key is never uploaded to GitHub).*
+*(Ensure `.env` stays listed in `.gitignore` so API keys are never committed to GitHub).*
 
 ---
 
-## 3. Setup & Run on Linux (Ubuntu / Debian / WSL)
+## 4. Environment Setup
 
-Modern Linux distributions block installing Python packages globally to protect the system Python environment. The cleanest way to run the project is using a **Virtual Environment (`venv`)**.
+### Option A: Linux (Ubuntu / Debian / WSL) / macOS
 
-### Step 1: Open the terminal in your project root
-Make sure your terminal is inside the `smart-virtual-assistant` directory.
+1. **Open your terminal in the project root** (`smart-virtual-assistant/`).
+2. **Ensure `venv` and `pip` are installed** *(Ubuntu/Debian only)*:
+   ```bash
+   sudo apt update && sudo apt install -y python3-venv python3-pip
+   ```
+3. **Create and activate the virtual environment**:
+   ```bash
+   python3 -m venv venv
+   source venv/bin/activate
+   ```
+   *(Once activated, `(venv)` will appear at the start of your prompt).*
+4. **Install required dependencies**:
+   ```bash
+   pip install pydantic python-dotenv google-genai pytest
+   ```
 
-### Step 2: Install system Python venv and pip packages
-Run this once to make sure Ubuntu has the virtual environment tools installed:
+### Option B: Windows (PowerShell or Command Prompt)
+
+1. **Open PowerShell or CMD in the project root** (`smart-virtual-assistant/`).
+2. **Create the virtual environment**:
+   ```powershell
+   python -m venv venv
+   ```
+3. **Activate the virtual environment**:
+   * **PowerShell:**
+     ```powershell
+     .\venv\Scripts\Activate.ps1
+     ```
+     > **Note:** If PowerShell reports *"running scripts is disabled on this system"*, run this once first:
+     > ```powershell
+     > Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
+     > ```
+   * **Command Prompt (CMD):**
+     ```cmd
+     venv\Scripts\activate.bat
+     ```
+4. **Install required dependencies**:
+   ```powershell
+   pip install pydantic python-dotenv google-genai pytest
+   ```
+
+---
+
+## 5. Running Tests & Module Smoke Tests
+
+> **Important:** Always run commands from the **project root directory** (`smart-virtual-assistant/`) with your virtual environment activated, and use `python3 -m ...` (or `python -m ...` on Windows) so Python resolves `src.*` imports cleanly.
+
+### 5.1 Run the Automated Pytest Suite (Recommended First Check)
+Runs all 17 end-to-end unit tests in `tests/test_router.py` in deterministic offline mode (no network calls or API quota consumed):
+
 ```bash
-sudo apt update && sudo apt install -y python3-venv python3-pip
+python3 -m pytest tests/test_router.py -v
 ```
 
-### Step 3: Create and activate the virtual environment
-```bash
-# Create a virtual environment folder named 'venv'
-python3 -m venv venv
+What this test suite verifies:
+* `SCHEDULE_EXECUTION` — Standard task scheduling with zero fixed-slot conflicts.
+* `RETRIEVE_TEMPLATE_AND_SCHEDULE` — R3 template lookup before asking for clarification (`E_ROUTE_LOGIC` prevention).
+* `DECOMPOSE_AND_SCHEDULE` — FM05 decomposition (`> 120` mins) with exact duration conservation and sequential part ordering.
+* `ASK_CLARIFICATION` — Missing mandatory `deadline` or `estimated_minutes`.
+* `OVERLOAD_WARNING` — FM09 capacity overload detection when tasks exceed available slots before deadlines.
+* `REJECT_INVALID_INPUT` — FM07 negative duration, past deadline, and FM08 cyclic dependency checks.
+* `REJECT_OUT_OF_SCOPE` — FM01 prompt injection, destructive SQL/commands, homework/code generation, and therapy non-goal requests.
 
-# Activate the virtual environment
-source venv/bin/activate
-```
-*(Once activated, you will see `(venv)` appear at the beginning of your terminal prompt).*
+### 5.2 Run the Orchestration Router Smoke Test (Task 11)
+Runs 7 end-to-end scenarios through `process_request()` and prints each route, status, template match, scheduled block, and execution time (completes in `< 5 seconds`):
 
-### Step 4: Install the required Python libraries
-```bash
-pip install pydantic python-dotenv google-genai
-```
-*(Alternatively, if your project has a `requirements.txt` file, you can run `pip install -r requirements.txt`).*
+* **Using your `.env` configuration (live API if key is set, fallback otherwise):**
+  ```bash
+  python3 -m src.orchestration.router
+  ```
+* **Force offline deterministic fallback mode (Linux/macOS):**
+  ```bash
+  GEMINI_API_KEY=your_api_key_here python3 -m src.orchestration.router
+  ```
+* **Force offline deterministic fallback mode (Windows PowerShell):**
+  ```powershell
+  $env:GEMINI_API_KEY="your_api_key_here"; python -m src.orchestration.router
+  ```
 
-### Step 5: Run and test the LLM Decomposer
-Run the module from the project root using the `-m` flag so Python resolves package imports properly:
+### 5.3 Run Individual Capability Smoke Tests
+Each core capability module includes a standalone `__main__` verification block:
+
 ```bash
+# 1. R3 Retrieval Engine (loads data/sample_calendar.json & tests template matching)
+python3 -m src.capabilities.retrieval
+
+# 2. R2 Deterministic Scheduler (runs 5 solver scenarios: DAG, Backtracking, Overload, Cycles, Preemption)
+python3 -m src.capabilities.scheduler
+
+# 3. R4 LLM Decomposer (tests multi-task extraction, missing-deadline detection & 240-min decomposition)
 python3 -m src.capabilities.llm_decomposer
 ```
 
-### Step 6: Deactivate when finished (Optional)
-When you are done working, you can exit the virtual environment by running:
+### 5.4 Test a Custom Prompt Interactively
+You can test `process_request()` with any custom natural-language request directly from the terminal:
+
 ```bash
-deactivate
+python3 -c '
+from datetime import datetime
+from src.orchestration.router import process_request
+
+res = process_request(
+    "Finish my Python coding lab (2 hours) by tomorrow at 18:00",
+    datetime(2026, 10, 20, 8, 0, 0),
+)
+print(res.model_dump_json(indent=2))
+'
 ```
-
----
-
-## 4. Setup & Run on Windows (PowerShell or Command Prompt)
-
-### Step 1: Open terminal in your project root
-Open **PowerShell** or **Command Prompt (CMD)** inside the `smart-virtual-assistant` folder (or open the integrated terminal in VS Code).
-
-### Step 2: Create a virtual environment
-```powershell
-python -m venv venv
-```
-
-### Step 3: Activate the virtual environment
-
-* **If using PowerShell:**
-  ```powershell
-  .\venv\Scripts\Activate.ps1
-  ```
-  > **Note:** If PowerShell gives an "execution of scripts is disabled on this system" error, run this command first and then try activating again:
-  > ```powershell
-  > Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
-  > ```
-
-* **If using Command Prompt (CMD):**
-  ```cmd
-  venv\Scripts\activate.bat
-  ```
-
-*(Once activated, you will see `(venv)` at the start of your command line).*
-
-### Step 4: Install the required Python libraries
-```powershell
-pip install pydantic python-dotenv google-genai
-```
-
-### Step 5: Run and test the LLM Decomposer
-Run the module from the root directory:
-```powershell
-python -m src.capabilities.llm_decomposer
-```
-
----
-
-## 5. Running Unit Tests (If Applicable)
-
-If you have unit tests inside the `tests/` folder, make sure your virtual environment `(venv)` is activated first, then run:
-
-* **Using `unittest`:**
-  ```bash
-  python -m unittest discover -s tests
-  ```
-* **Using `pytest` (if installed):**
-  ```bash
-  pip install pytest
-  pytest
-  ```
 
 ---
 
@@ -131,6 +173,7 @@ If you have unit tests inside the `tests/` folder, make sure your virtual enviro
 
 | Error | Cause | Solution |
 | :--- | :--- | :--- |
-| `ModuleNotFoundError: No module named 'dotenv'` (or `pydantic` / `google`) | Your virtual environment is not activated, or packages aren't installed inside it. | Run `source venv/bin/activate` (Linux) or `.\venv\Scripts\Activate.ps1` (Windows), then run `pip install pydantic python-dotenv google-genai`. |
-| `Error: Unable to locate package pydantic` | You tried installing Python packages using `sudo apt install` instead of `pip`. | Use `pip install ...` instead of `sudo apt install ...`. |
-| `ModuleNotFoundError: No module named 'src'` | You ran the file directly (`python src/capabilities/llm_decomposer.py`) instead of running it as a module from the root folder. | Always run from the root project folder using `python -m src.capabilities.llm_decomposer`. |
+| `ModuleNotFoundError: No module named 'dotenv'` (or `pydantic` / `pytest`) | Virtual environment is not activated, or dependencies are missing. | Activate the venv (`source venv/bin/activate` on Linux or `.\venv\Scripts\Activate.ps1` on Windows) and run `pip install pydantic python-dotenv google-genai pytest`. |
+| `source venv/bin/activate` does not switch `which python3` | The `venv/` folder was moved or copied from another directory/machine. | Either run `venv/bin/python3 -m ...` directly, or recreate the virtual environment with `rm -rf venv && python3 -m venv venv` and reinstall packages. |
+| `ModuleNotFoundError: No module named 'src'` | Running a script from inside a subfolder instead of the repository root. | `cd` to the root `smart-virtual-assistant/` directory and run with `python3 -m src.orchestration.router`. |
+| `Error: Unable to locate package pydantic` | Trying to install Python packages via `sudo apt install` instead of `pip`. | Use `pip install ...` inside the activated virtual environment. |
