@@ -91,8 +91,53 @@ def _parse_iso_safely(iso_str: Optional[str]) -> Optional[datetime]:
         return None
 
 
-def _regex_fallback_parse(user_input: str, reference_now: datetime) -> list[TaskItem]:
+_DURATION_TOKEN_PATTERN = r"-?\d+(?:\.\d+)?\s*(?:minutes?|mins?|hours?|hrs?|m\b|h\b)"
+_CLOCK_PATTERN = r"\d{1,2}(?::\d{2})?\s*(?:am|pm)?"
+_WEEKDAY_FULL = r"(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)"
+_WEEKDAY_ANY = r"(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)"
+_REL_DAY = r"(?:today|tonight|tomorrow|yesterday)"
+
+# Deadline / duration fragments removed from fallback task titles (order matters).
+_TITLE_NOISE_PATTERNS: list[str] = [
+    # "by Friday at 09:00", "due next Monday", "before tomorrow 5pm", "on Wed"
+    rf"\b(?:by|due|before|on|until)\s+(?:the\s+)?(?:{_REL_DAY}|(?:this\s+|next\s+|coming\s+)?{_WEEKDAY_ANY})\b"
+    rf"(?:\s+(?:at|by|before)?\s*{_CLOCK_PATTERN})?",
+    # bare "tonight", "tomorrow at 17:00", "next Friday"
+    rf"\b(?:{_REL_DAY}|(?:this\s+|next\s+|coming\s+)?{_WEEKDAY_FULL})\b(?:\s+(?:at|by|before)\s+{_CLOCK_PATTERN})?",
+    # "at 17:00", "by 5pm"
+    rf"\b(?:at|by|before)\s+{_CLOCK_PATTERN}(?![\w/\-])",
+    # "for 2 hours", "90 mins"
+    rf"(?:\bfor\s+)?{_DURATION_TOKEN_PATTERN}",
+]
+
+
+def _extract_clock_time(text: str) -> Optional[tuple[int, int]]:
     """
+    Finds an explicit clock time in already duration-stripped text.
+    Priority: "HH:MM [am|pm]" > "H am|pm" > bare hour after "at/by/before".
+    """
+    match = re.search(r"\b(\d{1,2}):(\d{2})\s*(am|pm)?\b", text)
+    if match is None:
+        match = re.search(r"\b(\d{1,2})()\s*(am|pm)\b", text)
+    if match is None:
+        match = re.search(r"\b(?:at|by|before)\s+(\d{1,2})()()\b(?![:/\-.]?\d)", text)
+    if match is None:
+        return None
+
+    raw_hr = int(match.group(1))
+    raw_min = int(match.group(2)) if match.group(2) else 0
+    meridiem = match.group(3) or None
+    if meridiem == "pm" and raw_hr < 12:
+        raw_hr += 12
+    elif meridiem == "am" and raw_hr == 12:
+        raw_hr = 0
+    if 0 <= raw_hr <= 23 and 0 <= raw_min <= 59:
+        return raw_hr, raw_min
+    return None
+
+
+def _regex_fallback_parse(user_input: str, reference_now: datetime) -> list[TaskItem]:
+    """ 
     Deterministic Regex Fallback Parser (FM03 / FM04).
     Extracts basic duration, deadline, and importance when the LLM API times out or is offline.
     """
@@ -120,20 +165,14 @@ def _regex_fallback_parse(user_input: str, reference_now: datetime) -> list[Task
         deadline: Optional[datetime] = None
         lower_clause = clause.lower()
 
-        hour, minute = 17, 0
-        time_match = re.search(r"(\d{1,2})(?::(\d{2}))?\s*(am|pm)?", lower_clause)
-        if "tonight" in lower_clause:
-            hour, minute = 22, 0
-        elif time_match and ("by " in lower_clause or "at " in lower_clause or "due " in lower_clause):
-            raw_hr = int(time_match.group(1))
-            raw_min = int(time_match.group(2)) if time_match.group(2) else 0
-            meridiem = time_match.group(3)
-            if meridiem == "pm" and raw_hr < 12:
-                raw_hr += 12
-            elif meridiem == "am" and raw_hr == 12:
-                raw_hr = 0
-            if 0 <= raw_hr <= 23 and 0 <= raw_min <= 59:
-                hour, minute = raw_hr, raw_min
+        hour, minute = 22 if "tonight" in lower_clause else 17, 0
+        # Remove duration / importance numbers first so "(4 hours) by Friday at 09:00"
+        # resolves to 09:00 rather than picking up the "4" from the duration.
+        time_source = re.sub(_DURATION_TOKEN_PATTERN, " ", lower_clause, flags=re.IGNORECASE)
+        time_source = re.sub(r"importance\s*\d", " ", time_source)
+        explicit_time = _extract_clock_time(time_source)
+        if explicit_time is not None:
+            hour, minute = explicit_time
 
         if "yesterday" in lower_clause:
             base_date = reference_now - timedelta(days=1)
@@ -164,13 +203,25 @@ def _regex_fallback_parse(user_input: str, reference_now: datetime) -> list[Task
         elif any(w in lower_clause for w in ["optional", "low", "club"]):
             importance = 2
 
-        # 4. Clean title
-        cleaned_title = re.sub(
-            r"\b(i need to|schedule|add task:?|finish|prepare for|by tomorrow.*|due.*|importance\s*\d|\(-?\d+.*?\))\b",
+        # 4. Clean title (first drop parentheticals carrying duration/importance metadata,
+        #    e.g. "(90 minutes, importance 4)", "(4 hours)", "(-60 mins)")
+        title_source = re.sub(
+            r"\s*\([^()]*(?:\d\s*(?:minutes?|mins?|m\b|hours?|hrs?|h\b)|importance)[^()]*\)",
             "",
             clause,
             flags=re.IGNORECASE,
-        ).strip(" ,.-:")
+        )
+        # Then drop deadline phrases ("by Friday at 09:00", "tonight", "at 5pm") and bare
+        # durations ("for 2 hours") that were already captured in structured fields.
+        for pattern in _TITLE_NOISE_PATTERNS:
+            title_source = re.sub(pattern, " ", title_source, flags=re.IGNORECASE)
+        cleaned_title = re.sub(
+            r"\b(i need to|schedule|add task:?|finish|prepare for|by tomorrow.*|due.*|importance\s*\d|\(-?\d+.*?\))\b",
+            "",
+            title_source,
+            flags=re.IGNORECASE,
+        )
+        cleaned_title = re.sub(r"\s{2,}", " ", cleaned_title).strip(" ,.-:")
         if not cleaned_title:
             cleaned_title = f"Task {idx}"
 

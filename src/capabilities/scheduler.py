@@ -2,7 +2,7 @@
 Module: src/capabilities/scheduler.py
 Description: Deterministic Scheduling Core (Layer 4 - Service Layer).
              Strictly conforms to:
-             1. Team Leader's Pydantic contracts (src/models/schemas.py)
+             1. Team Leader's Pydantic contracts (src/schemas.py)
              2. Component & Flowchart Architecture (scheduling_assistant_diagrams.drawio)
              3. Technical Specification (Deterministic Scheduling Core.docx)
 """
@@ -17,62 +17,13 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, time as dt_time, timedelta
 from typing import Dict, List, Literal, Optional, Set, Tuple
 
-# Attempt to import Pydantic contracts from the project's shared schema module.
-# Fallback to local definitions if executed as a standalone script.
-try:
-    from src.models.schemas import (
-        FixedSlot,
-        ScheduledBlock,
-        ScheduleResult,
-        TaskItem,
-    )
-except ImportError:
-    from pydantic import BaseModel, Field
-
-    class TaskItem(BaseModel):
-        """Core task object passed between Parser, Router, and Deterministic Solver."""
-        task_id: str
-        title: str
-        deadline: Optional[datetime] = None
-        estimated_minutes: Optional[int] = None
-        importance: int = Field(default=3, ge=1, le=5)
-        priority_score: float = Field(default=0.0)
-        is_decomposed: bool = False
-        parent_task_id: Optional[str] = None
-        duration_provenance: Optional[str] = "user_explicit"
-        dependencies: list[str] = Field(default_factory=list)
-        is_splittable: bool = True
-        status: Literal["PENDING", "SCHEDULED", "COMPLETED", "CANCELLED"] = "PENDING"
-
-    class FixedSlot(BaseModel):
-        """Hard calendar constraint (e.g., university lecture, sleep, meal break)."""
-        event_id: str
-        title: str
-        category: Literal["lecture", "lab", "sleep", "meal", "personal"]
-        start_time: datetime
-        end_time: datetime
-        is_locked: bool = True
-        source_provenance: str = "university_timetable"
-        location: Optional[str] = None
-        day_of_week: Optional[int] = None
-
-    class ScheduledBlock(BaseModel):
-        """A concrete time slot allocated by the Deterministic Constraint Solver."""
-        block_id: str
-        task_id: str
-        title: str
-        start_time: datetime
-        end_time: datetime
-        duration_minutes: int
-        priority_score: float
-
-    class ScheduleResult(BaseModel):
-        """Output contract produced by src/capabilities/scheduler.py."""
-        status: Literal["SUCCESS", "OVERLOAD"]
-        scheduled_blocks: list[ScheduledBlock] = Field(default_factory=list)
-        unscheduled_tasks: list[TaskItem] = Field(default_factory=list)
-        total_scheduled_minutes: int = 0
-        explanation: str = ""
+# Locked Pydantic data contracts (single source of truth: src/schemas.py).
+from src.schemas import (
+    FixedSlot,
+    ScheduledBlock,
+    ScheduleResult,
+    TaskItem,
+)
 
 
 # =====================================================================
@@ -170,6 +121,30 @@ def get_free_intervals(
         free_intervals = updated_free
 
     return free_intervals
+
+
+def _subtract_busy_blocks(
+    slots: List[TimeSlot],
+    busy_blocks: List[ScheduledBlock],
+    break_minutes: int = 0,
+) -> List[TimeSlot]:
+    """Removes [block.start - break, block.end + break) from every free TimeSlot."""
+    pad = timedelta(minutes=max(break_minutes, 0))
+    free = [TimeSlot(s.start_time, s.end_time, s.window_type) for s in slots]
+    for blk in busy_blocks:
+        busy_s, busy_e = blk.start_time - pad, blk.end_time + pad
+        updated: List[TimeSlot] = []
+        for s in free:
+            if busy_e <= s.start_time or busy_s >= s.end_time:
+                updated.append(s)
+                continue
+            if busy_s > s.start_time:
+                updated.append(TimeSlot(s.start_time, busy_s, s.window_type))
+            if busy_e < s.end_time:
+                updated.append(TimeSlot(busy_e, s.end_time, s.window_type))
+        free = updated
+    free.sort(key=lambda s: s.start_time)
+    return free
 
 
 def build_working_time_slots(
@@ -376,14 +351,14 @@ class PriorityScorer:
 
 def calculate_priority_score(
     task: TaskItem,
-    reference_time: datetime,
+    reference_now: datetime,
     w1: float = 0.50,
     w2: float = 0.35,
     w3: float = 0.15,
 ) -> float:
-    """Standalone function wrapper for Task 8 compatibility."""
-    scorer = PriorityScorer(w1=w2, w2=w3, w3=w1, reference_time=reference_time)
-    return scorer.compute_score(task, reference_time=reference_time)
+    """Standalone function wrapper for Task 8 compatibility (router contract)."""
+    scorer = PriorityScorer(w1=w2, w2=w3, w3=w1, reference_time=reference_now)
+    return scorer.compute_score(task, reference_time=reference_now)
 
 
 # =====================================================================
@@ -1062,6 +1037,13 @@ class ReoptimizationEngine:
                         )
                     )
                     slots_copy.sort(key=lambda s: s.start_time)
+
+                # Callers may pass raw free slots that still include time already taken by
+                # other scheduled blocks; carve those out (plus break buffers) so the displaced
+                # task can never be re-placed on top of an existing block.
+                slots_copy = _subtract_busy_blocks(
+                    slots_copy, remaining_schedule, self.scheduler.break_duration
+                )
 
                 re_heap = [
                     (
