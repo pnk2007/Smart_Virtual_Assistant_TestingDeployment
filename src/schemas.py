@@ -96,8 +96,11 @@ class TemplateMatch(BaseModel):
     default_importance: int = Field(default=3, ge=1, le=5)
     confidence_score: float = Field(..., ge=0.0, le=1.0)
     source_provenance: str
-    sample_size: int = Field(default=1, ge=1)
+    # None = no measured sample (e.g. a team estimate); never invent a sample size.
+    sample_size: Optional[int] = Field(default=None, ge=1)
     last_updated: str
+    session_split: Optional[str] = None  # suggested sessions, e.g. "3 buổi x 2 giờ"
+    matched_keywords: list[str] = Field(default_factory=list)  # which keyword phrases matched (explainability)
 
 
 class TaskItem(BaseModel):
@@ -114,13 +117,16 @@ class TaskItem(BaseModel):
     dependencies: list[str] = Field(default_factory=list)
     is_splittable: bool = True
     status: Literal["PENDING", "SCHEDULED", "COMPLETED", "CANCELLED"] = "PENDING"
+    # Set when the user fixed the time ("từ 8h đến 10h"): the block must be exactly
+    # [requested_start, requested_start + estimated_minutes] (TC24, ADR-005).
+    requested_start: Optional[datetime] = None
 
 
 class FixedSlot(BaseModel):
     """Hard calendar constraint (e.g., university lecture, sleep, meal break)."""
     event_id: str
     title: str
-    category: Literal["lecture", "lab", "sleep", "meal", "personal"]
+    category: Literal["lecture", "lab", "sleep", "meal", "meeting", "personal", "busy"]  # busy = reported by the user (UC08)
     start_time: datetime
     end_time: datetime
     is_locked: bool = True
@@ -150,7 +156,13 @@ class ScheduleResult(BaseModel):
 
 
 class OrchestratorResponse(BaseModel):
-    """End-to-end response contract returned to the UI and Evaluation script."""
+    """
+    End-to-end response contract returned to the UI and Evaluation script.
+
+    Route / status / error-code vocabulary is fixed by docs/adr/ADR-003-contract-alignment.md.
+    Routes QUERY_SCHEDULE and REOPTIMIZE_SCHEDULE and statuses QUERY_RESULT and
+    PENDING_APPROVAL are implemented by the router since Step 5 (ADR-005).
+    """
     route: Literal[
         "SCHEDULE_EXECUTION",
         "DECOMPOSE_AND_SCHEDULE",
@@ -160,11 +172,46 @@ class OrchestratorResponse(BaseModel):
         "REJECT_INVALID_INPUT",
         "REJECT_OUT_OF_SCOPE",
         "FALLBACK_MANUAL_MODE",
+        "QUERY_SCHEDULE",        # UC04: read / filter / summarise the existing schedule
+        "REOPTIMIZE_SCHEDULE",   # UC08: urgent insertion (preemption) or blocked-time rescheduling
     ]
-    status: Literal["OK", "CLARIFICATION_NEEDED", "OVERLOAD", "REJECTED", "FALLBACK"]
+    status: Literal[
+        "OK",
+        "CLARIFICATION_NEEDED",
+        "OVERLOAD",
+        "REJECTED",
+        "FALLBACK",
+        "QUERY_RESULT",          # UC04: query answered from stored data, no LLM text generation
+        "PENDING_APPROVAL",      # UC05: sub-tasks proposed, waiting for the user to approve
+    ]
     message: str
+    intent: Optional[
+        Literal["ADD_TASK", "QUERY_SCHEDULE", "INSERT_URGENT_TASK", "RESCHEDULE_TASK", "OUT_OF_SCOPE"]
+    ] = None
     extracted_tasks: list[TaskItem] = Field(default_factory=list)
     template_matches: list[TemplateMatch] = Field(default_factory=list)
     schedule_result: Optional[ScheduleResult] = None
     missing_fields: list[str] = Field(default_factory=list)
     error_code: Optional[str] = None
+    # All validation errors found (error_code holds the first one), e.g. a negative
+    # duration AND a past deadline in the same request (TC25).
+    validation_errors: list[str] = Field(default_factory=list)
+    # True when the LLM failed / timed out and the regex fallback parser was used (UC11).
+    fallback_mode_active: bool = False
+    # True when the UI should open the manual task-entry form (UC11 / TC28).
+    open_manual_form: bool = False
+    # Which parser read the request: llm | rules_offline | rules_after_llm_failure |
+    # llm_schema_failure | none (no LLM needed: queries, clarification answers). Lets the
+    # evaluation report how many cases the LLM really handled.
+    parser_used: Optional[str] = None
+    # ---- Step 5 (ADR-005) ----
+    committed: bool = False                                   # True only when the store was changed
+    draft_id: Optional[str] = None                            # UC06: send the answer with this id
+    proposal_id: Optional[str] = None                         # UC05/UC09: approve or resolve this proposal
+    query_filter: Optional[dict] = None                       # UC04: filter read from the question
+    query_result: Optional[dict] = None                       # UC04: computed answer (rows, totals)
+    overload_resolution: Optional[dict] = None                # UC09: numbers + options A/B/C/D
+    preempted_task_ids: list[str] = Field(default_factory=list)      # UC08: tasks moved to make room
+    rescheduled_task_ids: list[str] = Field(default_factory=list)    # UC08: tasks moved out of busy time
+    blocked_interval: Optional[dict] = None                   # UC08: {"start", "end"} reported busy
+    conflicting_fixed_event_ids: list[str] = Field(default_factory=list)  # UC09: user-fixed time hits these

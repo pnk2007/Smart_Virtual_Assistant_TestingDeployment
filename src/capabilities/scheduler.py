@@ -334,20 +334,33 @@ class DAGResolver:
 
 class PriorityScorer:
     """
-    Calculates scalar priority score P(t) = (w1 * I(t)) + (w2 * H(t)) + (w3 * D(t))
-    and organizes tasks into a Max-Heap for O(log N) extraction.
+    Calculates the scalar priority score (ADR-003, the single official formula):
+
+        P(t) = w_importance * I(t) + w_effort * E(t) + w_urgency * U(t)
+
+    where each term is first normalised to the range [0, 100]:
+        I(t) = importance / 5 * 100                    (importance 1..5  -> 20..100)
+        E(t) = min(100, minutes / 240 * 100)           (0 min -> 0, >= 4 h -> 100)
+        U(t) = 100 * 24 / (max(H, 1) + 23)             (H = hours until deadline;
+                                                        H <= 1 h -> 100, H = 25 h -> 50,
+                                                        H = 1 week -> ~12.6)
+    Default weights: w_importance = 0.35, w_effort = 0.15, w_urgency = 0.50.
+
+    Because every term is capped at 100, no single factor can dominate: an urgent
+    low-importance task cannot overtake a critical task by urgency alone.
+    Tasks are organised into a Max-Heap for O(log N) extraction.
     """
 
     def __init__(
         self,
-        w1: float = 0.35,
-        w2: float = 0.15,
-        w3: float = 0.50,
+        w_importance: float = 0.35,
+        w_effort: float = 0.15,
+        w_urgency: float = 0.50,
         reference_time: Optional[datetime] = None,
     ):
-        self.w1 = w1  # Importance weight
-        self.w2 = w2  # Historic effort / complexity weight
-        self.w3 = w3  # Deadline proximity / urgency weight
+        self.w_importance = w_importance
+        self.w_effort = w_effort
+        self.w_urgency = w_urgency
         self.reference_time = reference_time or datetime.now()
 
     def compute_score(
@@ -367,16 +380,20 @@ class PriorityScorer:
         )
         h_clamped = max(hours_until_deadline, 1.0)
 
-        # I(t): Importance metric [20.0, 100.0]
-        i_term = (task.importance / 5.0) * 100.0
+        # I(t): Importance term [20.0, 100.0]
+        importance_term = (task.importance / 5.0) * 100.0
 
-        # H(t): Historic effort / complexity factor [0.0, 100.0]
-        h_term = min(100.0, (max(est_minutes, 0) / float(MAX_TASK_DURATION_MINUTES)) * 100.0)
+        # E(t): Effort / duration term [0.0, 100.0]
+        effort_term = min(100.0, (max(est_minutes, 0) / float(MAX_TASK_DURATION_MINUTES)) * 100.0)
 
-        # D(t): Deadline proximity decay factor [0.0, 100.0]
-        d_term = 100.0 * (24.0 / (h_clamped + 23.0))
+        # U(t): Urgency (deadline proximity) term [0.0, 100.0]
+        urgency_term = 100.0 * (24.0 / (h_clamped + 23.0))
 
-        score = (self.w1 * i_term) + (self.w2 * h_term) + (self.w3 * d_term)
+        score = (
+            (self.w_importance * importance_term)
+            + (self.w_effort * effort_term)
+            + (self.w_urgency * urgency_term)
+        )
         return round(score, 4)
 
     def build_max_heap(
@@ -406,19 +423,17 @@ class PriorityScorer:
 def calculate_priority_score(
     task: TaskItem,
     reference_now: datetime,
-    w1: float = 0.50,
-    w2: float = 0.35,
-    w3: float = 0.15,
+    w_importance: float = 0.35,
+    w_effort: float = 0.15,
+    w_urgency: float = 0.50,
 ) -> float:
-    """
-    Standalone function wrapper for Task 8 compatibility (router contract).
-
-    NOTE (ADR-003): parameters are named by the spec's ranking (w1 = largest weight), not by term.
-    The effective mapping onto P(t) = a*I(t) + b*H(t) + c*D(t) is:
-        importance I(t) -> w2 (0.35), effort H(t) -> w3 (0.15), deadline urgency D(t) -> w1 (0.50)
-    which matches the PriorityScorer defaults used inside ScheduleSolver.
-    """
-    scorer = PriorityScorer(w1=w2, w2=w3, w3=w1, reference_time=reference_now)
+    """Standalone wrapper around PriorityScorer (router contract). Same formula, same defaults."""
+    scorer = PriorityScorer(
+        w_importance=w_importance,
+        w_effort=w_effort,
+        w_urgency=w_urgency,
+        reference_time=reference_now,
+    )
     return scorer.compute_score(task, reference_time=reference_now)
 
 
@@ -448,6 +463,9 @@ class IntervalScheduler:
     ):
         self.daily_cap_hard = daily_cap_hard
         self.daily_cap_soft_ceiling = daily_cap_soft_ceiling
+        # Minutes already booked per day by blocks scheduled in EARLIER requests (Step 5, ADR-005);
+        # they count towards the daily cap of new placements.
+        self.initial_daily_minutes: Dict[date, int] = {}
         self.break_duration = break_duration
         self.anti_greedy_x = anti_greedy_x
         self.anti_greedy_y = anti_greedy_y
@@ -469,7 +487,10 @@ class IntervalScheduler:
         - (deadline - current_date) > y days (deadline is distant)
         - scheduled_tasks_for_day < z (day density is low)
         """
-        if slot.window_type == "GENERAL" or task.deadline is None:
+        # ADR-005: the solver runs with use_working_windows=False, so every slot is "GENERAL".
+        # The rule used to return False for GENERAL slots and therefore never ran; the window is now
+        # inferred from the slot's clock time by the caller, so only the deadline guard stays here.
+        if task.deadline is None:
             return False
         days_remaining = (task.deadline.date() - slot.start_time.date()).days
         return (
@@ -491,7 +512,7 @@ class IntervalScheduler:
         scheduled_blocks: List[ScheduledBlock] = []
         unplaced_tasks: List[TaskItem] = []
 
-        daily_used_minutes: Dict[date, int] = {}
+        daily_used_minutes: Dict[date, int] = dict(self.initial_daily_minutes)
         daily_task_counts: Dict[date, int] = {}
         window_task_tracker: Dict[Tuple[date, str], Set[str]] = {}
         completed_end_times: Dict[str, datetime] = {}
@@ -622,6 +643,12 @@ class IntervalScheduler:
                 slot_day = effective_start.date()
                 used_today = snapshot_daily.get(slot_day, 0)
                 tasks_today = daily_task_counts.get(slot_day, 0)
+                # Part of day used by the anti-greedy rule (same key as the tracker update below).
+                window_key = (
+                    slot.window_type
+                    if slot.window_type != "GENERAL"
+                    else self._infer_window_type(effective_start)
+                )
 
                 # Anti-Greedy Check: max 1 distinct task per working window
                 if enforce_anti_greedy and self._check_anti_greedy_conditions(
@@ -633,7 +660,7 @@ class IntervalScheduler:
                     daily_task_count=tasks_today,
                 ):
                     existing_tasks_in_win = snapshot_window.get(
-                        (slot_day, slot.window_type), set()
+                        (slot_day, window_key), set()
                     )
                     if (
                         existing_tasks_in_win
@@ -654,7 +681,7 @@ class IntervalScheduler:
                     block_title = (
                         task.title
                         if total_chunks == 1
-                        else f"{task.title} (Part {idx}/{total_chunks})"
+                        else f"{task.title} (Session {idx}/{total_chunks})"
                     )
 
                     temp_blocks.append(
@@ -671,7 +698,7 @@ class IntervalScheduler:
 
                     snapshot_daily[slot_day] = used_today + chunk_mins
                     snapshot_window.setdefault(
-                        (slot_day, slot.window_type), set()
+                        (slot_day, window_key), set()
                     ).add(task.task_id)
                     earliest_start = candidate_end + buffer_delta
 
@@ -737,6 +764,7 @@ class BacktrackingSolver:
         self.break_duration = break_duration
         self.daily_cap_ceiling = daily_cap_ceiling
         self.max_depth = max_depth
+        self.initial_daily_minutes: Dict[date, int] = {}  # load from earlier requests (ADR-005)
 
     def resolve_conflict(
         self,
@@ -894,7 +922,7 @@ class BacktrackingSolver:
                     b.start_time - timedelta(minutes=self.break_duration),
                 )
 
-        daily_used: Dict[date, int] = {}
+        daily_used: Dict[date, int] = dict(self.initial_daily_minutes)
         for b in schedule:
             d = b.start_time.date()
             daily_used[d] = daily_used.get(d, 0) + b.duration_minutes
@@ -930,7 +958,7 @@ class BacktrackingSolver:
                     block_title = (
                         task.title
                         if total_chunks == 1
-                        else f"{task.title} (Part {idx}/{total_chunks})"
+                        else f"{task.title} (Session {idx}/{total_chunks})"
                     )
                     temp_blocks.append(
                         ScheduledBlock(
@@ -1016,6 +1044,10 @@ class ReoptimizationEngine:
     """
     Handles dynamic preemption when an urgent task is inserted into an already
     finalized schedule (UC08).
+
+    Not used by the router since Step 5: it always preempts, even when free time is left.
+    The router uses src/capabilities/reoptimizer.insert_urgent (free time first, preemption
+    only if needed, lowest priority first) - see docs/adr/ADR-005.
     """
 
     def __init__(self, scheduler: Optional[IntervalScheduler] = None):
@@ -1287,8 +1319,19 @@ class ScheduleSolver:
         fixed_slots: List[FixedSlot],
         window_start: datetime,
         window_end: datetime,
+        existing_blocks: Optional[List[ScheduledBlock]] = None,
     ) -> ScheduleResult:
+        """
+        existing_blocks: blocks committed by earlier requests. They are busy time (with the
+        break buffer around them) and their minutes count towards each day's cap.
+        """
         start_perf = time.perf_counter()
+        existing_blocks = list(existing_blocks or [])
+        existing_load: Dict[date, int] = {}
+        for b in existing_blocks:
+            existing_load[b.start_time.date()] = existing_load.get(b.start_time.date(), 0) + b.duration_minutes
+        self.interval_scheduler.initial_daily_minutes = dict(existing_load)
+        self.backtracking_solver.initial_daily_minutes = dict(existing_load)
 
         # Clone inputs to guarantee strict Data Immutability (Section 7 Directive 3)
         cloned_tasks = [_clone_task(t) for t in tasks]
@@ -1346,6 +1389,10 @@ class ScheduleSolver:
             fixed_slots=fixed_slots,
             use_working_windows=self.use_working_windows,
         )
+        if existing_blocks:
+            available_slots = _subtract_busy_blocks(
+                available_slots, existing_blocks, self.interval_scheduler.break_duration
+            )
 
         # Step 3: Semi-Greedy Interval Scheduling
         scheduled_blocks, conflict_tasks, remaining_slots = (
@@ -1376,7 +1423,7 @@ class ScheduleSolver:
 
         scheduled_blocks.sort(key=lambda b: b.start_time)
 
-        # Step 4b: Zero-overlap safety net — drop (and report as overload) any task whose
+        # Step 4b: Zero-overlap safety net - drop (and report as overload) any task whose
         # blocks collide with a FixedSlot or another block, instead of returning them.
         scheduled_blocks, overlap_dropped = _enforce_zero_overlap(
             scheduled_blocks, fixed_slots, task_map
@@ -1450,12 +1497,21 @@ def schedule_tasks(
     break_buffer_minutes: int = BREAK_DURATION_MINUTES,
     daily_max_minutes: int = DAILY_CAP_HARD_MINUTES,
     use_working_windows: bool = False,
+    existing_blocks: Optional[List[ScheduledBlock]] = None,
+    allow_soft_ceiling: bool = True,
 ) -> ScheduleResult:
-    """Top-level function delegating to ScheduleSolver facade."""
+    """
+    Top-level function delegating to ScheduleSolver facade.
+
+    allow_soft_ceiling=False keeps the daily cap at daily_max_minutes (the router does this:
+    going above 6 h/day is an overload option the USER must choose, ADR-005).
+    """
     solver = ScheduleSolver(
         daily_cap_hard=daily_max_minutes,
-        daily_cap_soft_ceiling=max(
-            daily_max_minutes, DAILY_CAP_SOFT_CEILING_MINUTES
+        daily_cap_soft_ceiling=(
+            max(daily_max_minutes, DAILY_CAP_SOFT_CEILING_MINUTES)
+            if allow_soft_ceiling
+            else daily_max_minutes
         ),
         break_duration=break_buffer_minutes,
         use_working_windows=use_working_windows,
@@ -1465,6 +1521,7 @@ def schedule_tasks(
         fixed_slots=fixed_slots,
         window_start=window_start,
         window_end=window_end,
+        existing_blocks=existing_blocks,
     )
 
 
@@ -1706,4 +1763,4 @@ if __name__ == "__main__":
             f"   * [{b.block_id:<12}] {b.start_time.strftime('%a %d/%m %H:%M')} -> "
             f"{b.end_time.strftime('%H:%M')} | {b.title} ({b.duration_minutes}m)"
         )
-    print("=" * 78)
+    print("=" * 78)

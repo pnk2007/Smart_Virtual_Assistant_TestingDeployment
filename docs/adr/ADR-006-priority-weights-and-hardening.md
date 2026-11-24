@@ -1,4 +1,10 @@
-# ADR-003: Priority Score Weights, Zero-Overlap Safety Net & Cyclic Dependency Hardening (Task 19)
+# ADR-006: Priority Score Weights, Zero-Overlap Safety Net & Cyclic Dependency Hardening (Task 19)
+
+> **Merge note (2026-11-24):** written as "ADR-003" on `main`; renumbered to ADR-006 because ADR-003 is the
+> contract-alignment record on `fix/align-contract`. In the merged code the pre-solver check lives in
+> `collect_validation_errors()` (it reports every domain error, not only the first), the router's
+> `_cycle_rejection()` is the inner helper `cycle_rejection()` in `_plan_and_respond()`, and the English
+> benchmark used by `evaluation/run_eval.py` is `evaluation/benchmark_cases_en.json`.
 
 * **Status:** Accepted
 * **Date:** 2026-11-24

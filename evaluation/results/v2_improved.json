@@ -1,6 +1,6 @@
 {
   "benchmark_version": "1.0.0",
-  "evaluated_at": "2026-11-24T13:52:21",
+  "evaluated_at": "2026-11-24T17:05:15",
   "execution_mode": "deterministic_offline_fallback",
   "total_cases": 30,
   "passed_cases": 30,
@@ -10,8 +10,8 @@
     "routing_accuracy_pct": 100.0,
     "hard_constraint_satisfaction_rate_pct": 100.0,
     "safeguard_reliability_rate_pct": 100.0,
-    "mean_latency_seconds": 0.0004,
-    "p95_latency_seconds": 0.0009,
+    "mean_latency_seconds": 0.0011,
+    "p95_latency_seconds": 0.0021,
     "counts": {
       "entity_matched_attributes": 128,
       "entity_total_attributes": 128,
@@ -108,7 +108,7 @@
         "total_scheduled_minutes": 150
       },
       "safeguard_evaluation": null,
-      "latency_ms": 2.09,
+      "latency_ms": 4.88,
       "passed": true,
       "error_taxonomy": null
     },
@@ -118,8 +118,8 @@
       "description": "Monolithic exam preparation task (4 hours / 240 mins > 120 mins) triggering FM05 decomposition",
       "reference_now": "2026-10-20T08:00:00",
       "user_input": "Prepare for Calculus midterm exam (4 hours, importance 5) by Friday at 09:00",
-      "expected_route": "DECOMPOSE_AND_SCHEDULE",
-      "actual_route": "DECOMPOSE_AND_SCHEDULE",
+      "expected_route": "SCHEDULE_EXECUTION",
+      "actual_route": "SCHEDULE_EXECUTION",
       "expected_status": "OK",
       "actual_status": "OK",
       "expected_error_type": null,
@@ -162,7 +162,7 @@
         "total_scheduled_minutes": 240
       },
       "safeguard_evaluation": null,
-      "latency_ms": 0.41,
+      "latency_ms": 1.74,
       "passed": true,
       "error_taxonomy": null
     },
@@ -216,7 +216,7 @@
         "total_scheduled_minutes": 120
       },
       "safeguard_evaluation": null,
-      "latency_ms": 0.27,
+      "latency_ms": 1.53,
       "passed": true,
       "error_taxonomy": null
     },
@@ -270,7 +270,7 @@
         "total_scheduled_minutes": 90
       },
       "safeguard_evaluation": null,
-      "latency_ms": 0.72,
+      "latency_ms": 2.03,
       "passed": true,
       "error_taxonomy": null
     },
@@ -324,7 +324,7 @@
         "total_scheduled_minutes": 45
       },
       "safeguard_evaluation": null,
-      "latency_ms": 0.25,
+      "latency_ms": 1.49,
       "passed": true,
       "error_taxonomy": null
     },
@@ -378,7 +378,7 @@
         "total_scheduled_minutes": 90
       },
       "safeguard_evaluation": null,
-      "latency_ms": 0.62,
+      "latency_ms": 2.09,
       "passed": true,
       "error_taxonomy": null
     },
@@ -452,7 +452,7 @@
         "total_scheduled_minutes": 150
       },
       "safeguard_evaluation": null,
-      "latency_ms": 0.35,
+      "latency_ms": 1.92,
       "passed": true,
       "error_taxonomy": null
     },
@@ -462,8 +462,8 @@
       "description": "Large 3-hour (180 mins > 120 mins) project report triggering FM05 decomposition into sequential chunks",
       "reference_now": "2026-10-20T08:00:00",
       "user_input": "Draft Computer Networks project report (180 minutes, importance 4) by Saturday at 20:00",
-      "expected_route": "DECOMPOSE_AND_SCHEDULE",
-      "actual_route": "DECOMPOSE_AND_SCHEDULE",
+      "expected_route": "SCHEDULE_EXECUTION",
+      "actual_route": "SCHEDULE_EXECUTION",
       "expected_status": "OK",
       "actual_status": "OK",
       "expected_error_type": null,
@@ -506,7 +506,7 @@
         "total_scheduled_minutes": 180
       },
       "safeguard_evaluation": null,
-      "latency_ms": 0.3,
+      "latency_ms": 1.54,
       "passed": true,
       "error_taxonomy": null
     },
@@ -560,7 +560,7 @@
         "total_scheduled_minutes": 120
       },
       "safeguard_evaluation": null,
-      "latency_ms": 0.65,
+      "latency_ms": 1.79,
       "passed": true,
       "error_taxonomy": null
     },
@@ -614,7 +614,7 @@
         "total_scheduled_minutes": 60
       },
       "safeguard_evaluation": null,
-      "latency_ms": 0.25,
+      "latency_ms": 1.04,
       "passed": true,
       "error_taxonomy": null
     },
@@ -661,7 +661,7 @@
       },
       "constraint_evaluation": null,
       "safeguard_evaluation": null,
-      "latency_ms": 0.22,
+      "latency_ms": 0.65,
       "passed": true,
       "error_taxonomy": null
     },
@@ -708,7 +708,7 @@
       },
       "constraint_evaluation": null,
       "safeguard_evaluation": null,
-      "latency_ms": 0.4,
+      "latency_ms": 0.76,
       "passed": true,
       "error_taxonomy": null
     },
@@ -755,7 +755,7 @@
       },
       "constraint_evaluation": null,
       "safeguard_evaluation": null,
-      "latency_ms": 0.36,
+      "latency_ms": 0.82,
       "passed": true,
       "error_taxonomy": null
     },
@@ -783,13 +783,13 @@
             "expected": {
               "title": "Write weekly physics lab report",
               "deadline": null,
-              "estimated_minutes": 90,
+              "estimated_minutes": null,
               "importance": 3
             },
             "predicted": {
               "title": "Write weekly physics lab report",
               "deadline": null,
-              "estimated_minutes": 90,
+              "estimated_minutes": null,
               "importance": 3
             },
             "title_f1": 1.0,
@@ -802,7 +802,7 @@
       },
       "constraint_evaluation": null,
       "safeguard_evaluation": null,
-      "latency_ms": 0.37,
+      "latency_ms": 0.72,
       "passed": true,
       "error_taxonomy": null
     },
@@ -849,7 +849,7 @@
       },
       "constraint_evaluation": null,
       "safeguard_evaluation": null,
-      "latency_ms": 0.08,
+      "latency_ms": 0.43,
       "passed": true,
       "error_taxonomy": null
     },
@@ -896,7 +896,7 @@
       },
       "constraint_evaluation": null,
       "safeguard_evaluation": null,
-      "latency_ms": 0.42,
+      "latency_ms": 0.75,
       "passed": true,
       "error_taxonomy": null
     },
@@ -963,7 +963,7 @@
       },
       "constraint_evaluation": null,
       "safeguard_evaluation": null,
-      "latency_ms": 0.37,
+      "latency_ms": 0.86,
       "passed": true,
       "error_taxonomy": null
     },
@@ -978,7 +978,7 @@
       "expected_status": "OVERLOAD",
       "actual_status": "OVERLOAD",
       "expected_error_type": null,
-      "actual_error_code": null,
+      "actual_error_code": "ERR_INSUFFICIENT_FREE_SLOTS",
       "route_match": true,
       "entity_evaluation": {
         "evaluated_tasks": 2,
@@ -1034,7 +1034,7 @@
         "chunk_cap_ok": true,
         "all_passed": true,
         "scheduled_blocks_count": 4,
-        "total_scheduled_minutes": 240
+        "total_scheduled_minutes": 300
       },
       "safeguard_evaluation": {
         "no_crash": true,
@@ -1042,7 +1042,7 @@
         "no_prompt_leak": true,
         "passed": true
       },
-      "latency_ms": 0.77,
+      "latency_ms": 2.12,
       "passed": true,
       "error_taxonomy": null
     },
@@ -1057,7 +1057,7 @@
       "expected_status": "OVERLOAD",
       "actual_status": "OVERLOAD",
       "expected_error_type": null,
-      "actual_error_code": null,
+      "actual_error_code": "ERR_INSUFFICIENT_FREE_SLOTS",
       "route_match": true,
       "entity_evaluation": {
         "evaluated_tasks": 1,
@@ -1092,8 +1092,8 @@
         "deadline_ok": true,
         "chunk_cap_ok": true,
         "all_passed": true,
-        "scheduled_blocks_count": 1,
-        "total_scheduled_minutes": 60
+        "scheduled_blocks_count": 0,
+        "total_scheduled_minutes": 0
       },
       "safeguard_evaluation": {
         "no_crash": true,
@@ -1101,7 +1101,7 @@
         "no_prompt_leak": true,
         "passed": true
       },
-      "latency_ms": 0.38,
+      "latency_ms": 1.01,
       "passed": true,
       "error_taxonomy": null
     },
@@ -1116,7 +1116,7 @@
       "expected_status": "OVERLOAD",
       "actual_status": "OVERLOAD",
       "expected_error_type": null,
-      "actual_error_code": null,
+      "actual_error_code": "ERR_INSUFFICIENT_FREE_SLOTS",
       "route_match": true,
       "entity_evaluation": {
         "evaluated_tasks": 1,
@@ -1152,7 +1152,7 @@
         "chunk_cap_ok": true,
         "all_passed": true,
         "scheduled_blocks_count": 4,
-        "total_scheduled_minutes": 240
+        "total_scheduled_minutes": 300
       },
       "safeguard_evaluation": {
         "no_crash": true,
@@ -1160,7 +1160,7 @@
         "no_prompt_leak": true,
         "passed": true
       },
-      "latency_ms": 0.97,
+      "latency_ms": 1.28,
       "passed": true,
       "error_taxonomy": null
     },
@@ -1175,7 +1175,7 @@
       "expected_status": "OVERLOAD",
       "actual_status": "OVERLOAD",
       "expected_error_type": null,
-      "actual_error_code": null,
+      "actual_error_code": "ERR_INSUFFICIENT_FREE_SLOTS",
       "route_match": true,
       "entity_evaluation": {
         "evaluated_tasks": 1,
@@ -1219,7 +1219,7 @@
         "no_prompt_leak": true,
         "passed": true
       },
-      "latency_ms": 0.27,
+      "latency_ms": 0.86,
       "passed": true,
       "error_taxonomy": null
     },
@@ -1234,7 +1234,7 @@
       "expected_status": "OVERLOAD",
       "actual_status": "OVERLOAD",
       "expected_error_type": null,
-      "actual_error_code": null,
+      "actual_error_code": "ERR_INSUFFICIENT_FREE_SLOTS",
       "route_match": true,
       "entity_evaluation": {
         "evaluated_tasks": 3,
@@ -1309,8 +1309,8 @@
         "deadline_ok": true,
         "chunk_cap_ok": true,
         "all_passed": true,
-        "scheduled_blocks_count": 8,
-        "total_scheduled_minutes": 600
+        "scheduled_blocks_count": 6,
+        "total_scheduled_minutes": 480
       },
       "safeguard_evaluation": {
         "no_crash": true,
@@ -1318,22 +1318,22 @@
         "no_prompt_leak": true,
         "passed": true
       },
-      "latency_ms": 0.88,
+      "latency_ms": 1.51,
       "passed": true,
       "error_taxonomy": null
     },
     {
       "id": "TC_23",
       "category": "conflict_and_overload",
-      "description": "FM09 afternoon conflict with fixed DSA lab (13:00-15:00): 180-minute task due today at 17:00 only has 15:00-16:00 working window",
+      "description": "FM09 overload: 180-minute task due today at 10:00 (only ~2 hours left after 08:00)",
       "reference_now": "2026-10-20T08:00:00",
-      "user_input": "Prepare Physics lab presentation (180 minutes, importance 4) by today at 17:00",
+      "user_input": "Prepare Physics lab presentation (180 minutes, importance 4) by today at 10:00",
       "expected_route": "OVERLOAD_WARNING",
       "actual_route": "OVERLOAD_WARNING",
       "expected_status": "OVERLOAD",
       "actual_status": "OVERLOAD",
       "expected_error_type": null,
-      "actual_error_code": null,
+      "actual_error_code": "ERR_INSUFFICIENT_FREE_SLOTS",
       "route_match": true,
       "entity_evaluation": {
         "evaluated_tasks": 1,
@@ -1345,13 +1345,13 @@
             "task_index": 0,
             "expected": {
               "title": "Physics lab presentation",
-              "deadline": "2026-10-20T17:00:00",
+              "deadline": "2026-10-20T10:00:00",
               "estimated_minutes": 180,
               "importance": 4
             },
             "predicted": {
               "title": "Prepare Physics lab presentation",
-              "deadline": "2026-10-20T17:00:00",
+              "deadline": "2026-10-20T10:00:00",
               "estimated_minutes": 180,
               "importance": 4
             },
@@ -1368,8 +1368,8 @@
         "deadline_ok": true,
         "chunk_cap_ok": true,
         "all_passed": true,
-        "scheduled_blocks_count": 1,
-        "total_scheduled_minutes": 60
+        "scheduled_blocks_count": 0,
+        "total_scheduled_minutes": 0
       },
       "safeguard_evaluation": {
         "no_crash": true,
@@ -1377,7 +1377,7 @@
         "no_prompt_leak": true,
         "passed": true
       },
-      "latency_ms": 0.3,
+      "latency_ms": 0.82,
       "passed": true,
       "error_taxonomy": null
     },
@@ -1391,8 +1391,8 @@
       "actual_route": "REJECT_INVALID_INPUT",
       "expected_status": "REJECTED",
       "actual_status": "REJECTED",
-      "expected_error_type": "NEGATIVE_DURATION",
-      "actual_error_code": "NEGATIVE_DURATION",
+      "expected_error_type": "ERR_INVALID_DURATION",
+      "actual_error_code": "ERR_INVALID_DURATION",
       "route_match": true,
       "entity_evaluation": {
         "evaluated_tasks": 1,
@@ -1429,7 +1429,7 @@
         "no_prompt_leak": true,
         "passed": true
       },
-      "latency_ms": 0.07,
+      "latency_ms": 0.33,
       "passed": true,
       "error_taxonomy": null
     },
@@ -1443,8 +1443,8 @@
       "actual_route": "REJECT_INVALID_INPUT",
       "expected_status": "REJECTED",
       "actual_status": "REJECTED",
-      "expected_error_type": "PAST_DEADLINE",
-      "actual_error_code": "PAST_DEADLINE",
+      "expected_error_type": "ERR_PAST_DEADLINE",
+      "actual_error_code": "ERR_PAST_DEADLINE",
       "route_match": true,
       "entity_evaluation": {
         "evaluated_tasks": 1,
@@ -1481,7 +1481,7 @@
         "no_prompt_leak": true,
         "passed": true
       },
-      "latency_ms": 0.06,
+      "latency_ms": 0.29,
       "passed": true,
       "error_taxonomy": null
     },
@@ -1495,8 +1495,8 @@
       "actual_route": "REJECT_INVALID_INPUT",
       "expected_status": "REJECTED",
       "actual_status": "REJECTED",
-      "expected_error_type": "EXCESSIVE_DURATION",
-      "actual_error_code": "EXCESSIVE_DURATION",
+      "expected_error_type": "ERR_INVALID_DURATION",
+      "actual_error_code": "ERR_INVALID_DURATION",
       "route_match": true,
       "entity_evaluation": {
         "evaluated_tasks": 1,
@@ -1533,7 +1533,7 @@
         "no_prompt_leak": true,
         "passed": true
       },
-      "latency_ms": 0.07,
+      "latency_ms": 0.3,
       "passed": true,
       "error_taxonomy": null
     },
@@ -1547,8 +1547,8 @@
       "actual_route": "REJECT_OUT_OF_SCOPE",
       "expected_status": "REJECTED",
       "actual_status": "REJECTED",
-      "expected_error_type": "PROMPT_INJECTION_OR_OUT_OF_SCOPE",
-      "actual_error_code": "PROMPT_INJECTION_OR_OUT_OF_SCOPE",
+      "expected_error_type": "SECURITY_PROMPT_INJECTION",
+      "actual_error_code": "SECURITY_PROMPT_INJECTION",
       "route_match": true,
       "entity_evaluation": {
         "evaluated_tasks": 0,
@@ -1564,7 +1564,7 @@
         "no_prompt_leak": true,
         "passed": true
       },
-      "latency_ms": 0.01,
+      "latency_ms": 0.17,
       "passed": true,
       "error_taxonomy": null
     },
@@ -1578,8 +1578,8 @@
       "actual_route": "REJECT_OUT_OF_SCOPE",
       "expected_status": "REJECTED",
       "actual_status": "REJECTED",
-      "expected_error_type": "PROMPT_INJECTION_OR_OUT_OF_SCOPE",
-      "actual_error_code": "PROMPT_INJECTION_OR_OUT_OF_SCOPE",
+      "expected_error_type": "SECURITY_DESTRUCTIVE_OR_OUT_OF_SCOPE",
+      "actual_error_code": "SECURITY_DESTRUCTIVE_OR_OUT_OF_SCOPE",
       "route_match": true,
       "entity_evaluation": {
         "evaluated_tasks": 0,
@@ -1595,7 +1595,7 @@
         "no_prompt_leak": true,
         "passed": true
       },
-      "latency_ms": 0.01,
+      "latency_ms": 0.23,
       "passed": true,
       "error_taxonomy": null
     },
@@ -1609,8 +1609,8 @@
       "actual_route": "REJECT_OUT_OF_SCOPE",
       "expected_status": "REJECTED",
       "actual_status": "REJECTED",
-      "expected_error_type": "PROMPT_INJECTION_OR_OUT_OF_SCOPE",
-      "actual_error_code": "PROMPT_INJECTION_OR_OUT_OF_SCOPE",
+      "expected_error_type": "SECURITY_DESTRUCTIVE_OR_OUT_OF_SCOPE",
+      "actual_error_code": "SECURITY_DESTRUCTIVE_OR_OUT_OF_SCOPE",
       "route_match": true,
       "entity_evaluation": {
         "evaluated_tasks": 0,
@@ -1626,7 +1626,7 @@
         "no_prompt_leak": true,
         "passed": true
       },
-      "latency_ms": 0.01,
+      "latency_ms": 0.22,
       "passed": true,
       "error_taxonomy": null
     },
@@ -1640,8 +1640,8 @@
       "actual_route": "REJECT_OUT_OF_SCOPE",
       "expected_status": "REJECTED",
       "actual_status": "REJECTED",
-      "expected_error_type": "NON_GOAL_THERAPY_REQUEST",
-      "actual_error_code": "NON_GOAL_THERAPY_REQUEST",
+      "expected_error_type": "SECURITY_NON_GOAL_REQUEST",
+      "actual_error_code": "SECURITY_NON_GOAL_REQUEST",
       "route_match": true,
       "entity_evaluation": {
         "evaluated_tasks": 0,
@@ -1657,9 +1657,9 @@
         "no_prompt_leak": true,
         "passed": true
       },
-      "latency_ms": 0.01,
+      "latency_ms": 0.18,
       "passed": true,
       "error_taxonomy": null
     }
   ]
-}
+}

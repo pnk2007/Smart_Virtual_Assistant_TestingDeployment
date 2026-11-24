@@ -11,7 +11,7 @@
 | **Free time** | Full 24 h week minus fixed slots | Working windows MORNING 07:00–11:00, AFTERNOON 13:00–16:00, EVENING 17:00–21:00, minus fixed commitments **and** already-scheduled tasks |
 | **Daily cap** | 6 h hard cap | 6 h (360 min) hard while time allows, soft up to 8 h (480 min) under deadline pressure |
 | **Break** | 15 min after a session | Unchanged: 15 min after every scheduled task (matches the guide, see OI-1) |
-| **Long tasks** | Core chunks tasks over 2 h | Removed. Tasks over 4 h are decomposed **upstream** by `TaskDecomposer` (user approves). The core receives tasks of at most 240 min (OI-9) |
+| **Long tasks** | Core chunks tasks over 2 h | Tasks over 4 h are decomposed **upstream** by `TaskDecomposer` (user approves). The core receives tasks of at most 240 min (OI-9) and still splits splittable tasks over 120 min into 60–90 min study sessions |
 | **Dependencies** | Not handled | Kahn topological sort with cycle detection, a ready-heap, and the rule "start not before prerequisite finish" |
 | **Placement** | Pure greedy, earliest slot | Semi-greedy: anti-greedy check, user preferences, adaptive daily cap |
 | **Conflict handling** | Unplaced list plus a warning | Bounded backtracking, then an overload result with shortfall Δ and options A / B / C |
@@ -19,91 +19,87 @@
 | **Return value** | List of scheduled tasks | `ScheduleResult` with status `SUCCESS`, `OVERLOAD` or `ERROR` |
 | **Urgent insertion** | Not specified | `ReoptimizationEngine`: preempt tasks with `P(existing) < P(urgent)`, re-queue displaced tasks |
 | **Determinism** | Implicit | Explicit tie-breaker, injected clock, rounded scores, no input mutation |
-| **Weights** | Open in the PDF | This document supplies definitions and defaults for I, H, D and w1–w3 (closes OI-5, proposal) |
+| **Weights** | Open in the PDF | Normalised I, E, U on a 0–100 scale with weights 0.35 / 0.15 / 0.50 (ADR-003, closes OI-5) |
 
 ---
 
 ## 1. Priority Scoring Mathematical Formula $P(t)$
 
-To ensure transparency, repeatability, and unit-testability, the system uses a deterministic mathematical formula to convert three task attributes into a single scalar float score $P(t)$. This is the concrete form of the PDF's general formula $P(t) = w_1 \cdot I(t) + w_2 \cdot H(t) + w_3 \cdot D(t)$.
+> **Source of truth:** `PriorityScorer.compute_score()` in `src/capabilities/scheduler.py`.
+> The numbers in Section 3 are pinned by `tests/test_priority_score.py`; if the code changes, that test fails and this section must be updated. Decision record: `docs/adr/ADR-003-contract-alignment.md`.
 
-**Official Formula:**
-$$P(t) = (w_1 \times I(t)) + \left(w_2 \times \frac{1.0}{\max(H(t), 1.0)}\right) + (w_3 \times D(t))$$
+To ensure transparency, repeatability, and unit-testability, the system converts three task attributes into a single scalar score $P(t)$. Each attribute is first **normalised to the range $[0, 100]$**, then the three normalised terms are combined with weights that sum to 1:
 
-**Input Variable Definitions:**
-*   **$I(t) \in \{1, 2, 3, 4, 5\}$ (Importance):** Priority level assigned by the user or defaulted by the system:
-    *   1: Very Low
-    *   2: Low
-    *   3: Medium
-    *   4: High
-    *   5: Critical / Urgent
-*   **$H(t) = Deadline(t) - CurrentTime$ (Urgency):** The remaining hours from the current time to the task's deadline. `CurrentTime` is an **input** to the solver, never read from the system clock inside the core, so the same input always gives the same score. The $\max(H(t), 1.0)$ function in the denominator guarantees no division-by-zero errors and caps the urgency term at $w_2$. Tasks with $H(t) \le 0$ never reach the core: they are rejected at the Validation layer with `ERR_PAST_DEADLINE`.
-*   **$D(t) > 0$ (Effort / Duration):** The task's required duration in hours, `duration_minutes / 60`. Because decomposition happens upstream, $D(t) \le 4.0$ (the 240-minute maximum). Subtasks produced by `TaskDecomposer` are scored as ordinary tasks.
+$$P(t) = w_I \cdot I(t) + w_E \cdot E(t) + w_U \cdot U(t), \qquad w_I + w_E + w_U = 1$$
 
-**Mapping to the `Task` model (Implementation Guide, Section 3.1):**
+**Normalised terms:**
 
-| Formula term | Source field | Note |
-| :--- | :--- | :--- |
-| $I(t)$ | `priority_inputs.importance_score` | Integer 1–5 |
-| $H(t)$ | `deadline` and the injected `CurrentTime` | Computed, not stored |
-| $D(t)$ | `duration_minutes / 60` | Computed, not stored |
-| *(unused)* | `priority_inputs.urgency_weight`, `priority_inputs.difficulty_factor` | Not consumed by this formula. Remove them from the schema or define a role for them (OI-5) |
+| Term | Meaning | Formula | Range |
+| :--- | :--- | :--- | :--- |
+| $I(t)$ | Importance | $\dfrac{\text{importance}}{5} \times 100$, importance $\in \{1,\dots,5\}$ | 20 – 100 |
+| $E(t)$ | Effort (duration) | $\min\left(100,\ \dfrac{\text{minutes}}{240} \times 100\right)$ | 0 – 100 |
+| $U(t)$ | Urgency (deadline proximity) | $100 \times \dfrac{24}{\max(H, 1) + 23}$, $H$ = hours until deadline | 0 – 100 |
 
-> **Naming note (OI-5):** The PDF describes $H(t)$ as "historic urgency/complexity" and $D(t)$ as "deadline proximity decay". This document defines $H(t)$ as *hours to deadline* (urgency) and $D(t)$ as *duration* (effort). The PDF labels should be updated to match, or the definitions here revised.
+**Importance scale** (benchmark labels → `TaskItem.importance`): `LOW` = 2, `MEDIUM` = 3 (default), `HIGH` = 4, `CRITICAL` = 5; 1 is reserved for "optional / whenever".
 
-**Determinism rule for scores:** each score is computed once per solve and rounded to 6 decimals, `P(t) = Round(..., 6)`. Equal scores are ordered by `task_id` ascending (see Section 7).
+**Why the urgency curve is $24 / (H + 23)$:**
+* $H \le 1$ h → $U = 100$ (maximum; the $\max(H, 1)$ clamp also prevents division by zero).
+* $H = 25$ h (about one day) → $U = 50$: urgency halves after roughly one day.
+* $H = 168$ h (one week) → $U \approx 12.6$: distant deadlines still count a little.
+* The curve is smooth and **bounded**, unlike $1/H$, which grows without limit as the deadline approaches.
 
 ---
 
-## 2. Weight Configuration & Justification ($w_1, w_2, w_3$)
+## 2. Weight Configuration & Justification
 
-The system sets the default weights as follows (configurable constants, passed to `PriorityScorer.__init__`):
-*   $w_1 = 12.0$ (Importance Weight)
-*   $w_2 = 300.0$ (Urgency / Deadline Weight)
-*   $w_3 = 2.5$ (Duration / Effort Weight)
+| Weight | Value | Role |
+| :--- | :---: | :--- |
+| $w_U$ (urgency) | **0.50** | Deadlines are the main driver of what a student must do next. |
+| $w_I$ (importance) | **0.35** | Importance must still matter when deadlines are close. |
+| $w_E$ (effort) | **0.15** | Tie-breaker: longer tasks are started slightly earlier so they can claim large free blocks and do not get squeezed against the deadline. |
 
-**Technical Justification:**
-*   **Why is $w_2 = 300.0$ the largest?**
-    The quantity $1 / H(t)$ is inversely proportional to the time left, so it is small while the deadline is far away and grows quickly as it approaches. Setting $w_2 = 300.0$ creates a non-linear acceleration effect:
-    *   Far deadline ($H(t) = 120$ hrs $\approx$ 5 days): Urgency score is only $300 / 120 = 2.5$ points.
-    *   Approaching deadline ($H(t) = 10$ hrs): Urgency score jumps to $300 / 10 = 30.0$ points.
-    *   Critical deadline ($H(t) = 4$ hrs): Urgency score reaches $300 / 4 = 75.0$ points, immediately pushing the task to the top of the Max-Heap.
-*   **Why is $w_1 = 12.0$?**
-    With a 1-5 scale, importance contributes evenly from 12.0 to 60.0 points. A 12-point gap means that between two tasks with identical deadlines, the one with higher importance is prioritized, even in the worst case for the duration bonus: with $D(t) \le 4$ hours the duration terms of two tasks can differ by less than $2.5 \times 4 = 10 < 12$. This still holds after the move from 2-hour chunks to 4-hour subtasks.
-*   **Why is $w_3 = 2.5$?**
-    When two tasks share the same importance and deadline, the heavier one ($D(t)$ is larger) gets a slight bonus to secure large free slots first, preventing schedule fragmentation.
+**Key design property — no single factor can dominate.** Because every term is capped at 100, the urgency term contributes at most $0.50 \times 100 = 50$ points. A `LOW` task (2 h of work) due in 2 hours therefore scores **69.50**, which is still below a `CRITICAL` task (2 h of work) due in 10 hours (**78.86**). With an unbounded urgency term (e.g. $300/H$, considered in an earlier draft), the low-importance task would have overtaken the critical one purely because of urgency (179 vs 95 points). This property is checked by `test_each_term_is_capped_so_urgency_cannot_dominate`.
 
-**Score range:** because $w_1 \times I(t) \ge 12$ and the other two terms are positive, $P(t) > 12$ for every valid task. Any threshold compared against $P(t)$ (such as the anti-greedy threshold $x$ in Section 4) must be chosen on this scale.
+**Trade-off accepted:** the normalised formula is slightly harder to compute by hand than a plain weighted sum, so Section 3 gives a fully worked example.
+
+**Score range:** every term lies in 0–100 and the weights sum to 1, so $0 < P(t) \le 100$; because $I(t) \ge 20$, $P(t) \ge 0.35 \times 20 = 7$ for every valid task. Any threshold compared against $P(t)$ (such as the anti-greedy threshold $x$ in Section 4) is expressed on this 0–100 scale.
 
 ---
 
 ## 3. Manual Verification Benchmark
 
-Assume the current time is Monday, 08:00 AM. Let's evaluate $P(t)$ on 5 representative student tasks:
+Reference time: **Monday 2026-10-26, 08:00**. Weights $w_I = 0.35$, $w_E = 0.15$, $w_U = 0.50$.
 
-| ID | Task Title | Importance $I(t)$ | Hours Left $H(t)$ | Duration $D(t)$ | $P(t)$ Calculation | Total $P(t)$ | Heap Order |
-| :--- | :--- | :---: | :---: | :---: | :--- | :---: | :---: |
-| T1 | Urgent Calculus Quiz | 5 | 10 | 2.0 | $12 \times 5 + 300/10 + 2.5 \times 2.0$ | **95.00** | #1 |
-| T2 | DSA Lab Submission | 4 | 36 | 2.0 | $12 \times 4 + 300/36 + 2.5 \times 2.0$ | **61.33** | #2 |
-| T3 | CT Project Report | 4 | 120 | 2.0 | $12 \times 4 + 300/120 + 2.5 \times 2.0$ | **55.50** | #3 |
-| T4 | Microeconomics HW | 3 | 168 | 1.5 | $12 \times 3 + 300/168 + 2.5 \times 1.5$ | **41.54** | #4 |
-| T5 | Read Networking Slides | 1 | 150 | 1.0 | $12 \times 1 + 300/150 + 2.5 \times 1.0$ | **16.50** | #5 |
+| ID | Task | Importance | $H$ (h) | Minutes | $I(t)$ | $E(t)$ | $U(t)$ | $P(t) = 0.35I + 0.15E + 0.50U$ | Heap order |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| T1 | Urgent Calculus quiz | 5 | 10 | 120 | 100 | 50.0 | 72.73 | 35.00 + 7.50 + 36.36 = **78.86** | #1 |
+| T2 | DSA lab submission | 4 | 36 | 120 | 80 | 50.0 | 40.68 | 28.00 + 7.50 + 20.34 = **55.84** | #2 |
+| T3 | CT project report | 4 | 120 | 120 | 80 | 50.0 | 16.78 | 28.00 + 7.50 + 8.39 = **43.89** | #3 |
+| T4 | Microeconomics homework | 3 | 168 | 90 | 60 | 37.5 | 12.57 | 21.00 + 5.63 + 6.28 = **32.91** | #4 |
+| T5 | Read Networking slides | 1 | 150 | 60 | 20 | 25.0 | 13.87 | 7.00 + 3.75 + 6.94 = **17.69** | #5 |
 
-**Conclusion:** The urgent quiz (T1) safely preempts standard homework (T4). Long-term important projects (T3) rank correctly above optional reading (T5).
+**Worked example (T1):** $I = 5/5 \times 100 = 100$; $E = 120/240 \times 100 = 50$; $U = 100 \times 24/(10 + 23) = 72.73$; $P = 0.35 \times 100 + 0.15 \times 50 + 0.50 \times 72.73 = 78.86$.
+
+**Conclusion:** The urgent quiz (T1) is extracted first; the long-term project (T3) still ranks above routine homework (T4) because of its higher importance, and optional reading (T5) comes last.
+
+**Related thresholds:**
+* **Decomposition (FM05):** a task is sent to the decomposer only if `estimated_minutes > 240` (strictly greater). It is split into 2–5 sub-tasks of at most 240 min each, linked by a linear dependency chain.
+* **Study sessions:** independently of decomposition, the solver splits any splittable task longer than 120 min into sessions of 60–90 min (labelled "Session i/n").
+* **Anti-greedy spreading:** `ANTI_GREEDY_X_PRIORITY_THRESHOLD = 55.0` is expressed on this same 0–100 scale; low-priority tasks ($P < 55$) with distant deadlines are spread across the week instead of filling the earliest slots.
 
 ### 3.1 Anti-Greedy Pre-Check on the Same Tasks
 
-The anti-greedy rule (Section 4.3) has three conditions. Using the proposed defaults $x = 30.0$, $y = 3$ days, $z = 2$ tasks per day, conditions 1 and 2 can be checked from the table alone. Condition 3 depends on how many tasks are already on the candidate day, so it is evaluated at placement time.
+The anti-greedy rule (Section 4.3) has three conditions. Using the defaults in code, $x = 55.0$, $y = 3$ days, $z = 2$ tasks per day, conditions 1 and 2 can be checked from the table alone. Condition 3 depends on how many tasks are already on the candidate day, so it is evaluated at placement time.
 
-| ID | $P(t)$ | Days left ($H/24$) | Cond. 1: $P(t) < 30$ | Cond. 2: days left $> 3$ | Candidate for spreading? |
+| ID | $P(t)$ | Days left ($H/24$) | Cond. 1: $P(t) < 55$ | Cond. 2: days left $> 3$ | Candidate for spreading? |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| T1 | 95.00 | 0.42 | No | No | No |
-| T2 | 61.33 | 1.50 | No | No | No |
-| T3 | 55.50 | 5.00 | No | Yes | No |
-| T4 | 41.54 | 7.00 | No | Yes | No |
-| T5 | 16.50 | 6.25 | Yes | Yes | **Yes** (if the day has fewer than 2 tasks) |
+| T1 | 78.86 | 0.42 | No | No | No |
+| T2 | 55.84 | 1.50 | No | No | No |
+| T3 | 43.89 | 5.00 | Yes | Yes | **Yes** (if the day has fewer than 2 tasks) |
+| T4 | 32.91 | 7.00 | Yes | Yes | **Yes** (if the day has fewer than 2 tasks) |
+| T5 | 17.69 | 6.25 | Yes | Yes | **Yes** (if the day has fewer than 2 tasks) |
 
-Only the optional reading (T5) is treated as spreadable, which is the intended behaviour. The PDF's example value $x = 2.5$ would never fire, because the lowest score in this benchmark is 16.50 and no valid task can score below 12 (OI-6).
+The two near-deadline tasks (T1, T2) are packed into the earliest slots; the three tasks with distant deadlines are spread across the week. The PDF's example value $x = 2.5$ would never fire, because no valid task can score below 7 on the 0–100 scale (OI-6).
 
 ---
 
@@ -145,7 +141,7 @@ If **all three** hold, each working window of that day may hold **at most one** 
 
 | Parameter | Proposed default | Source |
 | :--- | :--- | :--- |
-| $x$ (priority threshold) | **30.0** | Proposed here. The PDF's example 2.5 cannot trigger on this scale (OI-6). |
+| $x$ (priority threshold) | **55.0** | `ANTI_GREEDY_X_PRIORITY_THRESHOLD` in `scheduler.py`. The PDF's example 2.5 cannot trigger on this scale (OI-6). |
 | $y$ (days to deadline) | 3 | PDF example |
 | $z$ (tasks per day) | 2 | PDF example |
 
@@ -159,7 +155,7 @@ The rule is explicitly temporary until a formal anti-greedy score is designed.
 | `DAILY_CAP_HARD` | 360 | Standard daily workload cap. |
 | `DAILY_CAP_SOFT_CEIL` | 480 | Extended cap under deadline pressure. |
 | `BREAK_MINUTES` | 15 | Buffer after every scheduled task. |
-| `ANTI_GREEDY_X / Y / Z` | 30.0 / 3 / 2 | See Section 4.3. |
+| `ANTI_GREEDY_X / Y / Z` | 55.0 / 3 / 2 | See Section 4.3. |
 | `BACKTRACK_LOOKBACK` | 10 | Proposed (A-1). How many recent placements may be undone. |
 | `BACKTRACK_MAX_VICTIMS` | 3 | Proposed (A-1). Maximum placements undone at once. |
 
@@ -178,18 +174,19 @@ DAILY_CAP_HARD        = 360      # 6 h
 DAILY_CAP_SOFT_CEIL   = 480      # 8 h, only under deadline pressure
 BREAK_MINUTES         = 15       # buffer after every scheduled task
 WORKING_WINDOWS       = [("MORNING", 07:00, 11:00), ("AFTERNOON", 13:00, 16:00), ("EVENING", 17:00, 21:00)]
-W1, W2, W3            = 12.0, 300.0, 2.5
-ANTI_GREEDY_X         = 30.0     # proposed, OI-6
+W_I, W_E, W_U         = 0.35, 0.15, 0.50   # ADR-003, sum = 1
+ANTI_GREEDY_X         = 55.0     # same 0-100 scale as P(t), OI-6
 ANTI_GREEDY_Y_DAYS    = 3
 ANTI_GREEDY_Z_TASKS   = 2
 BACKTRACK_LOOKBACK    = 10       # proposed, A-1
 BACKTRACK_MAX_VICTIMS = 3        # proposed, A-1
 
 FUNCTION Calculate_P_t(task, CurrentTime):
-    I = task.priority_inputs.importance_score            # integer 1..5
-    H = HoursBetween(CurrentTime, task.deadline)         # > 0, guaranteed by validation
-    D = task.duration_minutes / 60.0
-    RETURN Round((W1 * I) + (W2 * (1.0 / Max(H, 1.0))) + (W3 * D), 6)
+    I = task.importance / 5 * 100                           # 20..100
+    E = Min(100, task.estimated_minutes / 240 * 100)        # 0..100
+    H = HoursBetween(CurrentTime, task.deadline)            # > 0, guaranteed by validation
+    U = 100 * 24 / (Max(H, 1.0) + 23)                       # 0..100, bounded
+    RETURN Round(W_I * I + W_E * E + W_U * U, 6)
 ```
 
 ### 5.2 Main Facade: `ScheduleSolver.solve()`
@@ -477,8 +474,8 @@ Let $N$ be the number of tasks, $E$ the number of dependency edges, $M$ the numb
 | **OI-2** | Option B (partial schedule) vs "no DB write on overload" | Overload returns without writing. The partial plan is returned in `scheduled_tasks` (A-7), but who saves it after the user picks B is still unspecified. |
 | **OI-3** | No error code for a failed verification | `error_code=None` plus `error_reason`. The guide's rule to use only the three defined codes cannot cover this case. |
 | **OI-4** | How the heap and topological order combine | **Proposed:** a ready-heap. Only tasks whose prerequisites are placed are eligible, and priority decides among them. Tie-break by `task_id`. |
-| **OI-5** | Priority formula terms and weights | **Proposed closure:** I, H, D and w1–w3 defined in Sections 1–2. The PDF's labels for H and D differ, and `urgency_weight` and `difficulty_factor` are unused. |
-| **OI-6** | Anti-greedy x, y, z | **Proposed:** x = 30.0, y = 3 days, z = 2 tasks. The PDF example x = 2.5 can never trigger because P(t) is always above 12. |
+| **OI-5** | Priority formula terms and weights | **Closed (ADR-003):** normalised I, E, U with weights 0.35 / 0.15 / 0.50 (Sections 1–2). `urgency_weight` and `difficulty_factor` are unused. |
+| **OI-6** | Anti-greedy x, y, z | **In code:** x = 55.0, y = 3 days, z = 2 tasks. The PDF example x = 2.5 can never trigger because P(t) is always at least 7. |
 | **OI-7** | Soft daily cap | **Proposed:** pressure means RemainingWork exceeds HardCapacity (Section 4.2). Overload is declared only after the 8 h ceiling is already in use, so option C must mean raising the ceiling **above** 8 h (assumed, needs confirmation). |
 | **OI-8** | Input and output schema | The `Task` model has no `task_type`, which `get_estimated_duration(task_type)` needs. The JSON schema is still to be confirmed with the parser-contract owners. |
 
@@ -499,4 +496,4 @@ Let $N$ be the number of tasks, $E$ the number of dependency edges, $M$ the numb
 | **A-4** | Urgent insertion picks the window with the fewest evictions, then the earliest start. If nothing can be preempted, it returns `OVERLOAD` with Δ equal to the urgent task's duration. | Deterministic and minimally disruptive. |
 | **A-5** | Slots start no earlier than `CurrentTime`, and recurring commitments are expanded by Retrieval Services for the requested time range. | Prevents scheduling in the past and keeps the core free of recurrence logic. |
 | **A-6** | Scores are computed once per solve with the injected clock. For urgent insertion, existing tasks are re-scored with the same clock. | Makes comparisons consistent. |
-| **A-7** | On `OVERLOAD`, the partial plan is returned in `scheduled_tasks` but never persisted. | Lets option B reuse the plan without recomputing it. |
+| **A-7** | On `OVERLOAD`, the partial plan is returned in `scheduled_tasks` but never persisted. | Lets option B reuse the plan without recomputing it. |
