@@ -5,7 +5,7 @@ Unit tests for Tasks 15–20:
 - Task 18: V2 NLU & Retrieval fixes (noun-phrase 'and' preservation, title cleanup,
   English/Vietnamese R3 template synonym expansion).
 - Task 19: V2 Solver & Guardrail hardening (urgent insertion zero-overlap, cyclic dependency
-  rejection in router.py, and priority weight alignment per ADR-003).
+  rejection in router.py, and priority weight alignment per ADR-006).
 - Task 20: V1 Baseline (evaluation/results/v1_baseline.json) vs. V2 Improved
   (evaluation/results/v2_improved.json) quantitative comparison verification.
 """
@@ -25,6 +25,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 import src.capabilities.llm_decomposer as llm_decomposer  # noqa: E402
+from src.capabilities.llm_decomposer import ParseResult  # noqa: E402
 from evaluation.run_eval import DEFAULT_BENCHMARK_PATH, run_benchmark  # noqa: E402
 from src.capabilities.retrieval import RetrievalEngine  # noqa: E402
 from src.capabilities.scheduler import PriorityScorer, ScheduleResult, calculate_priority_score  # noqa: E402
@@ -60,7 +61,7 @@ def test_benchmark_cases_schema_and_balance():
 
     category_counts: dict[str, int] = {}
     for c in cases:
-        assert set(c.keys()) == REQUIRED_CASE_KEYS, f"Case {c.get('id')} has non-uniform keys"
+        assert set(c.keys()) - {"contract_note"} == REQUIRED_CASE_KEYS, f"Case {c.get('id')} has non-uniform keys"
         assert c["expected_route"] in valid_routes, f"Invalid route in {c['id']}"
         assert c["expected_status"] in valid_statuses, f"Invalid status in {c['id']}"
         assert isinstance(c["expected_tasks"], list)
@@ -136,7 +137,10 @@ def test_task19_router_intercepts_cyclic_dependencies(monkeypatch: pytest.Monkey
         TaskItem(task_id="A", title="Task A", estimated_minutes=60, deadline=deadline, dependencies=["B"]),
         TaskItem(task_id="B", title="Task B", estimated_minutes=60, deadline=deadline, dependencies=["A"]),
     ]
-    monkeypatch.setattr("src.orchestration.router.parse_user_request", lambda *_a, **_kw: cyclic_tasks)
+    monkeypatch.setattr(
+        "src.orchestration.router.parse_request",
+        lambda *_a, **_kw: ParseResult(intent="ADD_TASK", tasks=cyclic_tasks, parser="llm"),
+    )
 
     res = process_request("Do Task A after Task B and Task B after Task A", REFERENCE_NOW)
     assert res.route == "REJECT_INVALID_INPUT"
@@ -148,7 +152,10 @@ def test_task19_router_intercepts_solver_cycle_explanation(monkeypatch: pytest.M
     """Task 19.2: Even if a cycle reaches schedule_tasks(), router never lets it fall through to OVERLOAD_WARNING."""
     deadline = datetime(2026, 10, 22, 18, 0)
     single_task = [TaskItem(task_id="A", title="Task A", estimated_minutes=60, deadline=deadline)]
-    monkeypatch.setattr("src.orchestration.router.parse_user_request", lambda *_a, **_kw: single_task)
+    monkeypatch.setattr(
+        "src.orchestration.router.parse_request",
+        lambda *_a, **_kw: ParseResult(intent="ADD_TASK", tasks=single_task, parser="llm"),
+    )
     monkeypatch.setattr(
         "src.orchestration.router.schedule_tasks",
         lambda *_a, **_kw: ScheduleResult(
@@ -167,7 +174,7 @@ def test_task19_router_intercepts_solver_cycle_explanation(monkeypatch: pytest.M
 
 
 def test_task19_priority_score_weight_consistency():
-    """Task 19.3 (ADR-003): calculate_priority_score and PriorityScorer produce identical scores."""
+    """Task 19.3 (ADR-006): calculate_priority_score and PriorityScorer produce identical scores."""
     task = TaskItem(
         task_id="T_ADR",
         title="Calculus Problem Set",

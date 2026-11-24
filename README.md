@@ -31,14 +31,17 @@ smart-virtual-assistant/
 │   └── orchestration/
 │       └── router.py             # R5: request routing pipeline + approve_proposal() (UC05)
 ├── evaluation/
-│   ├── benchmark_cases.json      # 30-case benchmark (contract vocabulary, see ADR-003)
-│   ├── evaluate.py               # R8 evaluation harness (5 metrics + error taxonomy)
-│   └── results/                  # Saved runs: v1.json / v1.md (baseline), v2.* (after improvement)
+│   ├── benchmark_cases.json      # 30-case Vietnamese benchmark (contract vocabulary, see ADR-003)
+│   ├── benchmark_cases_en.json   # 30-case English benchmark (TC_01-TC_30) from main, aligned to the contract
+│   ├── evaluate.py               # R8 evaluation harness for the Vietnamese benchmark (5 metrics + error taxonomy)
+│   ├── run_eval.py               # Evaluation runner for the English benchmark (python evaluation/run_eval.py --offline)
+│   └── results/                  # Saved runs: v1.* / v2_step*.* (Vietnamese), v1_baseline / v2_improved (English)
 └── tests/
     ├── test_router.py            # End-to-end pytest suite for the orchestration router
     ├── test_vietnamese_pipeline.py # End-to-end tests in Vietnamese (guardrails, fallbacks, clarification)
     ├── test_vi_parser.py         # Vietnamese parser rules + held-out paraphrases (data/vi_parser_heldout.json)
     ├── test_llm_fallback.py      # Gemini path with a fake client: timeout / malformed JSON / valid JSON
+    ├── test_eval.py              # English benchmark schema, run_eval.py, cycle and priority-weight checks
     ├── test_step5_features.py    # Store, queries, approval, drafts, urgent/busy re-planning, overload, daily cap
     ├── test_retrieval.py         # Recurring calendar + template matching
     ├── test_priority_score.py    # P(t) hand-calculation tests

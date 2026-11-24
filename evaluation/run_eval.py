@@ -1,7 +1,7 @@
 """
 Module: evaluation/run_eval.py  (Task 15 - Automated Benchmark Evaluation Script)
 
-Runs the 30-case benchmark dataset (`evaluation/benchmark_cases.json`) through
+Runs the 30-case benchmark dataset (`evaluation/benchmark_cases_en.json`) through
 `process_request()` (`src/orchestration/router.py`), computes the 5 quantitative
 evaluation metrics specified in `docs/failure_and_risk/technical_specification.md`
 Section 3, classifies any failure into the 5 Error Taxonomy codes (Section 4),
@@ -33,11 +33,13 @@ if str(REPO_ROOT) not in sys.path:
 import src.capabilities.llm_decomposer as llm_decomposer  # noqa: E402
 from src.capabilities.retrieval import RetrievalEngine  # noqa: E402
 from src.capabilities.scheduler import BREAK_DURATION_MINUTES  # noqa: E402
-from src.orchestration.router import MAX_CONTINUOUS_MINUTES, PLANNING_HORIZON_DAYS, process_request  # noqa: E402
+from src.orchestration.router import PLANNING_HORIZON_DAYS, process_request  # noqa: E402
 from src.safety.guardrails import verify_zero_conflict  # noqa: E402
 from src.schemas import FixedSlot, OrchestratorResponse, ScheduledBlock, TaskItem  # noqa: E402
 
-DEFAULT_BENCHMARK_PATH = REPO_ROOT / "evaluation" / "benchmark_cases.json"
+# Longest single study block the solver may emit (scheduler splits work into <= 120-minute sessions).
+MAX_CONTINUOUS_MINUTES: int = 120
+DEFAULT_BENCHMARK_PATH = REPO_ROOT / "evaluation" / "benchmark_cases_en.json"
 DEFAULT_OUTPUT_PATH = REPO_ROOT / "evaluation" / "results" / "v1_baseline.json"
 DEFAULT_CALENDAR_PATH = REPO_ROOT / "data" / "sample_calendar.json"
 DEFAULT_TEMPLATES_PATH = REPO_ROOT / "data" / "task_templates.json"
@@ -665,7 +667,7 @@ def main() -> None:
         "--benchmark",
         type=Path,
         default=DEFAULT_BENCHMARK_PATH,
-        help="Path to benchmark_cases.json",
+        help="Path to the benchmark JSON (default: benchmark_cases_en.json)",
     )
     parser.add_argument(
         "--output",
