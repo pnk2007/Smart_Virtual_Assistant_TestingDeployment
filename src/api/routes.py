@@ -6,7 +6,8 @@ existing core function; no scheduling, routing or safety logic lives here.
 
 HTTP status policy:
     200  every OrchestratorResponse, including REJECTED / OVERLOAD (they are domain answers)
-    404  discarding a proposal / draft that does not exist
+    404  discarding a proposal / draft, or completing / cancelling a task, that does not exist
+    409  completing / cancelling a task that is already COMPLETED or CANCELLED
     403  demo reset while ALLOW_DEMO_RESET is off
     422  malformed request (FastAPI validation)
     503  the fixed timetable cannot be read for the week view
@@ -24,18 +25,21 @@ import src.capabilities.llm_decomposer as llm_decomposer
 from src.api import deps
 from src.api.manual_entry import submit_manual_tasks
 from src.api.models import (
+    CancelTaskRequest,
     ChatRequest,
     DiscardResponse,
     HealthResponse,
     ManualTasksRequest,
     ReferenceNowRequest,
     ResetResponse,
+    TaskActionResponse,
     WeekView,
 )
 from src.api.settings import DEFAULT_DEMO_NOW, Settings
 from src.capabilities.retrieval import RetrievalEngine
 from src.orchestration.router import approve_proposal, process_request
-from src.schemas import OrchestratorResponse
+from src.schemas import OrchestratorResponse, TaskItem
+from src.storage.schedule_store import ScheduleStore
 
 router = APIRouter(prefix="/api")
 
@@ -144,6 +148,65 @@ def week(
             week_start=monday, week_end=end.date(), reference_now=now,
             fixed_slots=fixed, busy_slots=store.busy_slots(start, end),
             blocks=store.blocks(start, end), tasks=store.tasks(),
+        )
+
+
+# ---------------------------------------------------------------- task lifecycle (decision E6)
+def _open_task(store: ScheduleStore, task_id: str) -> TaskItem:
+    task = store.task(task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy công việc {task_id}.")
+    if task.status in ScheduleStore.CLOSED_STATUSES:
+        state = "hoàn thành" if task.status == "COMPLETED" else "hủy"
+        raise HTTPException(status_code=409, detail=f"'{task.title}' đã được {state} trước đó.")
+    return task
+
+
+def _slots_label(count: int) -> str:
+    return f"gỡ {count} khung giờ chưa diễn ra" if count else "không có khung giờ nào cần gỡ"
+
+
+@router.post("/tasks/{task_id}/complete", response_model=TaskActionResponse)
+def complete_task(request: Request, task_id: str, body: Optional[ReferenceNowRequest] = Body(default=None)):
+    """Marks a task done and frees its future blocks; blocks already started stay as history."""
+    now = _now(request, body.reference_now if body else None)
+    with deps.open_store(_settings(request)) as store:
+        task = _open_task(store, task_id)
+        removed = store.close_tasks([task_id], "COMPLETED", now)
+        return TaskActionResponse(
+            action="complete", done=True, task_ids=[task_id], removed_block_ids=removed,
+            tasks=[store.task(task_id)],
+            message=f"Đã đánh dấu hoàn thành '{task.title}', {_slots_label(len(removed))}.",
+        )
+
+
+@router.post("/tasks/{task_id}/cancel", response_model=TaskActionResponse)
+def cancel_task(request: Request, task_id: str, body: Optional[CancelTaskRequest] = Body(default=None)):
+    """
+    Cancels a task and frees its future blocks. If open tasks depend on it, the first call changes
+    nothing and returns the chain; the call repeated with confirm_cascade=true cancels the chain.
+    "Edit" = cancel, then the UI opens the manual form pre-filled from `tasks[0]`.
+    """
+    body = body or CancelTaskRequest()
+    now = _now(request, body.reference_now)
+    with deps.open_store(_settings(request)) as store:
+        task = _open_task(store, task_id)
+        dependents = store.dependent_task_ids(task_id)
+        chain = [task_id, *dependents]
+        if dependents and not body.confirm_cascade:
+            names = ", ".join(f"'{store.task(t).title}'" for t in dependents)
+            return TaskActionResponse(
+                action="cancel", done=False, requires_confirmation=True, task_ids=chain,
+                tasks=[store.task(t) for t in chain],
+                message=f"Hủy '{task.title}' sẽ hủy theo {len(dependents)} việc phụ thuộc vào nó: {names}. "
+                        "Bạn xác nhận hủy cả chuỗi nhé?",
+            )
+        removed = store.close_tasks(chain, "CANCELLED", now)
+        extra = f" và {len(dependents)} việc phụ thuộc" if dependents else ""
+        return TaskActionResponse(
+            action="cancel", done=True, task_ids=chain, removed_block_ids=removed,
+            tasks=[store.task(t) for t in chain],
+            message=f"Đã hủy '{task.title}'{extra}, {_slots_label(len(removed))}.",
         )
 
 

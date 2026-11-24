@@ -32,7 +32,7 @@ smart-virtual-assistant/
 │   │   └── router.py             # R5: request routing pipeline + approve_proposal() (UC05)
 │   └── api/                      # Step 6 (ADR-007): FastAPI layer over the core, single user, local
 │       ├── main.py               # create_app() + app (uvicorn src.api.main:app)
-│       ├── routes.py             # /api/* endpoints (chat, approval, manual form, week view)
+│       ├── routes.py             # /api/* endpoints (chat, approval, manual form, week view, complete/cancel)
 │       ├── deps.py               # per-request SQLite store, reference_now resolution (Asia/Ho_Chi_Minh)
 │       ├── settings.py           # DB_PATH, DEMO_NOW, ALLOW_DEMO_RESET, ... from env / .env
 │       ├── models.py             # request / response models of the HTTP API
@@ -53,7 +53,8 @@ smart-virtual-assistant/
     ├── test_retrieval.py         # Recurring calendar + template matching
     ├── test_priority_score.py    # P(t) hand-calculation tests
     ├── test_evaluate.py          # Tests of the evaluation harness itself
-    └── test_api.py               # Step 6 HTTP API with FastAPI TestClient (temporary SQLite file per test)
+    ├── test_api.py               # Step 6 HTTP API with FastAPI TestClient (temporary SQLite file per test)
+    └── test_task_lifecycle.py    # Step 6 complete / cancel (with dependency chain) / edit
 ```
 
 ---
@@ -133,7 +134,7 @@ REQUEST_TIMEOUT_SECONDS=5.0
 > **Important:** Always run commands from the **project root directory** (`smart-virtual-assistant/`) with your virtual environment activated, and use `python3 -m ...` (or `python -m ...` on Windows) so Python resolves `src.*` imports cleanly.
 
 ### 5.1 Run the Automated Pytest Suite (Recommended First Check)
-Runs the full test suite (268 tests: routing, Vietnamese parser, Gemini fallbacks with a fake client, schedule state and re-planning, retrieval, P(t), evaluation harness, HTTP API) in deterministic offline mode (no network calls or API quota consumed):
+Runs the full test suite (285 tests: routing, Vietnamese parser, Gemini fallbacks with a fake client, schedule state and re-planning, retrieval, P(t), evaluation harness, HTTP API, task lifecycle) in deterministic offline mode (no network calls or API quota consumed):
 
 ```bash
 python3 -m pytest tests -v
@@ -254,7 +255,8 @@ curl -s "http://127.0.0.1:8000/api/schedule/week?reference_now=2026-10-26T08:00:
 | `POST /api/chat` | one message → `OrchestratorResponse` (send `draft_id` to answer a clarification) |
 | `POST /api/proposals/{id}/approve` · `/reject` | approve or drop a decomposition / partial overload plan |
 | `DELETE /api/drafts/{id}` | drop a pending clarification question |
-| `POST /api/tasks/manual` | manual task form (fallback mode) |
+| `POST /api/tasks/manual` | manual task form (fallback mode, editing) |
+| `POST /api/tasks/{id}/complete` · `/cancel` | mark done / cancel (cancelling a chain needs `confirm_cascade: true`) |
 | `GET /api/schedule/week` | fixed timetable, busy times, booked blocks and tasks of one week |
 | `GET /api/health` | `llm_mode` (`gemini` / `rules_offline`), demo time |
 | `POST /api/demo/reset` | wipe the schedule; only when `ALLOW_DEMO_RESET=1` |

@@ -258,3 +258,58 @@ class ScheduleStore:
         with self.conn:
             self.conn.execute("DELETE FROM pending WHERE pending_id = ?", (pending_id,))
         return json.loads(row["payload_json"])
+
+    # ------------------------------------------------------------------ closing tasks (Step 6, ADR-007)
+    # Added in Step 6 for "mark as done" / "cancel" (decision E6). Existing methods are unchanged.
+    CLOSED_STATUSES = ("COMPLETED", "CANCELLED")
+
+    def dependent_task_ids(self, task_id: str) -> list[str]:
+        """
+        Open tasks (not COMPLETED / CANCELLED) that depend on `task_id` directly or transitively,
+        in breadth-first order. A closed task stops the walk: its own dependents no longer wait
+        for `task_id` (a completed prerequisite stays completed).
+        """
+        children: dict[str, list[str]] = {}
+        open_ids: set[str] = set()
+        for row in self.conn.execute("SELECT task_id, dependencies, status FROM tasks ORDER BY task_id"):
+            if row["status"] not in self.CLOSED_STATUSES:
+                open_ids.add(row["task_id"])
+            for prerequisite in json.loads(row["dependencies"]):
+                children.setdefault(prerequisite, []).append(row["task_id"])
+
+        found: list[str] = []
+        seen, queue = {task_id}, [task_id]
+        while queue:
+            current = queue.pop(0)
+            for child in children.get(current, []):
+                if child in seen or child not in open_ids:
+                    continue
+                seen.add(child)
+                found.append(child)
+                queue.append(child)
+        return found
+
+    def close_tasks(self, task_ids: Iterable[str], status: str, now: datetime) -> list[str]:
+        """
+        Sets the tasks to COMPLETED or CANCELLED and deletes their blocks that start at or after
+        `now`, in one transaction. Blocks that already started are kept as history. Returns the ids
+        of the deleted blocks (their time is free again for later requests).
+        """
+        if status not in self.CLOSED_STATUSES:
+            raise ValueError(f"status must be one of {self.CLOSED_STATUSES}, got {status!r}")
+        ids = list(dict.fromkeys(task_ids))
+        if not ids:
+            return []
+        marks = ",".join("?" * len(ids))
+        with self.conn:
+            removed = [
+                row["block_id"]
+                for row in self.conn.execute(
+                    f"SELECT block_id FROM scheduled_blocks WHERE task_id IN ({marks}) AND start_time >= ? "
+                    "ORDER BY start_time, block_id",
+                    (*ids, _iso(now)),
+                )
+            ]
+            self.conn.executemany("DELETE FROM scheduled_blocks WHERE block_id = ?", [(b,) for b in removed])
+            self.conn.execute(f"UPDATE tasks SET status = ? WHERE task_id IN ({marks})", (status, *ids))
+        return removed

@@ -86,3 +86,19 @@ class ResetResponse(BaseModel):
     reset: bool
     message: str
 
+
+# ---------------------------------------------------------------- task lifecycle (decision E6)
+class CancelTaskRequest(ReferenceNowRequest):
+    # Cancelling a task that others depend on first returns the chain; the UI asks the user and
+    # repeats the call with confirm_cascade = true to cancel the whole chain.
+    confirm_cascade: bool = False
+
+
+class TaskActionResponse(BaseModel):
+    action: Literal["complete", "cancel"]
+    done: bool                                   # False only while a cascade waits for confirmation
+    requires_confirmation: bool = False
+    task_ids: list[str]                          # the task, then (cancel) the dependents in the chain
+    removed_block_ids: list[str] = Field(default_factory=list)
+    tasks: list[TaskItem]                        # same order as task_ids; full data to pre-fill "edit"
+    message: str
