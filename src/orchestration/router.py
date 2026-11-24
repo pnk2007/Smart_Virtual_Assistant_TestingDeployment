@@ -523,21 +523,23 @@ def _plan_and_respond(
     template_filled = {tid for tid in suggestions}
 
     def overload(new_tasks, code_override=None, schedule_result=None, extra=None) -> OrchestratorResponse:
-        code, resolution, message = analyse_overload(new_tasks, fixed_slots, existing, existing_tasks, now)
+        # Option B is executed by approving the partial plan saved below, so analyse_overload() builds
+        # B from that plan's real minutes and leaves B out when nothing was placed (ADR-007 D11, D12).
+        # The other letters keep their UC09 meaning; the capacity numbers are unchanged.
+        partial_blocks = schedule_result.scheduled_blocks if schedule_result is not None else []
+        code, resolution, message = analyse_overload(
+            new_tasks, fixed_slots, existing, existing_tasks, now,
+            partial_plan_minutes=sum(b.duration_minutes for b in partial_blocks),
+        )
         if extra:
             resolution.update(extra)
         proposal_id = None
-        if schedule_result is not None and schedule_result.scheduled_blocks:
+        if partial_blocks:
             proposal_id = store.save_pending("proposal", {
                 "tasks": [t.model_dump(mode="json") for t in new_tasks],
-                "blocks": [b.model_dump(mode="json") for b in schedule_result.scheduled_blocks],
+                "blocks": [b.model_dump(mode="json") for b in partial_blocks],
                 "overload_resolution": resolution,
             }, now)
-        else:
-            # Option B ("schedule only what fits") commits the partial plan through approve_proposal();
-            # with no block placed there is nothing to commit, so B is not offered. The other letters
-            # keep their UC09 meaning (A, C, D), and the capacity numbers are left unchanged.
-            resolution["options"] = [o for o in resolution.get("options", []) if o.get("action") != "PARTIAL"]
         return respond(
             "OVERLOAD_WARNING", "OVERLOAD", message, error_code=code_override or code,
             overload_resolution=resolution, extracted_tasks=new_tasks, template_matches=template_matches,

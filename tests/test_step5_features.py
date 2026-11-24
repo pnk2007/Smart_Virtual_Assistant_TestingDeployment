@@ -127,6 +127,25 @@ def test_option_b_is_offered_with_a_proposal_when_part_of_the_plan_fits(store):
     assert approve_proposal(res.proposal_id, NOW, store).committed
 
 
+def test_option_b_states_the_hours_of_the_saved_partial_plan(store):
+    # Monday has 6 h of capacity, but the solver places whole sessions: only 4 h of the 7 h fit.
+    # B used to announce the 6 h capacity although approving it committed 4 h (ADR-007 D12).
+    res = run("Ôn thi Giải tích 4 tiếng trước 23h tối nay, Làm bài tập Vật lý 3 tiếng trước 23h tối nay", store)
+    assert (res.status, res.error_code) == ("OVERLOAD", "ERR_INSUFFICIENT_FREE_SLOTS") and res.proposal_id
+    resolution = res.overload_resolution
+    assert (resolution["required_hours"], resolution["available_free_hours"], resolution["deficit_hours"]) == (7.0, 6.0, 1.0)
+
+    planned_minutes = sum(b.duration_minutes for b in res.schedule_result.scheduled_blocks)
+    assert planned_minutes == 240
+    option_b = next(o for o in resolution["options"] if o["action"] == "PARTIAL")
+    assert (option_b["scheduled_hours"], option_b["unscheduled_hours"]) == (4.0, 3.0)
+    assert option_b["label"] == "Chỉ xếp 4 giờ trước hạn, để lại 3 giờ chưa xếp"
+    assert "6 giờ" not in option_b["label"]
+
+    approved = approve_proposal(res.proposal_id, NOW, store)
+    assert approved.committed and approved.schedule_result.total_scheduled_minutes == planned_minutes
+
+
 def test_non_splittable_task_longer_than_cap_is_not_decomposed(store, monkeypatch):
     monkeypatch.setattr(router, "decompose_large_task", lambda *_a: (_ for _ in ()).throw(AssertionError("no")))
     res = run("Ngồi liền 7 tiếng làm đồ án trước 23h thứ Sáu", store)

@@ -98,8 +98,16 @@ def analyse_overload(
     existing_blocks: list[ScheduledBlock],
     existing_tasks: dict[str, TaskItem],
     now: datetime,
+    partial_plan_minutes: int = 0,
 ) -> tuple[str, dict, str]:
-    """Returns (error_code, overload_resolution, Vietnamese message) for an infeasible request."""
+    """
+    Returns (error_code, overload_resolution, Vietnamese message) for an infeasible request.
+
+    partial_plan_minutes  minutes of the partial plan the router saved as a proposal (sum of its
+                          blocks' duration_minutes). Option B ("schedule only what fits") is executed
+                          by approving that plan, so B is offered only when it is > 0 and states
+                          exactly those hours - not the capacity upper bound (ADR-007 D11, D12).
+    """
     too_long = [t for t in new_tasks if not t.is_splittable and (t.estimated_minutes or 0) > DAILY_CAP_HARD_MINUTES]
     if too_long:
         task = too_long[0]
@@ -144,9 +152,13 @@ def analyse_overload(
         options.append({"id": "A", "action": "MOVE_LOWER_PRIORITY",
                         "label": f"Dời việc ít ưu tiên hơn ({names}) sang sau, giải phóng tối đa {_h(freed)} giờ",
                         "block_ids": [b.block_id for b in movable]})
-    if available > 0:
+    if partial_plan_minutes > 0:
+        # The capacity (`available`) is an upper bound; the solver places whole sessions, so the
+        # saved plan can be smaller. B describes what approving it really commits.
+        unscheduled = max(0, required - partial_plan_minutes)
         options.append({"id": "B", "action": "PARTIAL",
-                        "label": f"Chỉ xếp {_h(available)} giờ trước hạn, để lại {_h(deficit)} giờ chưa xếp"})
+                        "label": f"Chỉ xếp {_h(partial_plan_minutes)} giờ trước hạn, để lại {_h(unscheduled)} giờ chưa xếp",
+                        "scheduled_hours": _hours(partial_plan_minutes), "unscheduled_hours": _hours(unscheduled)})
     extra = free_capacity(fixed_slots, existing_blocks, now, horizon, DAILY_CAP_SOFT_CEILING_MINUTES)["total_minutes"] - available
     if extra > 0:
         options.append({"id": "C", "action": "RAISE_DAILY_CAP",
