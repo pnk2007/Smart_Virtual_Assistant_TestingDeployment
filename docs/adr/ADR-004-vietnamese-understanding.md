@@ -86,7 +86,7 @@ Gemini (live mode) has **not** been measured yet: the development sandbox has no
 
 * The rules cover common student phrasings, not all of Vietnamese. Examples that are not handled: spelled-out numbers (`hai tiếng`), ranges (`2-3 tiếng`), relative weeks without a weekday (`cuối tuần`).
 * The English regex parser keeps its old default deadline time (17:00) while the Vietnamese parser uses 23:59.
-* Sub-task and session labels in calendar titles are still English (`(Part 1)`, `(Session 1/2)`); to be translated with the UI in Step 6.
+* ~~Sub-task and session labels in calendar titles are still English (`(Part 1)`, `(Session 1/2)`)~~ — resolved in ADR-007 (D11): `(Phần 1)`, `(Buổi 1/2)`.
 * ~~A non-splittable task longer than 240 min is still sent to the decomposer~~ — resolved in ADR-005 (D8).
 * ~~TC22 assumes only 4 free hours before the deadline~~ — resolved in ADR-005 (D11, fixture completed).
 

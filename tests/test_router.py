@@ -132,7 +132,7 @@ def test_large_task_decomposition():
     assert 2 <= len(sub_tasks) <= 5
     # Regression: the "6" in "(6 hours)" must not be read as the deadline hour.
     assert all(t.deadline == datetime(2026, 10, 23, 9, 0) for t in sub_tasks)
-    assert all(t.title.startswith("Calculus midterm exam (Part") for t in sub_tasks)
+    assert all(t.title.startswith("Calculus midterm exam (Phần") for t in sub_tasks)
     assert all(t.is_decomposed and t.parent_task_id == "TSK_01" for t in sub_tasks)
     assert all(t.estimated_minutes <= 240 for t in sub_tasks)
     assert sum(t.estimated_minutes for t in sub_tasks) == 360

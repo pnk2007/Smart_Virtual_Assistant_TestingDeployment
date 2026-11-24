@@ -533,6 +533,11 @@ def _plan_and_respond(
                 "blocks": [b.model_dump(mode="json") for b in schedule_result.scheduled_blocks],
                 "overload_resolution": resolution,
             }, now)
+        else:
+            # Option B ("schedule only what fits") commits the partial plan through approve_proposal();
+            # with no block placed there is nothing to commit, so B is not offered. The other letters
+            # keep their UC09 meaning (A, C, D), and the capacity numbers are left unchanged.
+            resolution["options"] = [o for o in resolution.get("options", []) if o.get("action") != "PARTIAL"]
         return respond(
             "OVERLOAD_WARNING", "OVERLOAD", message, error_code=code_override or code,
             overload_resolution=resolution, extracted_tasks=new_tasks, template_matches=template_matches,

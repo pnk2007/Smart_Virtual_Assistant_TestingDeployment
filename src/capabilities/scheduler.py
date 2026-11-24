@@ -681,7 +681,7 @@ class IntervalScheduler:
                     block_title = (
                         task.title
                         if total_chunks == 1
-                        else f"{task.title} (Session {idx}/{total_chunks})"
+                        else f"{task.title} (Buổi {idx}/{total_chunks})"
                     )
 
                     temp_blocks.append(
@@ -958,7 +958,7 @@ class BacktrackingSolver:
                     block_title = (
                         task.title
                         if total_chunks == 1
-                        else f"{task.title} (Session {idx}/{total_chunks})"
+                        else f"{task.title} (Buổi {idx}/{total_chunks})"
                     )
                     temp_blocks.append(
                         ScheduledBlock(

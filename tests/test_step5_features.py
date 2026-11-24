@@ -104,6 +104,29 @@ def test_later_requests_respect_earlier_blocks_and_the_daily_cap(store):
     assert third.committed is False and len(store.blocks()) == len(all_blocks)
 
 
+def test_option_b_is_not_offered_when_the_partial_plan_is_empty(store):
+    # Monday: 270 of the 360 cap minutes already booked -> 1.5 h of capacity left, but the 5 h
+    # request gets no session at all, so "schedule only what fits" (B) would commit nothing.
+    seed(store, "T0001", "Đọc thêm", datetime(2026, 10, 26, 10, 0), 90, 3, datetime(2026, 11, 1, 23, 0))
+    seed(store, "T0002", "Làm lab", datetime(2026, 10, 26, 16, 0), 120, 3, datetime(2026, 11, 1, 23, 0))
+    seed(store, "T0003", "Ôn bài", datetime(2026, 10, 26, 19, 0), 60, 3, datetime(2026, 11, 1, 23, 0))
+    res = run("Ôn thi cuối kỳ 5 tiếng trước 23h tối nay", store)
+    assert (res.status, res.error_code) == ("OVERLOAD", "ERR_INSUFFICIENT_FREE_SLOTS")
+    assert res.schedule_result.scheduled_blocks == [] and res.proposal_id is None
+    assert res.overload_resolution["available_free_hours"] == 1.5           # the numbers are unchanged
+    ids = [o["id"] for o in res.overload_resolution["options"]]
+    assert "PARTIAL" not in {o["action"] for o in res.overload_resolution["options"]}
+    assert ids == ["A", "C", "D"]                                           # letters keep their UC09 meaning
+
+
+def test_option_b_is_offered_with_a_proposal_when_part_of_the_plan_fits(store):
+    res = run("Ôn thi 3 tiếng trước 23h tối nay, Làm lab 3 tiếng trước 23h tối nay, "
+              "Đọc slide 1 tiếng trước 23h tối nay", store)
+    assert res.status == "OVERLOAD" and res.schedule_result.scheduled_blocks and res.proposal_id
+    assert "PARTIAL" in {o["action"] for o in res.overload_resolution["options"]}
+    assert approve_proposal(res.proposal_id, NOW, store).committed
+
+
 def test_non_splittable_task_longer_than_cap_is_not_decomposed(store, monkeypatch):
     monkeypatch.setattr(router, "decompose_large_task", lambda *_a: (_ for _ in ()).throw(AssertionError("no")))
     res = run("Ngồi liền 7 tiếng làm đồ án trước 23h thứ Sáu", store)

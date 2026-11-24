@@ -159,7 +159,6 @@ export const S = {
   hours: (h) => `${String(h).replace(".", ",")} giờ`,
   optionsTitle: "Chọn một phương án",
   notSupported: "Chưa hỗ trợ trong bản này",
-  noPartialPlan: "Không có phần lịch nào xếp được trước hạn.",
   useEditHint: "Dùng nút “Sửa” hoặc “Hủy” trong danh sách công việc bên dưới lịch.",
   pickOtherTimeHint: "Hãy gõ lại yêu cầu kèm khung giờ mới, ví dụ “… từ 19h đến 21h tối thứ Năm”.",
   dropped: "Đã bỏ qua phương án.",

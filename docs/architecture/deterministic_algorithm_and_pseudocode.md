@@ -84,7 +84,7 @@ Reference time: **Monday 2026-10-26, 08:00**. Weights $w_I = 0.35$, $w_E = 0.15$
 
 **Related thresholds:**
 * **Decomposition (FM05):** a task is sent to the decomposer only if `estimated_minutes > 240` (strictly greater). It is split into 2–5 sub-tasks of at most 240 min each, linked by a linear dependency chain.
-* **Study sessions:** independently of decomposition, the solver splits any splittable task longer than 120 min into sessions of 60–90 min (labelled "Session i/n").
+* **Study sessions:** independently of decomposition, the solver splits any splittable task longer than 120 min into sessions of 60–90 min (labelled "Buổi i/n" since Step 6; sub-tasks are labelled "Phần i", ADR-007 D11).
 * **Anti-greedy spreading:** `ANTI_GREEDY_X_PRIORITY_THRESHOLD = 55.0` is expressed on this same 0–100 scale; low-priority tasks ($P < 55$) with distant deadlines are spread across the week instead of filling the earliest slots.
 
 ### 3.1 Anti-Greedy Pre-Check on the Same Tasks

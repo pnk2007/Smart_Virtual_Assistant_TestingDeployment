@@ -76,6 +76,14 @@ Plain HTML + CSS + ES modules in `src/api/static/`, served by FastAPI (`GET /`, 
 * **Clarification UX:** the router accepts a template duration only *together with* the other missing field (TC14), so "use suggestion" sends `ok theo gợi ý` directly only when the duration is the sole missing field; otherwise it pre-fills `ok theo gợi ý, hạn ` for the user to finish. While a question is pending, the next message answers it (banner + "Hủy câu hỏi"); clicking an example discards the pending question first. Both were found by a scripted headless-Chrome run.
 * **E6 in the UI:** complete and cancel ask for confirmation; a cancel with dependents asks a second time listing the chain; edit warns that closing the form leaves the old task cancelled.
 
+### D11. Two core fixes after the UI review (approved by the team)
+Found while testing the UI in a browser; each is a small, separate change to the core.
+
+1. **Vietnamese labels.** Sub-tasks of the deterministic chunker are titled `"<title> (Phần i)"` (was `(Part i)`, `llm_decomposer.py`), and solver sessions `"<title> (Buổi i/n)"` (was `(Session i/n)`, two places in `scheduler.py`). Sub-tasks written by Gemini keep their `"<title> — <sub-task>"` form. `evaluation/run_eval.py`, which strips the suffix to rebuild the parent title, accepts both forms so older saved runs still read correctly; saved result files are history and are not rewritten.
+2. **Option B only with a partial plan.** `analyse_overload()` offered B ("schedule only what fits") whenever capacity was left, but B is executed by approving the saved partial plan, which exists only if the solver placed at least one block. Example (demo time Mon 26/10 08:00, 4.5 h already booked that day): "Ôn thi cuối kỳ 5 tiếng trước 23h tối nay" left 1.5 h of capacity but no session fitted, so B promised 1.5 h and could not deliver. The router's `overload()` now drops B when no proposal is saved; letters keep their UC09 meaning (A, C, D) and the capacity numbers are unchanged. This also covers a failed urgent insertion, which never has a partial plan. The UI's "nothing fits" note for B was removed.
+
+Evidence: the empty case is a new test written first (it failed before the fix), plus a test that B still comes with an approvable plan when part of the work fits. Both offline benchmarks are unchanged: Vietnamese 30/30 (compared with `v2_step5`: 0 regressions), English 30/30 with 128/128 entity attributes. The English benchmark scores titles by token F1, which tolerates the suffix, so the `run_eval.py` regex is covered by a direct test (`Phần`, `Part`, Gemini `—` forms).
+
 ## 3. Evidence
 
 | Suite | Tests |
@@ -84,7 +92,8 @@ Plain HTML + CSS + ES modules in `src/api/static/`, served by FastAPI (`GET /`, 
 | `tests/test_api.py` (D2–D7, D9) | 45 |
 | `tests/test_task_lifecycle.py` (D8) | 17 |
 | `tests/test_web_ui.py` (D10) | 40 |
-| **Total** | **325** |
+| D11 (`test_step5_features.py` +2, `test_eval.py` +3, `test_web_ui.py` +1) | 6 |
+| **Total** | **331** |
 
 Deliberate breakages, each caught by at least one test: ignoring `reference_now` (16 failures), skipping the manual-title guardrail (1), no Monday normalisation (2), deleting past blocks on close (3), walking through closed dependents (1), cancelling a chain without confirmation (1), an `innerHTML` assignment (1), enabling overload option C (1), the 2.56:1 border (1).
 
@@ -97,6 +106,7 @@ Browser check (headless Chrome driven through the DevTools Protocol, not part of
 * Edit of a partly done task re-enters the full duration; the user adjusts it in the form.
 * The manual-form path depends on the router's draft format (guarded by a test, D6).
 * Officially supported on laptop / desktop (≥ 1024 px) only; mobile / tablet layouts are best-effort and untested.
+* Option B's label states the capacity upper bound (`available_free_hours`); the saved partial plan can be smaller (e.g. 4 h placed when 6 h are announced), because the solver places whole sessions (D11 only removes the empty case).
 * Light theme only; `datetime-local` inputs follow the browser's locale format.
 * Fallback mode cannot be reached by a sentence offline; the README explains how to show it with a missing `CALENDAR_PATH`.
 
@@ -111,3 +121,5 @@ Browser check (headless Chrome driven through the DevTools Protocol, not part of
 | `requirements.txt`, `.env.example` | **new** |
 | `.gitignore` | `data/schedule.db` (+ journal files) listed explicitly |
 | `README.md` | section 5.6 "Run the Web App"; `data/schedule.db` |
+| `src/orchestration/router.py`, `src/capabilities/llm_decomposer.py`, `src/capabilities/scheduler.py` | D11 core fixes (B only with a partial plan; `Phần` / `Buổi` labels) |
+| `evaluation/run_eval.py` | D11: parent-title regex accepts `(Phần k)` and `(Part k)` |

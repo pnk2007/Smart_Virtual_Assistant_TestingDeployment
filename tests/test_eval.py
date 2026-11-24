@@ -201,3 +201,21 @@ def test_task20_v1_vs_v2_artifacts_show_measurable_improvement():
     assert v2["metrics"]["hard_constraint_satisfaction_rate_pct"] == 100.0
     assert v2["metrics"]["safeguard_reliability_rate_pct"] == 100.0
     assert v2["passed_cases"] == 30
+
+
+@pytest.mark.parametrize(
+    "suffix",
+    ["(Phần {i})", "(Part {i})", "— Ôn lý thuyết {i}"],   # Step 6 label, older saved runs, Gemini sub-tasks
+)
+def test_collapse_parent_tasks_strips_sub_task_suffixes(suffix):
+    """ADR-007 D11: the parent title is rebuilt for every sub-task label form (token F1 would hide a miss)."""
+    from evaluation.run_eval import _collapse_parent_tasks
+
+    parts = [
+        TaskItem(task_id=f"TSK_01_SUB0{i}", title=f"Calculus midterm exam {suffix.format(i=i)}", estimated_minutes=180,
+                 deadline=datetime(2026, 10, 23, 9, 0), is_decomposed=True, parent_task_id="TSK_01")
+        for i in (1, 2)
+    ]
+    collapsed = _collapse_parent_tasks(parts)
+    assert [c["title"] for c in collapsed] == ["Calculus midterm exam"]
+    assert collapsed[0]["estimated_minutes"] == 360

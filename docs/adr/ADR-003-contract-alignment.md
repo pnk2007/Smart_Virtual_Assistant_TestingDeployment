@@ -30,7 +30,7 @@ All durations inside the system are integer minutes (`TaskItem.estimated_minutes
 ### D3. Decomposition threshold: strictly greater than 240 minutes
 * A task is sent to the decomposer only if `estimated_minutes > 240`. A 4-hour task (TC01) is scheduled directly; 8 h (TC17) and 10 h (TC16) are decomposed.
 * The decomposer returns **2–5 sub-tasks, each ≤ 240 min**, whose durations sum exactly to the parent (FM05). The deterministic fallback uses `n = max(2, ceil(total / 180))` parts in multiples of 30 min (e.g. 600 → 4 × 150, 480 → 150 + 150 + 180).
-* This is separate from **study sessions**: the solver still splits any splittable task > 120 min into 60–90-min sessions, now labelled `"(Session i/n)"` (previously `"(Part i/n)"`, which clashed with sub-task titles `"(Part i)"`).
+* This is separate from **study sessions**: the solver still splits any splittable task > 120 min into 60–90-min sessions, now labelled `"(Session i/n)"` (previously `"(Part i/n)"`, which clashed with sub-task titles `"(Part i)"`). *Update (Step 6, ADR-007 D11): the labels are now Vietnamese, `"(Buổi i/n)"` and `"(Phần i)"`.*
 * Single constant: `DECOMPOSITION_THRESHOLD_MINUTES` in `src/capabilities/llm_decomposer.py`, imported by the router.
 
 ### D4. Route, status and error-code vocabulary: keep the code names

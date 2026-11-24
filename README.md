@@ -136,7 +136,7 @@ REQUEST_TIMEOUT_SECONDS=5.0
 > **Important:** Always run commands from the **project root directory** (`smart-virtual-assistant/`) with your virtual environment activated, and use `python3 -m ...` (or `python -m ...` on Windows) so Python resolves `src.*` imports cleanly.
 
 ### 5.1 Run the Automated Pytest Suite (Recommended First Check)
-Runs the full test suite (325 tests: routing, Vietnamese parser, Gemini fallbacks with a fake client, schedule state and re-planning, retrieval, P(t), evaluation harness, HTTP API, task lifecycle, web UI) in deterministic offline mode (no network calls or API quota consumed):
+Runs the full test suite (331 tests: routing, Vietnamese parser, Gemini fallbacks with a fake client, schedule state and re-planning, retrieval, P(t), evaluation harness, HTTP API, task lifecycle, web UI) in deterministic offline mode (no network calls or API quota consumed):
 
 ```bash
 python3 -m pytest tests -v

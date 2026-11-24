@@ -355,7 +355,7 @@ def _deterministic_chunk_task(task: TaskItem) -> list[TaskItem]:
         subtasks.append(
             TaskItem(
                 task_id=f"{task.task_id}_SUB{part_idx:02d}",
-                title=f"{task.title} (Part {part_idx})",
+                title=f"{task.title} (Phần {part_idx})",
                 deadline=task.deadline,
                 estimated_minutes=current_dur,
                 importance=task.importance,

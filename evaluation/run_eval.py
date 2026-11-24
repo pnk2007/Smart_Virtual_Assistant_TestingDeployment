@@ -111,7 +111,7 @@ def _collapse_parent_tasks(extracted_tasks: list[TaskItem]) -> list[dict[str, An
     Reconstructs parent-level task representations from `OrchestratorResponse.extracted_tasks`.
     When a monolithic task was decomposed into subtasks (`is_decomposed=True`), merges its
     subtasks back by `parent_task_id` so entity extraction accuracy is evaluated against the
-    ground-truth parent task (e.g., 240 mins total, original title without '(Part k)').
+    ground-truth parent task (e.g., 240 mins total, original title without '(Phần k)').
     """
     collapsed: list[dict[str, Any]] = []
     parent_groups: dict[str, dict[str, Any]] = {}
@@ -120,7 +120,7 @@ def _collapse_parent_tasks(extracted_tasks: list[TaskItem]) -> list[dict[str, An
         if task.is_decomposed and task.parent_task_id:
             pid = task.parent_task_id
             if pid not in parent_groups:
-                base_title = re.sub(r"\s*(?:\(Part\s+\d+\)|—\s*.*)$", "", task.title).strip()
+                base_title = re.sub(r"\s*(?:\((?:Phần|Part)\s+\d+\)|—\s*.*)$", "", task.title).strip()
                 group = {
                     "title": base_title or task.title,
                     "deadline": task.deadline.strftime("%Y-%m-%dT%H:%M:%S") if task.deadline else None,

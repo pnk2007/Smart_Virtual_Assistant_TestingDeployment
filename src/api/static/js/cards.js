@@ -202,8 +202,8 @@ function overloadOption(option, resp, handlers, getCard) {
     control = h("button", { type: "button", class: "btn btn-ghost btn-sm", disabled: true, "aria-disabled": "true" }, spec.button);
     note = S.notSupported;
   } else if (option.action === "PARTIAL") {
-    if (resp.proposal_id) control = button("success", "check", spec.button, () => handlers.approve(resp.proposal_id, getCard()));
-    else note = S.noPartialPlan;
+    // The core offers B only together with a saved partial plan (proposal_id), see ADR-007 D11.
+    control = button("success", "check", spec.button, () => handlers.approve(resp.proposal_id, getCard()));
   } else if (option.action === "PICK_OTHER_TIME") {
     control = button("ghost", "pencil", spec.button, () => handlers.prefillComposer(rows[0] ? `${rows[0].title} từ ` : ""));
     note = S.pickOtherTimeHint;

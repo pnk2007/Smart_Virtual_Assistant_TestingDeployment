@@ -150,6 +150,11 @@ def test_every_overload_action_is_handled_and_a_c_are_disabled():
     assert "Chưa hỗ trợ trong bản này" in source
 
 
+def test_option_b_has_no_fallback_note_any_more():
+    """The core now offers B only with a saved partial plan, so the UI needs no 'nothing fits' note."""
+    assert "noPartialPlan" not in all_js()
+
+
 def test_every_query_type_has_a_label():
     assert {"TASK_LIST", "FREE_SLOTS", "WORKLOAD_SUMMARY"} <= js_object_keys("QUERY_TYPE")
 
