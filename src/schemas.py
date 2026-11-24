@@ -150,7 +150,13 @@ class ScheduleResult(BaseModel):
 
 
 class OrchestratorResponse(BaseModel):
-    """End-to-end response contract returned to the UI and Evaluation script."""
+    """
+    End-to-end response contract returned to the UI and Evaluation script.
+
+    Route / status / error-code vocabulary is fixed by docs/adr/ADR-003-contract-alignment.md.
+    Routes QUERY_SCHEDULE and REOPTIMIZE_SCHEDULE and statuses QUERY_RESULT and
+    PENDING_APPROVAL are part of the contract; the router implements them in Step 5.
+    """
     route: Literal[
         "SCHEDULE_EXECUTION",
         "DECOMPOSE_AND_SCHEDULE",
@@ -160,11 +166,31 @@ class OrchestratorResponse(BaseModel):
         "REJECT_INVALID_INPUT",
         "REJECT_OUT_OF_SCOPE",
         "FALLBACK_MANUAL_MODE",
+        "QUERY_SCHEDULE",        # UC04: read / filter / summarise the existing schedule
+        "REOPTIMIZE_SCHEDULE",   # UC08: urgent insertion (preemption) or blocked-time rescheduling
     ]
-    status: Literal["OK", "CLARIFICATION_NEEDED", "OVERLOAD", "REJECTED", "FALLBACK"]
+    status: Literal[
+        "OK",
+        "CLARIFICATION_NEEDED",
+        "OVERLOAD",
+        "REJECTED",
+        "FALLBACK",
+        "QUERY_RESULT",          # UC04: query answered from stored data, no LLM text generation
+        "PENDING_APPROVAL",      # UC05: sub-tasks proposed, waiting for the user to approve
+    ]
     message: str
+    intent: Optional[
+        Literal["ADD_TASK", "QUERY_SCHEDULE", "INSERT_URGENT_TASK", "RESCHEDULE_TASK", "OUT_OF_SCOPE"]
+    ] = None
     extracted_tasks: list[TaskItem] = Field(default_factory=list)
     template_matches: list[TemplateMatch] = Field(default_factory=list)
     schedule_result: Optional[ScheduleResult] = None
     missing_fields: list[str] = Field(default_factory=list)
     error_code: Optional[str] = None
+    # All validation errors found (error_code holds the first one), e.g. a negative
+    # duration AND a past deadline in the same request (TC25).
+    validation_errors: list[str] = Field(default_factory=list)
+    # True when the LLM failed / timed out and the regex fallback parser was used (UC11).
+    fallback_mode_active: bool = False
+    # True when the UI should open the manual task-entry form (UC11 / TC28).
+    open_manual_form: bool = False

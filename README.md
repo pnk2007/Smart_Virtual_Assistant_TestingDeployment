@@ -25,8 +25,14 @@ smart-virtual-assistant/
 │   │   └── guardrails.py         # R7: Pre-LLM guardrails, parameter bounds & zero-conflict verification
 │   └── orchestration/
 │       └── router.py             # R5: End-to-end 8-step request orchestration pipeline
+├── evaluation/
+│   ├── benchmark_cases.json      # 30-case benchmark (contract vocabulary, see ADR-003)
+│   ├── evaluate.py               # R8 evaluation harness (5 metrics + error taxonomy)
+│   └── results/                  # Saved runs: v1.json / v1.md (baseline), v2.* (after improvement)
 └── tests/
-    └── test_router.py            # End-to-end pytest suite for the orchestration router
+    ├── test_router.py            # End-to-end pytest suite for the orchestration router
+    ├── test_priority_score.py    # P(t) hand-calculation tests
+    └── test_evaluate.py          # Tests of the evaluation harness itself
 ```
 
 ---
@@ -106,16 +112,16 @@ REQUEST_TIMEOUT_SECONDS=5.0
 > **Important:** Always run commands from the **project root directory** (`smart-virtual-assistant/`) with your virtual environment activated, and use `python3 -m ...` (or `python -m ...` on Windows) so Python resolves `src.*` imports cleanly.
 
 ### 5.1 Run the Automated Pytest Suite (Recommended First Check)
-Runs all 17 end-to-end unit tests in `tests/test_router.py` in deterministic offline mode (no network calls or API quota consumed):
+Runs the full test suite (`tests/test_router.py` end-to-end routing tests + `tests/test_priority_score.py` P(t) hand-calculation tests) in deterministic offline mode (no network calls or API quota consumed):
 
 ```bash
-python3 -m pytest tests/test_router.py -v
+python3 -m pytest tests -v
 ```
 
 What this test suite verifies:
 * `SCHEDULE_EXECUTION` — Standard task scheduling with zero fixed-slot conflicts.
 * `RETRIEVE_TEMPLATE_AND_SCHEDULE` — R3 template lookup before asking for clarification (`E_ROUTE_LOGIC` prevention).
-* `DECOMPOSE_AND_SCHEDULE` — FM05 decomposition (`> 120` mins) with exact duration conservation and sequential part ordering.
+* `DECOMPOSE_AND_SCHEDULE` — FM05 decomposition (strictly `> 240` mins, see `docs/adr/ADR-003-contract-alignment.md`) into 2–5 sub-tasks with exact duration conservation and sequential part ordering.
 * `ASK_CLARIFICATION` — Missing mandatory `deadline` or `estimated_minutes`.
 * `OVERLOAD_WARNING` — FM09 capacity overload detection when tasks exceed available slots before deadlines.
 * `REJECT_INVALID_INPUT` — FM07 negative duration, past deadline, and FM08 cyclic dependency checks.
@@ -168,6 +174,22 @@ print(res.model_dump_json(indent=2))
 ```
 
 ---
+
+### 5.5 Run the Benchmark Evaluation (R8)
+Runs the 30 cases of `evaluation/benchmark_cases.json` through the real orchestrator and computes the five metrics (entity accuracy, routing accuracy, hard-constraint satisfaction, safeguard reliability, latency) plus an error-taxonomy breakdown:
+
+```bash
+# Offline: regex parser only, no network, deterministic (default)
+python evaluation/evaluate.py --tag v1
+
+# Live: real Gemini API (needs a real GEMINI_API_KEY in .env)
+python evaluation/evaluate.py --tag v1-live --mode live
+
+# Before / after comparison of two saved runs (improvement-cycle evidence)
+python evaluation/evaluate.py --compare evaluation/results/v1.json evaluation/results/v2.json
+```
+
+Each run writes `evaluation/results/<tag>.json` (every case and check) and `<tag>.md` (readable report). Expectation keys the evaluator cannot check yet are listed per case under `unchecked_expectations`, never silently ignored. The evaluator itself is tested by `tests/test_evaluate.py`.
 
 ## 6. Common Troubleshooting
 

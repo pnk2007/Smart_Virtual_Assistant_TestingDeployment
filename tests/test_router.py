@@ -98,33 +98,75 @@ def test_template_retrieval_before_clarification():
 
 
 # ---------------------------------------------------------------------------
-# 3. FM05 decomposition: conservation + sequential order
+# 3. FM05 decomposition: threshold (> 240 min), conservation + sequential order
 # ---------------------------------------------------------------------------
 
-def test_large_task_decomposition():
+def test_four_hour_task_is_not_decomposed():
+    """ADR-003 boundary: exactly 240 min goes straight to the solver (strictly-greater rule)."""
     res = run("Prepare for Calculus midterm exam (4 hours) by Friday at 09:00")
+
+    assert res.route == "SCHEDULE_EXECUTION"
+    assert res.status == "OK"
+    assert len(res.extracted_tasks) == 1
+    assert res.extracted_tasks[0].is_decomposed is False
+    assert res.schedule_result.total_scheduled_minutes == 240
+    assert_no_overlap_with_calendar(res)
+
+
+def test_large_task_decomposition():
+    res = run("Prepare for Calculus midterm exam (6 hours) by Friday at 09:00")
 
     assert res.route == "DECOMPOSE_AND_SCHEDULE"
     assert res.status == "OK"
 
     sub_tasks = res.extracted_tasks
-    assert len(sub_tasks) > 1
-    # Regression: the "4" in "(4 hours)" must not be read as the deadline hour.
+    assert 2 <= len(sub_tasks) <= 5
+    # Regression: the "6" in "(6 hours)" must not be read as the deadline hour.
     assert all(t.deadline == datetime(2026, 10, 23, 9, 0) for t in sub_tasks)
     assert all(t.title.startswith("Calculus midterm exam (Part") for t in sub_tasks)
     assert all(t.is_decomposed and t.parent_task_id == "TSK_01" for t in sub_tasks)
-    assert all(t.estimated_minutes <= 120 for t in sub_tasks)
-    assert sum(t.estimated_minutes for t in sub_tasks) == 240
-    assert res.schedule_result.total_scheduled_minutes == 240
+    assert all(t.estimated_minutes <= 240 for t in sub_tasks)
+    assert sum(t.estimated_minutes for t in sub_tasks) == 360
+    assert res.schedule_result.total_scheduled_minutes == 360
 
-    # Parts must be scheduled strictly in order: Part 1 ends before Part 2 starts, etc.
+    # Parts must be scheduled strictly in order: every block of Part 1 ends before any
+    # block of Part 2 starts, etc. (a part may itself be split into <= 120-min sessions).
     blocks = sorted(res.schedule_result.scheduled_blocks, key=lambda b: b.start_time)
-    part_numbers = [int(b.title.rsplit("(Part ", 1)[1].rstrip(")")) for b in blocks]
+    part_numbers = [int(b.task_id.rsplit("_SUB", 1)[1]) for b in blocks]
     assert part_numbers == sorted(part_numbers)
     assert part_numbers[0] == 1
     for prev, curr in zip(blocks, blocks[1:]):
         assert prev.end_time <= curr.start_time
     assert_no_overlap_with_calendar(res)
+
+
+@pytest.mark.parametrize(
+    ("total_minutes", "expected_parts"),
+    [
+        (241, [120, 121]),
+        (300, [150, 150]),
+        (480, [150, 150, 180]),             # TC17: 8 h -> 3 parts (benchmark range 2-4)
+        (600, [150, 150, 150, 150]),        # TC16: 10 h -> 4 parts (benchmark range 3-5)
+    ],
+)
+def test_deterministic_chunker_conserves_total(total_minutes: int, expected_parts: list[int]):
+    from src.capabilities.llm_decomposer import _deterministic_chunk_task
+    from src.schemas import TaskItem
+
+    parent = TaskItem(task_id="P", title="Big task", estimated_minutes=total_minutes)
+    parts = [t.estimated_minutes for t in _deterministic_chunk_task(parent)]
+
+    assert parts == expected_parts
+    assert sum(parts) == total_minutes
+    assert all(p <= 240 for p in parts)
+
+
+def test_chunker_leaves_240_minute_task_intact():
+    from src.capabilities.llm_decomposer import _deterministic_chunk_task
+    from src.schemas import TaskItem
+
+    task = TaskItem(task_id="P", title="Four hours", estimated_minutes=240)
+    assert _deterministic_chunk_task(task) == [task]
 
 
 # ---------------------------------------------------------------------------

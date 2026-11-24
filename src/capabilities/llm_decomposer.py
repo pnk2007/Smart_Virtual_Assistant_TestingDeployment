@@ -19,8 +19,13 @@ load_dotenv()
 
 DEFAULT_MODEL = os.getenv("MODEL_NAME", "gemini-2.5-flash")
 DEFAULT_TIMEOUT_SECONDS = float(os.getenv("REQUEST_TIMEOUT_SECONDS", "5.0"))
-MAX_CONTINUOUS_MINUTES = 120
-TARGET_CHUNK_MINUTES = 90
+# ADR-003: a task is decomposed only when it is STRICTLY longer than 4 hours (240 min).
+# Tasks of 240 min or less go straight to the solver, which still splits them into
+# study sessions of <= 120 min on its own (see scheduler._split_into_chunks).
+DECOMPOSITION_THRESHOLD_MINUTES = 240
+MAX_SUBTASK_MINUTES = 240        # every decomposed sub-task must be <= 4 hours
+TARGET_SUBTASK_MINUTES = 180     # deterministic chunker aims for ~3-hour sub-tasks
+SUBTASK_ROUNDING_MINUTES = 30    # sub-task durations are multiples of 30 min where possible
 
 
 # ==========================================
@@ -53,7 +58,9 @@ class _ExtractionBatchSchema(BaseModel):
 class _SubTaskSchema(BaseModel):
     """Strict schema for a single decomposed sub-task."""
     subtask_title: str = Field(..., description="Actionable sub-task title (e.g., Part 1: Review Lecture Notes).")
-    duration_minutes: int = Field(..., gt=0, le=120, description="Duration in minutes (between 30 and 120).")
+    duration_minutes: int = Field(
+        ..., gt=0, le=MAX_SUBTASK_MINUTES, description="Duration in minutes (between 60 and 240)."
+    )
 
 
 class _DecompositionBatchSchema(BaseModel):
@@ -242,27 +249,33 @@ def _regex_fallback_parse(user_input: str, reference_now: datetime) -> list[Task
 def _deterministic_chunk_task(task: TaskItem) -> list[TaskItem]:
     """
     Deterministic Fallback Decomposer (FM05).
-    Splits any task > 120 minutes into chunks <= 90 minutes while preserving the exact total duration.
+
+    Splits a task longer than DECOMPOSITION_THRESHOLD_MINUTES into
+    n = max(2, ceil(total / 180)) sub-tasks of near-equal length, each a multiple of
+    30 min and never longer than MAX_SUBTASK_MINUTES. The sum is preserved exactly.
+
+    Examples: 600 min (10 h) -> 4 x 150;  480 min (8 h) -> 150 + 150 + 180;  300 min -> 150 + 150.
     """
     total_mins = task.estimated_minutes or 0
-    if total_mins <= MAX_CONTINUOUS_MINUTES:
+    if total_mins <= DECOMPOSITION_THRESHOLD_MINUTES:
         return [task]
 
-    # Choose 60-minute or 90-minute base chunks so every chunk stays <= 120 mins
-    chunk_size = 60 if total_mins % 60 == 0 else TARGET_CHUNK_MINUTES
+    n_parts = max(2, -(-total_mins // TARGET_SUBTASK_MINUTES))  # ceil division
+    base = (total_mins // n_parts) // SUBTASK_ROUNDING_MINUTES * SUBTASK_ROUNDING_MINUTES
+    durations = [base] * n_parts
+
+    # Hand out the remainder 30 min at a time, starting from the LAST part
+    # (later parts absorb the extra so early parts stay short and easy to start).
+    remainder = total_mins - base * n_parts
+    idx = n_parts - 1
+    while remainder >= SUBTASK_ROUNDING_MINUTES:
+        durations[idx] += SUBTASK_ROUNDING_MINUTES
+        remainder -= SUBTASK_ROUNDING_MINUTES
+        idx = idx - 1 if idx > 0 else n_parts - 1
+    durations[-1] += remainder  # leftover < 30 min (only when total is not a multiple of 30)
+
     subtasks: list[TaskItem] = []
-    remaining = total_mins
-    part_idx = 1
-
-    while remaining > 0:
-        # Avoid leaving a tiny trailing fragment (< 30 mins) if possible
-        if remaining <= MAX_CONTINUOUS_MINUTES:
-            current_dur = remaining
-        elif remaining - chunk_size < 30:
-            current_dur = remaining // 2
-        else:
-            current_dur = chunk_size
-
+    for part_idx, current_dur in enumerate(durations, start=1):
         subtasks.append(
             TaskItem(
                 task_id=f"{task.task_id}_SUB{part_idx:02d}",
@@ -276,8 +289,6 @@ def _deterministic_chunk_task(task: TaskItem) -> list[TaskItem]:
                 duration_provenance=task.duration_provenance,
             )
         )
-        remaining -= current_dur
-        part_idx += 1
 
     return subtasks
 
@@ -287,11 +298,11 @@ def _enforce_duration_conservation(
 ) -> list[TaskItem]:
     """
     FM05 Conservation Safeguard:
-    Verifies sum(subtasks) == parent.estimated_minutes and each chunk <= 120 mins.
+    Verifies sum(subtasks) == parent.estimated_minutes and each chunk <= MAX_SUBTASK_MINUTES.
     Applies linear scaling and rounding if the LLM output deviates, or falls back to deterministic chunking.
     """
     target_total = parent_task.estimated_minutes or 0
-    if not raw_subtasks or target_total <= MAX_CONTINUOUS_MINUTES:
+    if not raw_subtasks or target_total <= DECOMPOSITION_THRESHOLD_MINUTES:
         return _deterministic_chunk_task(parent_task)
 
     raw_sum = sum(st.duration_minutes for st in raw_subtasks)
@@ -308,8 +319,10 @@ def _enforce_duration_conservation(
     diff = target_total - sum(scaled_durations)
     scaled_durations[-1] += diff
 
-    # Verify every chunk obeys cognitive load constraints (30 <= dur <= 120)
-    if any(d < 15 or d > MAX_CONTINUOUS_MINUTES for d in scaled_durations):
+    # Verify every chunk obeys the sub-task bounds (30 <= dur <= 240) and the 2-5 part range
+    if not 2 <= len(scaled_durations) <= 5 or any(
+        d < 30 or d > MAX_SUBTASK_MINUTES for d in scaled_durations
+    ):
         return _deterministic_chunk_task(parent_task)
 
     verified_subtasks: list[TaskItem] = []
@@ -407,10 +420,10 @@ def parse_user_request(user_input: str, reference_now: datetime) -> list[TaskIte
 
 def decompose_large_task(task: TaskItem) -> list[TaskItem]:
     """
-    R4 Capability: Breaks a monolithic task (> 120 minutes) into actionable sub-tasks
-    of 60-90 minutes each, enforcing FM05 duration sum conservation.
+    R4 Capability: Breaks a large task (> 240 minutes) into 2-5 actionable sub-tasks
+    of at most 240 minutes each, enforcing FM05 duration sum conservation.
     """
-    if task.estimated_minutes is None or task.estimated_minutes <= MAX_CONTINUOUS_MINUTES:
+    if task.estimated_minutes is None or task.estimated_minutes <= DECOMPOSITION_THRESHOLD_MINUTES:
         return [task]
 
     api_key = os.getenv("GEMINI_API_KEY")
@@ -422,8 +435,9 @@ def decompose_large_task(task: TaskItem) -> list[TaskItem]:
         f"- Task Title: {task.title}\n"
         f"- Total Duration to Allocate: {task.estimated_minutes} minutes\n\n"
         f"STRICT CONSTRAINTS (FM05):\n"
-        f"1. Each sub-task duration_minutes MUST be between 45 and 90 minutes (never exceed 120 minutes).\n"
-        f"2. The sum of all sub-task duration_minutes MUST equal exactly {task.estimated_minutes} minutes."
+        f"1. Return between 2 and 5 sub-tasks, in the order they should be done.\n"
+        f"2. Each sub-task duration_minutes MUST be between 60 and {MAX_SUBTASK_MINUTES} minutes.\n"
+        f"3. The sum of all sub-task duration_minutes MUST equal exactly {task.estimated_minutes} minutes."
     )
 
     max_retries = 1
@@ -474,11 +488,11 @@ if __name__ == "__main__":
         task_id="TSK_99",
         title="Prepare for Calculus Midterm Exam",
         deadline=datetime(2026, 10, 23, 9, 0, 0),
-        estimated_minutes=240,
+        estimated_minutes=600,
         importance=5,
     )
     subtasks = decompose_large_task(big_task)
     total_sub_mins = sum(st.estimated_minutes or 0 for st in subtasks)
     for st in subtasks:
         print(f"  [{st.task_id}] {st.title} | mins={st.estimated_minutes} | parent={st.parent_task_id}")
-    print(f"  -> Conservation Check: Parent={big_task.estimated_minutes} mins | Subtasks Sum={total_sub_mins} mins")
+    print(f"  -> Conservation Check: Parent={big_task.estimated_minutes} mins | Subtasks Sum={total_sub_mins} mins")

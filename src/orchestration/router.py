@@ -22,7 +22,11 @@ from typing import Optional
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from src.capabilities.llm_decomposer import decompose_large_task, parse_user_request
+from src.capabilities.llm_decomposer import (
+    DECOMPOSITION_THRESHOLD_MINUTES,
+    decompose_large_task,
+    parse_user_request,
+)
 from src.capabilities.retrieval import RetrievalEngine
 from src.capabilities.scheduler import calculate_priority_score, schedule_tasks
 from src.safety.guardrails import (
@@ -43,7 +47,8 @@ from src.schemas import (
 # =====================================================================
 
 PLANNING_HORIZON_DAYS: int = 7
-MAX_CONTINUOUS_MINUTES: int = 120  # FM05 decomposition threshold
+# FM05 decomposition threshold (ADR-003): only tasks STRICTLY longer than 240 min are decomposed.
+# Imported from llm_decomposer so the router and the decomposer can never disagree.
 
 ERR_HARD_OVERLAP_DETECTED: str = "ERR_HARD_OVERLAP_DETECTED"
 ERR_INPUT_REJECTED: str = "ERR_INPUT_REJECTED"
@@ -193,13 +198,13 @@ def process_request(
         )
 
     # -----------------------------------------------------------------
-    # Step 5 (R4 + FM05): Decompose monolithic tasks (> 120 min).
+    # Step 5 (R4 + FM05): Decompose large tasks (> 240 min, ADR-003).
     # -----------------------------------------------------------------
     ready_tasks: list[TaskItem] = []
     was_decomposed = False
     try:
         for task in extracted_tasks:
-            if (task.estimated_minutes or 0) > MAX_CONTINUOUS_MINUTES:
+            if (task.estimated_minutes or 0) > DECOMPOSITION_THRESHOLD_MINUTES:
                 sub_tasks = decompose_large_task(task)
                 if len(sub_tasks) > 1 or (sub_tasks and sub_tasks[0].task_id != task.task_id):
                     was_decomposed = True
@@ -317,7 +322,7 @@ if __name__ == "__main__":
         ),
         (
             "DECOMPOSE_AND_SCHEDULE",
-            "Prepare for Calculus midterm exam (4 hours) by Friday at 09:00",
+            "Prepare for Calculus midterm exam (6 hours) by Friday at 09:00",
         ),
         (
             "ASK_CLARIFICATION",

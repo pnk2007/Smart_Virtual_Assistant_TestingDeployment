@@ -280,20 +280,33 @@ class DAGResolver:
 
 class PriorityScorer:
     """
-    Calculates scalar priority score P(t) = (w1 * I(t)) + (w2 * H(t)) + (w3 * D(t))
-    and organizes tasks into a Max-Heap for O(log N) extraction.
+    Calculates the scalar priority score (ADR-003, the single official formula):
+
+        P(t) = w_importance * I(t) + w_effort * E(t) + w_urgency * U(t)
+
+    where each term is first normalised to the range [0, 100]:
+        I(t) = importance / 5 * 100                    (importance 1..5  -> 20..100)
+        E(t) = min(100, minutes / 240 * 100)           (0 min -> 0, >= 4 h -> 100)
+        U(t) = 100 * 24 / (max(H, 1) + 23)             (H = hours until deadline;
+                                                        H <= 1 h -> 100, H = 25 h -> 50,
+                                                        H = 1 week -> ~12.6)
+    Default weights: w_importance = 0.35, w_effort = 0.15, w_urgency = 0.50.
+
+    Because every term is capped at 100, no single factor can dominate: an urgent
+    low-importance task cannot overtake a critical task by urgency alone.
+    Tasks are organised into a Max-Heap for O(log N) extraction.
     """
 
     def __init__(
         self,
-        w1: float = 0.35,
-        w2: float = 0.15,
-        w3: float = 0.50,
+        w_importance: float = 0.35,
+        w_effort: float = 0.15,
+        w_urgency: float = 0.50,
         reference_time: Optional[datetime] = None,
     ):
-        self.w1 = w1  # Importance weight
-        self.w2 = w2  # Historic effort / complexity weight
-        self.w3 = w3  # Deadline proximity / urgency weight
+        self.w_importance = w_importance
+        self.w_effort = w_effort
+        self.w_urgency = w_urgency
         self.reference_time = reference_time or datetime.now()
 
     def compute_score(
@@ -313,16 +326,20 @@ class PriorityScorer:
         )
         h_clamped = max(hours_until_deadline, 1.0)
 
-        # I(t): Importance metric [20.0, 100.0]
-        i_term = (task.importance / 5.0) * 100.0
+        # I(t): Importance term [20.0, 100.0]
+        importance_term = (task.importance / 5.0) * 100.0
 
-        # H(t): Historic effort / complexity factor [0.0, 100.0]
-        h_term = min(100.0, (max(est_minutes, 0) / float(MAX_TASK_DURATION_MINUTES)) * 100.0)
+        # E(t): Effort / duration term [0.0, 100.0]
+        effort_term = min(100.0, (max(est_minutes, 0) / float(MAX_TASK_DURATION_MINUTES)) * 100.0)
 
-        # D(t): Deadline proximity decay factor [0.0, 100.0]
-        d_term = 100.0 * (24.0 / (h_clamped + 23.0))
+        # U(t): Urgency (deadline proximity) term [0.0, 100.0]
+        urgency_term = 100.0 * (24.0 / (h_clamped + 23.0))
 
-        score = (self.w1 * i_term) + (self.w2 * h_term) + (self.w3 * d_term)
+        score = (
+            (self.w_importance * importance_term)
+            + (self.w_effort * effort_term)
+            + (self.w_urgency * urgency_term)
+        )
         return round(score, 4)
 
     def build_max_heap(
@@ -352,12 +369,17 @@ class PriorityScorer:
 def calculate_priority_score(
     task: TaskItem,
     reference_now: datetime,
-    w1: float = 0.50,
-    w2: float = 0.35,
-    w3: float = 0.15,
+    w_importance: float = 0.35,
+    w_effort: float = 0.15,
+    w_urgency: float = 0.50,
 ) -> float:
-    """Standalone function wrapper for Task 8 compatibility (router contract)."""
-    scorer = PriorityScorer(w1=w2, w2=w3, w3=w1, reference_time=reference_now)
+    """Standalone wrapper around PriorityScorer (router contract). Same formula, same defaults."""
+    scorer = PriorityScorer(
+        w_importance=w_importance,
+        w_effort=w_effort,
+        w_urgency=w_urgency,
+        reference_time=reference_now,
+    )
     return scorer.compute_score(task, reference_time=reference_now)
 
 
@@ -593,7 +615,7 @@ class IntervalScheduler:
                     block_title = (
                         task.title
                         if total_chunks == 1
-                        else f"{task.title} (Part {idx}/{total_chunks})"
+                        else f"{task.title} (Session {idx}/{total_chunks})"
                     )
 
                     temp_blocks.append(
@@ -869,7 +891,7 @@ class BacktrackingSolver:
                     block_title = (
                         task.title
                         if total_chunks == 1
-                        else f"{task.title} (Part {idx}/{total_chunks})"
+                        else f"{task.title} (Session {idx}/{total_chunks})"
                     )
                     temp_blocks.append(
                         ScheduledBlock(
@@ -1629,4 +1651,4 @@ if __name__ == "__main__":
             f"   * [{b.block_id:<12}] {b.start_time.strftime('%a %d/%m %H:%M')} -> "
             f"{b.end_time.strftime('%H:%M')} | {b.title} ({b.duration_minutes}m)"
         )
-    print("=" * 78)
+    print("=" * 78)

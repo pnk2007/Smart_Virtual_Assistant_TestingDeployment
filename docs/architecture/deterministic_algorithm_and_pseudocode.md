@@ -6,56 +6,65 @@
 
 ## 1. Priority Scoring Mathematical Formula $P(t)$
 
-To ensure transparency, repeatability, and unit-testability, the system uses a deterministic mathematical formula to convert three task attributes into a single scalar float score $P(t)$:
+> **Source of truth:** `PriorityScorer.compute_score()` in `src/capabilities/scheduler.py`.
+> The numbers in Section 3 are pinned by `tests/test_priority_score.py`; if the code changes, that test fails and this section must be updated. Decision record: `docs/adr/ADR-003-contract-alignment.md`.
 
-**Official Formula:**
-$$P(t) = (w_1 \times I(t)) + \left(w_2 \times \frac{1.0}{\max(H(t), 1.0)}\right) + (w_3 \times D(t))$$
+To ensure transparency, repeatability, and unit-testability, the system converts three task attributes into a single scalar score $P(t)$. Each attribute is first **normalised to the range $[0, 100]$**, then the three normalised terms are combined with weights that sum to 1:
 
-**Input Variable Definitions:**
-*   **$I(t) \in \{1, 2, 3, 4, 5\}$ (Importance):** Priority level assigned by the user or defaulted by the system:
-    *   1: Very Low
-    *   2: Low
-    *   3: Medium
-    *   4: High
-    *   5: Critical / Urgent
-*   **$H(t) = Deadline(t) - CurrentTime$ (Urgency):** The remaining hours from the current time to the task's deadline. The $\max(H(t), 1.0)$ function in the denominator guarantees no division-by-zero errors (tasks with $H(t) \le 0$ are blocked at the Validation layer).
-*   **$D(t) > 0$ (Effort / Duration):** The required duration (in hours) of the current working session to complete the task (or sub-task chunk $\le 2$ hours).
+$$P(t) = w_I \cdot I(t) + w_E \cdot E(t) + w_U \cdot U(t), \qquad w_I + w_E + w_U = 1$$
+
+**Normalised terms:**
+
+| Term | Meaning | Formula | Range |
+| :--- | :--- | :--- | :--- |
+| $I(t)$ | Importance | $\dfrac{\text{importance}}{5} \times 100$, importance $\in \{1,\dots,5\}$ | 20 – 100 |
+| $E(t)$ | Effort (duration) | $\min\left(100,\ \dfrac{\text{minutes}}{240} \times 100\right)$ | 0 – 100 |
+| $U(t)$ | Urgency (deadline proximity) | $100 \times \dfrac{24}{\max(H, 1) + 23}$, $H$ = hours until deadline | 0 – 100 |
+
+**Importance scale** (benchmark labels → `TaskItem.importance`): `LOW` = 2, `MEDIUM` = 3 (default), `HIGH` = 4, `CRITICAL` = 5; 1 is reserved for "optional / whenever".
+
+**Why the urgency curve is $24 / (H + 23)$:**
+* $H \le 1$ h → $U = 100$ (maximum; the $\max(H, 1)$ clamp also prevents division by zero).
+* $H = 25$ h (about one day) → $U = 50$: urgency halves after roughly one day.
+* $H = 168$ h (one week) → $U \approx 12.6$: distant deadlines still count a little.
+* The curve is smooth and **bounded**, unlike $1/H$, which grows without limit as the deadline approaches.
 
 ---
 
-## 2. Weight Configuration & Justification ($w_1, w_2, w_3$)
+## 2. Weight Configuration & Justification
 
-The system sets the default weights as follows:
-*   $w_1 = 12.0$ (Importance Weight)
-*   $w_2 = 300.0$ (Urgency / Deadline Weight)
-*   $w_3 = 2.5$ (Duration / Effort Weight)
+| Weight | Value | Role |
+| :--- | :---: | :--- |
+| $w_U$ (urgency) | **0.50** | Deadlines are the main driver of what a student must do next. |
+| $w_I$ (importance) | **0.35** | Importance must still matter when deadlines are close. |
+| $w_E$ (effort) | **0.15** | Tie-breaker: longer tasks are started slightly earlier so they can claim large free blocks and do not get squeezed against the deadline. |
 
-**Technical Justification:**
-*   **Why is $w_2 = 300.0$ the largest?**
-    The quantity $1 / H(t)$ is an inversely proportional function that decreases rapidly when the deadline is far away. Setting $w_2 = 300.0$ creates a non-linear acceleration effect as the deadline approaches:
-    *   Far deadline ($H(t) = 120$ hrs $\approx$ 5 days): Urgency score is only $300 / 120 = 2.5$ points.
-    *   Approaching deadline ($H(t) = 10$ hrs): Urgency score jumps to $300 / 10 = 30.0$ points.
-    *   Critical deadline ($H(t) = 4$ hrs): Urgency score reaches $300 / 4 = 75.0$ points, immediately pushing the task to the top of the Max-Heap.
-*   **Why is $w_1 = 12.0$?**
-    With a 1-5 scale, importance contributes evenly from 12.0 to 60.0 points. A 12-point gap ensures that between two tasks with identical deadlines, the one with higher importance is unequivocally prioritized.
-*   **Why is $w_3 = 2.5$?**
-    When two tasks share the same importance and deadline, the heavier one ($D(t)$ is larger) gets a slight bonus to secure large free slots first, preventing schedule fragmentation.
+**Key design property — no single factor can dominate.** Because every term is capped at 100, the urgency term contributes at most $0.50 \times 100 = 50$ points. A `LOW` task (2 h of work) due in 2 hours therefore scores **69.50**, which is still below a `CRITICAL` task (2 h of work) due in 10 hours (**78.86**). With an unbounded urgency term (e.g. $300/H$, considered in an earlier draft), the low-importance task would have overtaken the critical one purely because of urgency (179 vs 95 points). This property is checked by `test_each_term_is_capped_so_urgency_cannot_dominate`.
+
+**Trade-off accepted:** the normalised formula is slightly harder to compute by hand than a plain weighted sum, so Section 3 gives a fully worked example.
 
 ---
 
 ## 3. Manual Verification Benchmark
 
-Assume the current time is Monday, 08:00 AM. Let's evaluate $P(t)$ on 5 representative student tasks:
+Reference time: **Monday 2026-10-26, 08:00**. Weights $w_I = 0.35$, $w_E = 0.15$, $w_U = 0.50$.
 
-| ID | Task Title | Importance $I(t)$ | Hours Left $H(t)$ | Duration $D(t)$ | $P(t)$ Calculation | Total $P(t)$ | Heap Order |
-| :--- | :--- | :---: | :---: | :---: | :--- | :---: | :---: |
-| T1 | Urgent Calculus Quiz | 5 | 10 | 2.0 | $12 \times 5 + 300/10 + 2.5 \times 2.0$ | **95.00** | #1 |
-| T2 | DSA Lab Submission | 4 | 36 | 2.0 | $12 \times 4 + 300/36 + 2.5 \times 2.0$ | **61.33** | #2 |
-| T3 | CT Project Report | 4 | 120 | 2.0 | $12 \times 4 + 300/120 + 2.5 \times 2.0$ | **55.50** | #3 |
-| T4 | Microeconomics HW | 3 | 168 | 1.5 | $12 \times 3 + 300/168 + 2.5 \times 1.5$ | **41.54** | #4 |
-| T5 | Read Networking Slides | 1 | 150 | 1.0 | $12 \times 1 + 300/150 + 2.5 \times 1.0$ | **16.50** | #5 |
+| ID | Task | Importance | $H$ (h) | Minutes | $I(t)$ | $E(t)$ | $U(t)$ | $P(t) = 0.35I + 0.15E + 0.50U$ | Heap order |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| T1 | Urgent Calculus quiz | 5 | 10 | 120 | 100 | 50.0 | 72.73 | 35.00 + 7.50 + 36.36 = **78.86** | #1 |
+| T2 | DSA lab submission | 4 | 36 | 120 | 80 | 50.0 | 40.68 | 28.00 + 7.50 + 20.34 = **55.84** | #2 |
+| T3 | CT project report | 4 | 120 | 120 | 80 | 50.0 | 16.78 | 28.00 + 7.50 + 8.39 = **43.89** | #3 |
+| T4 | Microeconomics homework | 3 | 168 | 90 | 60 | 37.5 | 12.57 | 21.00 + 5.63 + 6.28 = **32.91** | #4 |
+| T5 | Read Networking slides | 1 | 150 | 60 | 20 | 25.0 | 13.87 | 7.00 + 3.75 + 6.94 = **17.69** | #5 |
 
-**Conclusion:** The urgent quiz (T1) safely preempts standard homework (T4). Long-term important projects (T3) rank correctly above optional reading (T5).
+**Worked example (T1):** $I = 5/5 \times 100 = 100$; $E = 120/240 \times 100 = 50$; $U = 100 \times 24/(10 + 23) = 72.73$; $P = 0.35 \times 100 + 0.15 \times 50 + 0.50 \times 72.73 = 78.86$.
+
+**Conclusion:** The urgent quiz (T1) is extracted first; the long-term project (T3) still ranks above routine homework (T4) because of its higher importance, and optional reading (T5) comes last.
+
+**Related thresholds:**
+* **Decomposition (FM05):** a task is sent to the decomposer only if `estimated_minutes > 240` (strictly greater). It is split into 2–5 sub-tasks of at most 240 min each, linked by a linear dependency chain.
+* **Study sessions:** independently of decomposition, the solver splits any splittable task longer than 120 min into sessions of 60–90 min (labelled "Session i/n").
+* **Anti-greedy spreading:** `ANTI_GREEDY_X_PRIORITY_THRESHOLD = 55.0` is expressed on this same 0–100 scale; low-priority tasks ($P < 55$) with distant deadlines are spread across the week instead of filling the earliest slots.
 
 ---
 
