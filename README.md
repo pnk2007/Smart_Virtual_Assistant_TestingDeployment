@@ -36,7 +36,8 @@ smart-virtual-assistant/
 │       ├── deps.py               # per-request SQLite store, reference_now resolution (Asia/Ho_Chi_Minh)
 │       ├── settings.py           # DB_PATH, DEMO_NOW, ALLOW_DEMO_RESET, ... from env / .env
 │       ├── models.py             # request / response models of the HTTP API
-│       └── manual_entry.py       # manual task form -> clarification draft -> process_request()
+│       ├── manual_entry.py       # manual task form -> clarification draft -> process_request()
+│       └── static/               # web UI: index.html, css/ (tokens, layout), js/ (ES modules), fonts/ (Plus Jakarta Sans, OFL)
 ├── evaluation/
 │   ├── benchmark_cases.json      # 30-case Vietnamese benchmark (contract vocabulary, see ADR-003)
 │   ├── benchmark_cases_en.json   # 30-case English benchmark (TC_01-TC_30) from main, aligned to the contract
@@ -54,7 +55,8 @@ smart-virtual-assistant/
     ├── test_priority_score.py    # P(t) hand-calculation tests
     ├── test_evaluate.py          # Tests of the evaluation harness itself
     ├── test_api.py               # Step 6 HTTP API with FastAPI TestClient (temporary SQLite file per test)
-    └── test_task_lifecycle.py    # Step 6 complete / cancel (with dependency chain) / edit
+    ├── test_task_lifecycle.py    # Step 6 complete / cancel (with dependency chain) / edit
+    └── test_web_ui.py            # Step 6 web UI: assets, XSS rule, route / error coverage, WCAG contrast, examples
 ```
 
 ---
@@ -134,7 +136,7 @@ REQUEST_TIMEOUT_SECONDS=5.0
 > **Important:** Always run commands from the **project root directory** (`smart-virtual-assistant/`) with your virtual environment activated, and use `python3 -m ...` (or `python -m ...` on Windows) so Python resolves `src.*` imports cleanly.
 
 ### 5.1 Run the Automated Pytest Suite (Recommended First Check)
-Runs the full test suite (285 tests: routing, Vietnamese parser, Gemini fallbacks with a fake client, schedule state and re-planning, retrieval, P(t), evaluation harness, HTTP API, task lifecycle) in deterministic offline mode (no network calls or API quota consumed):
+Runs the full test suite (325 tests: routing, Vietnamese parser, Gemini fallbacks with a fake client, schedule state and re-planning, retrieval, P(t), evaluation harness, HTTP API, task lifecycle, web UI) in deterministic offline mode (no network calls or API quota consumed):
 
 ```bash
 python3 -m pytest tests -v
@@ -233,29 +235,48 @@ python evaluation/evaluate.py --compare evaluation/results/v1.json evaluation/re
 
 Each run writes `evaluation/results/<tag>.json` (every case and check) and `<tag>.md` (readable report). Expectation keys the evaluator cannot check yet are listed per case under `unchecked_expectations`, never silently ignored. The evaluator itself is tested by `tests/test_evaluate.py`.
 
-### 5.6 Run the Web API (Step 6, ADR-007)
-Single user, local only, no login. The schedule is kept in `data/schedule.db` (git-ignored); Gemini is optional.
+### 5.6 Run the Web App (Step 6, ADR-007)
+Single user, local only, no login. No Node / npm build: the page is plain HTML + CSS + JavaScript modules served by FastAPI. The schedule is kept in `data/schedule.db` (git-ignored). Gemini is optional; without a key everything runs offline with the Vietnamese rule-based parser.
 
 ```bash
-cp .env.example .env              # optional: GEMINI_API_KEY, DEMO_NOW, ALLOW_DEMO_RESET
+pip install -r requirements.txt
+cp .env.example .env              # optional: GEMINI_API_KEY, DEMO_NOW, ALLOW_DEMO_RESET=1
 python -m uvicorn src.api.main:app --reload
 ```
 
-Open http://127.0.0.1:8000/docs for the interactive API documentation. Every request may carry `reference_now` (ISO, Vietnam time); without it the server uses `DEMO_NOW`, else the real clock. The demo time used by the UI is Monday 26/10/2026 08:00 (the week of `data/sample_calendar.json`).
+Open **http://127.0.0.1:8000/** in Chrome, Edge or Firefox. The interactive API documentation is at http://127.0.0.1:8000/docs.
+
+> **Supported devices:** laptop / desktop (screen width ≥ 1024 px) is the only officially supported target. Mobile and tablet layouts exist but are **best-effort** and outside the team's test scope (ADR-007 D10).
+
+| Area | What it does |
+| :--- | :--- |
+| Header | **Giờ demo** switch: every request is sent with this fixed time (default Monday 26/10/2026 08:00, the week of `data/sample_calendar.json`); turn it off to use the real clock. Badge **Offline (luật)** / **Gemini** shows the parser mode. **Làm mới dữ liệu** appears only with `ALLOW_DEMO_RESET=1`. |
+| Chat | Vietnamese requests; one card per response route (scheduled, clarification with `draft_id`, approval, overload options A–D, query table / free slots / workload bars, re-planning, rejection with `error_code`, manual-form fallback). Each card shows the route and `parser_used`. The welcome card lists one example sentence per route. |
+| Calendar | Week grid 07:00–23:00: fixed timetable (grey), busy times you reported (striped), booked blocks (blue), proposals waiting for approval (dashed), moved / preempted blocks (green outline + label). (Best-effort on phones: one day at a time.) |
+| Tasks | Below the calendar: **Hoàn thành**, **Sửa** (cancel + pre-filled form), **Hủy** (asks again before cancelling a dependency chain). Clicking a block opens the same actions. |
+
+**Demo reset.** Start with `ALLOW_DEMO_RESET=1` (in `.env` or the shell) to get the **Làm mới dữ liệu** button, or stop the server and delete `data/schedule.db`.
+
+**Fallback mode (UC11) in the browser.** It cannot be triggered by a sentence offline. Start the server with a timetable path that does not exist, e.g. PowerShell: `$env:CALENDAR_PATH="data/missing.json"; python -m uvicorn src.api.main:app`, then send any task: the manual form opens pre-filled (the week view shows an error, as expected).
+
+**Calling the API directly.**
 
 ```bash
-curl -s -X POST http://127.0.0.1:8000/api/chat -H "Content-Type: application/json"   -d '{"message": "Ôn chương 1 Vật lý 3 tiếng trước 23h tối nay", "reference_now": "2026-10-26T08:00:00"}'
+curl -s -X POST http://127.0.0.1:8000/api/chat -H "Content-Type: application/json" --data-binary @body.json
 curl -s "http://127.0.0.1:8000/api/schedule/week?reference_now=2026-10-26T08:00:00"
 ```
 
-> **Windows:** curl in Git Bash / PowerShell may not send Vietnamese typed inside `-d '...'` as UTF-8 (the server then answers `400`). Put the JSON in a UTF-8 file and send it with `--data-binary @body.json`, or use the `/docs` page.
+with `body.json` saved as UTF-8: `{"message": "Ôn chương 1 Vật lý 3 tiếng trước 23h tối nay", "reference_now": "2026-10-26T08:00:00"}`.
+
+> **Windows:** curl in Git Bash / PowerShell may not send Vietnamese typed inside `-d '...'` as UTF-8 (the server then answers `400`). Use a UTF-8 file with `--data-binary @body.json`, or the `/docs` page.
 
 | Endpoint | Purpose |
 | :--- | :--- |
+| `GET /` | the web app |
 | `POST /api/chat` | one message → `OrchestratorResponse` (send `draft_id` to answer a clarification) |
 | `POST /api/proposals/{id}/approve` · `/reject` | approve or drop a decomposition / partial overload plan |
 | `DELETE /api/drafts/{id}` | drop a pending clarification question |
-| `POST /api/tasks/manual` | manual task form (fallback mode, editing) |
+| `POST /api/tasks/manual` | manual task form (fallback mode, overload options, editing) |
 | `POST /api/tasks/{id}/complete` · `/cancel` | mark done / cancel (cancelling a chain needs `confirm_cascade: true`) |
 | `GET /api/schedule/week` | fixed timetable, busy times, booked blocks and tasks of one week |
 | `GET /api/health` | `llm_mode` (`gemini` / `rules_offline`), demo time |

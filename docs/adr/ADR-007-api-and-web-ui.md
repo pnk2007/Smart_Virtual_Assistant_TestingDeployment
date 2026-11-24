@@ -1,6 +1,6 @@
 # ADR-007: HTTP API, Task Lifecycle and Web UI (Step 6)
 
-* **Status:** Accepted. API, task lifecycle and tests implemented; web UI follows in the next part of Step 6.
+* **Status:** Accepted. API, task lifecycle, web UI and tests implemented.
 * **Date:** 2026-11-24
 * **Branch:** `feature-ui-fastapi`
 * **Requirements:** R5 (routing, clarification), R6 (interface), R7 (safeguards), R3 (structured data)
@@ -64,8 +64,17 @@ Endpoints: *complete* closes one task. *Cancel* first checks dependents: if ther
 ### D9. Demo reset
 `POST /api/demo/reset` deletes the SQLite file under the lock; the next request recreates an empty schema. Disabled unless `ALLOW_DEMO_RESET=1`.
 
-### D10. Web UI (next part of Step 6)
-Plain HTML + CSS + ES modules served by FastAPI, no Node build. Design from the `ui-ux-pro-max` skill: Minimalism & Swiss style; primary `#2563EB`, background `#F8FAFC`, text `#0F172A`; success darkened to `#047857` so white text reaches 4.5:1; Plus Jakarta Sans self-hosted (latin + vietnamese subsets). All user-visible text is Vietnamese; slot types are distinguished by label/pattern, not colour alone.
+### D10. Web UI
+Plain HTML + CSS + ES modules in `src/api/static/`, served by FastAPI (`GET /`, `/static`); no Node build, no CDN, works offline. `.js` / `.css` / `.woff2` MIME types are registered explicitly because Windows can map `.js` to `text/plain`, which browsers refuse for modules.
+
+* **Design** (`ui-ux-pro-max` skill): Minimalism & Swiss style; primary `#2563EB`, background `#F8FAFC`, text `#0F172A`; Plus Jakarta Sans self-hosted (latin + vietnamese subsets, OFL licence included), system fallback fonts with Vietnamese glyphs.
+* **Accessibility, measured not assumed** (`tests/test_web_ui.py` recomputes the ratios from `tokens.css`): every text pair ≥ 4.5:1; success darkened to `#047857` (5.48:1 with white). The plan's control border `#94A3B8` measured **2.56:1** and was replaced by `#64748B` (4.76:1, WCAG 1.4.11). Also: `lang="vi"`, landmarks, chat as `role="log"`, rejections as `role="alert"`, visible focus ring, 44 px targets, labelled icon-only buttons, field-level errors with a focused summary, `prefers-reduced-motion`, Enter ignored while a Vietnamese IME is composing. Slot types differ by label and pattern, not colour alone.
+* **Supported devices:** **laptop / desktop (≥ 1024 px) is the only officially supported target**: chat column | week grid. The team tests and demos on this layout only.
+* **Mobile / tablet: best-effort, outside the team's test scope.** The responsive rules are kept (768–1023 px stacked; < 768 px tabs and a one-day calendar). They were looked at once in a headless browser (no horizontal scroll at 390 px) but are not part of any test plan, and regressions there are not treated as defects of this step.
+* **Security:** all text goes through `textContent`; a test forbids `innerHTML`, `insertAdjacentHTML`, `document.write`, `eval`.
+* **Responses:** one card per route; the overload card wires B to `approve`, D-type options to the pre-filled manual form, A and C disabled with "Chưa hỗ trợ trong bản này" (D7). Tests check that every route, error code, overload action and parser value of the core has a Vietnamese label, and that each welcome example reaches its labelled route at demo time.
+* **Clarification UX:** the router accepts a template duration only *together with* the other missing field (TC14), so "use suggestion" sends `ok theo gợi ý` directly only when the duration is the sole missing field; otherwise it pre-fills `ok theo gợi ý, hạn ` for the user to finish. While a question is pending, the next message answers it (banner + "Hủy câu hỏi"); clicking an example discards the pending question first. Both were found by a scripted headless-Chrome run.
+* **E6 in the UI:** complete and cancel ask for confirmation; a cancel with dependents asks a second time listing the chain; edit warns that closing the form leaves the old task cancelled.
 
 ## 3. Evidence
 
@@ -74,9 +83,12 @@ Plain HTML + CSS + ES modules served by FastAPI, no Node build. Design from the 
 | Existing (Steps 1–5) | 223, all still passing |
 | `tests/test_api.py` (D2–D7, D9) | 45 |
 | `tests/test_task_lifecycle.py` (D8) | 17 |
-| **Total** | **285** |
+| `tests/test_web_ui.py` (D10) | 40 |
+| **Total** | **325** |
 
-Deliberate breakages, each caught by at least one test: ignoring `reference_now` (16 failures), skipping the manual-title guardrail (1), no Monday normalisation (2), deleting past blocks on close (3), walking through closed dependents (1), cancelling a chain without confirmation (1).
+Deliberate breakages, each caught by at least one test: ignoring `reference_now` (16 failures), skipping the manual-title guardrail (1), no Monday normalisation (2), deleting past blocks on close (3), walking through closed dependents (1), cancelling a chain without confirmation (1), an `innerHTML` assignment (1), enabling overload option C (1), the 2.56:1 border (1).
+
+Browser check (headless Chrome driven through the DevTools Protocol, not part of the suite): every example sentence, approve, complete, cancel with chain confirmation, edit with a pre-filled form and form validation ran with no console error or exception; screenshots at 1366, 820 and 390 px.
 
 ## 4. Known limitations
 * Single user, no authentication (D1); not safe to expose on a network.
@@ -84,6 +96,9 @@ Deliberate breakages, each caught by at least one test: ignoring `reference_now`
 * A block in progress when a task is completed / cancelled keeps its full length (D8).
 * Edit of a partly done task re-enters the full duration; the user adjusts it in the form.
 * The manual-form path depends on the router's draft format (guarded by a test, D6).
+* Officially supported on laptop / desktop (≥ 1024 px) only; mobile / tablet layouts are best-effort and untested.
+* Light theme only; `datetime-local` inputs follow the browser's locale format.
+* Fallback mode cannot be reached by a sentence offline; the README explains how to show it with a missing `CALENDAR_PATH`.
 
 ## 5. Files
 
@@ -91,7 +106,8 @@ Deliberate breakages, each caught by at least one test: ignoring `reference_now`
 | :--- | :--- |
 | `src/api/` (`main.py`, `routes.py`, `deps.py`, `settings.py`, `models.py`, `manual_entry.py`) | **new** |
 | `src/storage/schedule_store.py` | **+2 methods** (`dependent_task_ids`, `close_tasks`) and `CLOSED_STATUSES`; nothing else changed |
-| `tests/test_api.py`, `tests/test_task_lifecycle.py` | **new** – 62 tests |
+| `src/api/static/` (`index.html`, `favicon.svg`, `css/`, `js/`, `fonts/`) | **new** – web UI |
+| `tests/test_api.py`, `tests/test_task_lifecycle.py`, `tests/test_web_ui.py` | **new** – 102 tests |
 | `requirements.txt`, `.env.example` | **new** |
 | `.gitignore` | `data/schedule.db` (+ journal files) listed explicitly |
-| `README.md` | web app section; `data/schedule.db` |
+| `README.md` | section 5.6 "Run the Web App"; `data/schedule.db` |

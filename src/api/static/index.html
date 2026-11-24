@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Trợ lý lập lịch học tập cho sinh viên: nhập việc bằng tiếng Việt, xếp lịch quanh thời khóa biểu.">
+  <title>Trợ lý Lập lịch Học tập</title>
+  <link rel="preload" href="/static/fonts/plus-jakarta-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/fonts/plus-jakarta-sans-vietnamese.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/css/tokens.css">
+  <link rel="stylesheet" href="/static/css/app.css">
+  <script type="module" src="/static/js/app.js"></script>
+</head>
+<body>
+  <!-- Icons: paths from Lucide (ISC licence), inlined so the page needs no CDN. -->
+  <svg xmlns="http://www.w3.org/2000/svg" class="sprite" aria-hidden="true" focusable="false">
+    <symbol id="i-cap" viewBox="0 0 24 24"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="i-check-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+    <symbol id="i-x-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6M9 9l6 6"/></symbol>
+    <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></symbol>
+    <symbol id="i-ban" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+    <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+    <symbol id="i-form" viewBox="0 0 24 24"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2M12 11h4M12 16h4M8 11h.01M8 16h.01"/></symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></symbol>
+    <symbol id="i-move" viewBox="0 0 24 24"><path d="m16 3 4 4-4 4M20 7H4M8 21l-4-4 4-4M4 17h16"/></symbol>
+    <symbol id="i-cpu" viewBox="0 0 24 24"><rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2M15 20v2M2 15h2M2 9h2M20 15h2M20 9h2M9 2v2M9 20v2"/></symbol>
+  </svg>
+
+  <a class="skip-link" href="#composer-input">Bỏ qua, tới ô nhập yêu cầu</a>
+
+  <header class="app-header">
+    <div class="brand">
+      <svg class="icon icon-lg" aria-hidden="true"><use href="#i-cap"/></svg>
+      <h1>Trợ lý Lập lịch Học tập</h1>
+    </div>
+    <div class="header-tools">
+      <button type="button" id="demo-time-btn" class="chip-btn" aria-haspopup="dialog">
+        <svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>
+        <span id="demo-time-label">Đang tải…</span>
+      </button>
+      <span id="mode-badge" class="badge badge-neutral" title="Bộ phân tích câu đang dùng">
+        <svg class="icon" aria-hidden="true"><use href="#i-cpu"/></svg>
+        <span id="mode-label">…</span>
+      </span>
+      <button type="button" id="reset-btn" class="btn btn-ghost btn-sm" hidden>
+        <svg class="icon" aria-hidden="true"><use href="#i-reset"/></svg>
+        <span>Làm mới dữ liệu</span>
+      </button>
+    </div>
+  </header>
+
+  <nav class="view-tabs" aria-label="Chọn khu vực">
+    <button type="button" class="view-tab" data-view="chat" aria-pressed="true">
+      <svg class="icon" aria-hidden="true"><use href="#i-chat"/></svg> Trò chuyện
+    </button>
+    <button type="button" class="view-tab" data-view="calendar" aria-pressed="false">
+      <svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg> Lịch tuần
+    </button>
+  </nav>
+
+  <main class="layout" data-view="chat">
+    <section class="panel chat-panel" aria-labelledby="chat-title">
+      <h2 id="chat-title" class="panel-title">Trò chuyện</h2>
+      <div id="chat-log" class="chat-log" role="log" aria-live="polite" aria-relevant="additions" tabindex="0"
+           aria-label="Lịch sử trò chuyện"></div>
+
+      <form id="composer" class="composer" novalidate>
+        <div id="reply-banner" class="reply-banner" hidden>
+          <svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>
+          <span>Tin nhắn tiếp theo sẽ là câu trả lời cho câu hỏi bổ sung. Muốn gửi yêu cầu mới, hãy bấm “Hủy câu hỏi”.</span>
+          <button type="button" id="reply-cancel" class="btn btn-ghost btn-sm">Hủy câu hỏi</button>
+        </div>
+        <div class="composer-row">
+          <label for="composer-input" class="sr-only">Nhập yêu cầu của bạn</label>
+          <textarea id="composer-input" rows="2" maxlength="2000"
+                    placeholder="Ví dụ: Ôn chương 1 Vật lý 3 tiếng trước 23h tối nay"></textarea>
+          <button type="submit" id="send-btn" class="btn btn-primary btn-icon" aria-label="Gửi yêu cầu">
+            <svg class="icon" aria-hidden="true"><use href="#i-send"/></svg>
+          </button>
+        </div>
+        <div class="composer-tools">
+          <span class="hint">Enter để gửi · Shift + Enter để xuống dòng</span>
+          <button type="button" id="manual-btn" class="btn btn-ghost btn-sm">
+            <svg class="icon" aria-hidden="true"><use href="#i-form"/></svg>
+            <span>Nhập thủ công</span>
+          </button>
+        </div>
+      </form>
+    </section>
+
+    <section class="panel calendar-panel" aria-labelledby="calendar-title">
+      <div class="calendar-toolbar">
+        <h2 id="calendar-title" class="panel-title">Lịch tuần</h2>
+        <div class="week-nav">
+          <button type="button" id="week-prev" class="btn btn-ghost btn-icon" aria-label="Tuần trước">
+            <svg class="icon" aria-hidden="true"><use href="#i-left"/></svg>
+          </button>
+          <span id="week-label" class="week-label" aria-live="polite"></span>
+          <button type="button" id="week-next" class="btn btn-ghost btn-icon" aria-label="Tuần sau">
+            <svg class="icon" aria-hidden="true"><use href="#i-right"/></svg>
+          </button>
+          <button type="button" id="week-today" class="btn btn-ghost btn-sm">Tuần hiện tại</button>
+        </div>
+      </div>
+
+      <div id="day-picker" class="day-picker" aria-label="Chọn ngày"></div>
+      <div id="calendar" class="calendar" aria-describedby="calendar-legend"></div>
+
+      <ul id="calendar-legend" class="legend" aria-label="Chú thích lịch">
+        <li><span class="swatch swatch-fixed" aria-hidden="true"></span>Lịch cố định</li>
+        <li><span class="swatch swatch-busy" aria-hidden="true"></span>Giờ bận bạn báo</li>
+        <li><span class="swatch swatch-block" aria-hidden="true"></span>Việc đã xếp</li>
+        <li><span class="swatch swatch-proposal" aria-hidden="true"></span>Đề xuất chờ duyệt</li>
+        <li><span class="swatch swatch-moved" aria-hidden="true"></span>Đã dời / bị chiếm chỗ</li>
+      </ul>
+
+      <section class="task-section" aria-labelledby="tasks-title">
+        <h3 id="tasks-title" class="section-title">Công việc đã lưu</h3>
+        <div id="task-list" class="task-list"></div>
+      </section>
+    </section>
+  </main>
+
+  <!-- Manual task form (UC11, editing) -->
+  <dialog id="manual-dialog" class="dialog dialog-wide" aria-labelledby="manual-title">
+    <form id="manual-form" method="dialog" novalidate>
+      <header class="dialog-header">
+        <h2 id="manual-title">Nhập công việc thủ công</h2>
+        <button type="button" class="btn btn-ghost btn-icon" data-close aria-label="Đóng biểu mẫu">
+          <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
+        </button>
+      </header>
+      <p id="manual-note" class="dialog-note" hidden></p>
+      <div id="manual-error" class="form-error-summary" role="alert" tabindex="-1" hidden></div>
+      <div id="manual-rows" class="manual-rows"></div>
+      <button type="button" id="manual-add-row" class="btn btn-ghost btn-sm">
+        <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>
+        <span>Thêm công việc</span>
+      </button>
+      <footer class="dialog-actions">
+        <button type="button" class="btn btn-ghost" data-close>Đóng</button>
+        <button type="submit" id="manual-submit" class="btn btn-primary">Thêm vào lịch</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Demo time -->
+  <dialog id="demo-dialog" class="dialog" aria-labelledby="demo-title">
+    <form id="demo-form" method="dialog" novalidate>
+      <header class="dialog-header">
+        <h2 id="demo-title">Thời điểm hiện tại</h2>
+        <button type="button" class="btn btn-ghost btn-icon" data-close aria-label="Đóng">
+          <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
+        </button>
+      </header>
+      <p class="dialog-note">Mọi yêu cầu gửi kèm thời điểm này. Giờ demo đứng yên để kết quả lặp lại được khi trình bày.</p>
+      <div class="field field-inline">
+        <input type="checkbox" id="demo-enabled">
+        <label for="demo-enabled">Dùng giờ demo</label>
+      </div>
+      <div class="field">
+        <label for="demo-value">Giờ demo</label>
+        <input type="datetime-local" id="demo-value" step="60">
+        <p class="field-help">Mặc định: Thứ Hai 26/10/2026 08:00 (tuần của thời khóa biểu mẫu).</p>
+      </div>
+      <footer class="dialog-actions">
+        <button type="button" id="demo-default" class="btn btn-ghost">Về mặc định</button>
+        <button type="submit" id="demo-save" class="btn btn-primary">Lưu</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Confirmation (cascade cancel, edit, reset) -->
+  <dialog id="confirm-dialog" class="dialog" aria-labelledby="confirm-title" aria-describedby="confirm-body">
+    <form method="dialog">
+      <header class="dialog-header"><h2 id="confirm-title"></h2></header>
+      <div id="confirm-body" class="dialog-body"></div>
+      <footer class="dialog-actions">
+        <button type="submit" value="cancel" class="btn btn-ghost" id="confirm-no">Không</button>
+        <button type="submit" value="ok" class="btn btn-danger" id="confirm-yes">Đồng ý</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Task details (opened from a calendar block) -->
+  <dialog id="task-dialog" class="dialog" aria-labelledby="task-dialog-title">
+    <header class="dialog-header">
+      <h2 id="task-dialog-title"></h2>
+      <button type="button" class="btn btn-ghost btn-icon" data-close aria-label="Đóng">
+        <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
+      </button>
+    </header>
+    <div id="task-dialog-body" class="dialog-body"></div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>
