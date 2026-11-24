@@ -203,12 +203,17 @@ def test_template_file_integrity(engine):
 def test_template_duration_above_threshold_is_scheduled_not_decomposed(monkeypatch):
     """TC11 behaviour: a 360-min template duration keeps its session plan instead of going to the decomposer."""
     import src.orchestration.router as router
+    from src.capabilities.llm_decomposer import ParseResult
     from src.schemas import TaskItem
 
     now = datetime(2026, 10, 26, 8, 0)
     parsed = [TaskItem(task_id="TSK_01", title="Ôn thi giữa kỳ môn Cấu trúc dữ liệu và Giải thuật",
                        deadline=datetime(2026, 10, 31, 23, 0), importance=4)]
-    monkeypatch.setattr(router, "parse_user_request", lambda *_a, **_k: [t.model_copy() for t in parsed])
+    monkeypatch.setattr(
+        router,
+        "parse_request",
+        lambda *_a, **_k: ParseResult(intent="ADD_TASK", tasks=[t.model_copy() for t in parsed], parser="llm"),
+    )
 
     def _decomposer_must_not_run(*_a, **_k):
         raise AssertionError("template-sized task must not be decomposed")

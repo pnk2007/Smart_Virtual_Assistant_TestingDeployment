@@ -1,0 +1,28 @@
+{
+  "purpose": "Held-out paraphrases for the Vietnamese rule-based parser (src/capabilities/vi_parser.py). None of these sentences appears in evaluation/benchmark_cases.json. Expected values were written BEFORE the parser was run on them, to measure over-fitting to the benchmark.",
+  "reference_now": "2026-10-26T08:00:00",
+  "title_rule": "token F1 >= 0.8 against expected title (same rule as evaluation/evaluate.py)",
+  "first_run": "filled in after the first run, see docs/adr/ADR-004-vietnamese-understanding.md",
+  "cases": [
+    {"id": "H01", "input": "Chiều thứ Ba 15h mình phải nộp báo cáo Hóa đại cương, làm mất tầm 2 tiếng", "tasks": [{"title": "Nộp báo cáo Hóa đại cương", "minutes": 120, "deadline": "2026-10-27T15:00:00", "importance": 3}]},
+    {"id": "H02", "input": "xep lich hoc tieng Nhat 45 phut truoc 22h toi nay", "tasks": [{"title": "hoc tieng Nhat", "minutes": 45, "deadline": "2026-10-26T22:00:00", "importance": 3}]},
+    {"id": "H03", "input": "Ôn bài kiểm tra giữa kỳ Vật lý 3 tiếng trước thứ Tư tuần sau", "tasks": [{"title": "Ôn bài kiểm tra giữa kỳ Vật lý", "minutes": 180, "deadline": "2026-11-04T23:59:00", "importance": 4}]},
+    {"id": "H04", "input": "Mình muốn tập thuyết trình tiếng Anh 1 tiếng 30 phút trước 9h sáng thứ Sáu, ưu tiên thấp", "tasks": [{"title": "Tập thuyết trình tiếng Anh", "minutes": 90, "deadline": "2026-10-30T09:00:00", "importance": 2}]},
+    {"id": "H05", "input": "Làm bài tập lớn Hệ điều hành khoảng 5 tiếng, hạn 3/11", "tasks": [{"title": "Làm bài tập lớn Hệ điều hành", "minutes": 300, "deadline": "2026-11-03T23:59:00", "importance": 3}]},
+    {"id": "H06", "input": "Viết phần kết luận báo cáo 40 phút và chỉnh sửa định dạng 20 phút trước 17h thứ Năm", "tasks": [{"title": "Viết phần kết luận báo cáo", "minutes": 40, "deadline": "2026-10-29T17:00:00", "importance": 3}, {"title": "Chỉnh sửa định dạng", "minutes": 20, "deadline": "2026-10-29T17:00:00", "importance": 3}]},
+    {"id": "H07", "input": "Hoàn thiện poster sự kiện câu lạc bộ trước ngày mai, rất gấp, mất 2h", "tasks": [{"title": "Hoàn thiện poster sự kiện câu lạc bộ", "minutes": 120, "deadline": "2026-10-27T23:59:00", "importance": 5}]},
+    {"id": "H08", "input": "Đọc paper về Transformer 2 tiếng trước Chủ nhật", "tasks": [{"title": "Đọc paper về Transformer", "minutes": 120, "deadline": "2026-11-01T23:59:00", "importance": 3}]},
+    {"id": "H09", "input": "Học thuộc công thức Xác suất 1h trước 7h30 sáng mai", "tasks": [{"title": "Học thuộc công thức Xác suất", "minutes": 60, "deadline": "2026-10-27T07:30:00", "importance": 3}]},
+    {"id": "H10", "input": "Mình cần làm lab Mạng máy tính 3 tiếng trước 23h59 thứ 7", "tasks": [{"title": "Làm lab Mạng máy tính", "minutes": 180, "deadline": "2026-10-31T23:59:00", "importance": 3}]},
+    {"id": "H11", "input": "Soạn đề cương ôn tập môn Triết 2 tiếng, không quan trọng lắm, hạn thứ Sáu", "tasks": [{"title": "Soạn đề cương ôn tập môn Triết", "minutes": 120, "deadline": "2026-10-30T23:59:00", "importance": 2}]},
+    {"id": "H12", "input": "Chuẩn bị câu hỏi phỏng vấn thực tập 90 phút trước 14h chiều nay", "tasks": [{"title": "Chuẩn bị câu hỏi phỏng vấn thực tập", "minutes": 90, "deadline": "2026-10-26T14:00:00", "importance": 3}]},
+    {"id": "H13", "input": "Làm quiz online môn Kinh tế vĩ mô 30 phút trước 12h trưa thứ Ba", "tasks": [{"title": "Làm quiz online môn Kinh tế vĩ mô", "minutes": 30, "deadline": "2026-10-27T12:00:00", "importance": 4}]},
+    {"id": "H14", "input": "Sửa code đồ án theo góp ý của thầy 4 tiếng trước 20h ngày 5/11, ưu tiên cao", "tasks": [{"title": "Sửa code đồ án theo góp ý của thầy", "minutes": 240, "deadline": "2026-11-05T20:00:00", "importance": 4}]},
+    {"id": "H15", "input": "Đọc tài liệu Docker trước thứ Năm", "tasks": [{"title": "Đọc tài liệu Docker", "minutes": null, "deadline": "2026-10-29T23:59:00", "importance": 3}]},
+    {"id": "H16", "input": "Tập gym 1 tiếng", "tasks": [{"title": "Tập gym", "minutes": 60, "deadline": null, "importance": 3}]},
+    {"id": "H17", "input": "Ôn lại slide Cơ sở dữ liệu 2 tiếng trước 8h tối thứ Hai tuần sau", "tasks": [{"title": "Ôn lại slide Cơ sở dữ liệu", "minutes": 120, "deadline": "2026-11-02T20:00:00", "importance": 3}]},
+    {"id": "H18", "input": "Làm bài tập Giải tích 2 tiếng rồi làm bài tập Vật lý 1 tiếng, hạn tối mai", "tasks": [{"title": "Làm bài tập Giải tích", "minutes": 120, "deadline": "2026-10-27T23:59:00", "importance": 3}, {"title": "Làm bài tập Vật lý", "minutes": 60, "deadline": "2026-10-27T23:59:00", "importance": 3}]},
+    {"id": "H19", "input": "Viết email xin gia hạn nộp bài cho cô 15 phút trước 10h", "tasks": [{"title": "Viết email xin gia hạn nộp bài cho cô", "minutes": 15, "deadline": "2026-10-26T10:00:00", "importance": 3}]},
+    {"id": "H20", "input": "nop bao cao thuc tap 2 tieng truoc 17h thu sau, uu tien cao", "tasks": [{"title": "nop bao cao thuc tap", "minutes": 120, "deadline": "2026-10-30T17:00:00", "importance": 4}]}
+  ]
+}

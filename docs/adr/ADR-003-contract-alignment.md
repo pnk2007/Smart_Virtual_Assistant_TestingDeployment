@@ -96,6 +96,7 @@ The wrapper `calculate_priority_score()` previously took parameters `w1, w2, w3`
 * `evaluation/benchmark_cases.json` → version 2.0.0, labels in contract vocabulary; it can now be scored automatically (Step 2 `evaluate.py`).
 * The first evaluation run (V1) is expected to score low on Vietnamese inputs. That run is kept as the **"before"** evidence for the R8 improvement cycle; later steps (Vietnamese data, parser, guardrails, new routes) produce the **"after"** run.
 * Not done in this change (scheduled for later steps): router branches for `QUERY_SCHEDULE` / `REOPTIMIZE_SCHEDULE` / `PENDING_APPROVAL`, error-code renames, populating `intent` / `fallback_mode_active` / `open_manual_form`.
+* Update (Step 4, ADR-004): the error-code renames are applied and `intent`, `fallback_mode_active`, `open_manual_form`, `validation_errors` are populated. Empty / over-long input now uses `REJECT_INVALID_INPUT`.
 
 ## 4. Files changed in this decision
 

@@ -19,10 +19,11 @@ smart-virtual-assistant/
 │   ├── capabilities/
 │   │   ├── retrieval.py          # R3: Fixed calendar loader & historical duration lookup
 │   │   ├── scheduler.py          # R2: Deterministic scheduling solver (DAG, Max-Heap, Backtracking)
-│   │   ├── llm_decomposer.py     # R4: Gemini structured task extraction, decomposition & offline fallback
+│   │   ├── llm_decomposer.py     # R4: Gemini structured task extraction, decomposition & fallbacks (FM03/FM04)
+│   │   ├── vi_parser.py          # R4: deterministic Vietnamese parser + intent rules (offline / fallback)
 │   │   └── validator.py          # Legacy Stage 1/2 input validation helpers
 │   ├── safety/
-│   │   └── guardrails.py         # R7: Pre-LLM guardrails, parameter bounds & zero-conflict verification
+│   │   └── guardrails.py         # R7: Pre-LLM guardrails (VI + EN), parameter bounds & zero-conflict verification
 │   └── orchestration/
 │       └── router.py             # R5: End-to-end 8-step request orchestration pipeline
 ├── evaluation/
@@ -31,6 +32,10 @@ smart-virtual-assistant/
 │   └── results/                  # Saved runs: v1.json / v1.md (baseline), v2.* (after improvement)
 └── tests/
     ├── test_router.py            # End-to-end pytest suite for the orchestration router
+    ├── test_vietnamese_pipeline.py # End-to-end tests in Vietnamese (guardrails, fallbacks, clarification)
+    ├── test_vi_parser.py         # Vietnamese parser rules + held-out paraphrases (data/vi_parser_heldout.json)
+    ├── test_llm_fallback.py      # Gemini path with a fake client: timeout / malformed JSON / valid JSON
+    ├── test_retrieval.py         # Recurring calendar + template matching
     ├── test_priority_score.py    # P(t) hand-calculation tests
     └── test_evaluate.py          # Tests of the evaluation harness itself
 ```
@@ -112,7 +117,7 @@ REQUEST_TIMEOUT_SECONDS=5.0
 > **Important:** Always run commands from the **project root directory** (`smart-virtual-assistant/`) with your virtual environment activated, and use `python3 -m ...` (or `python -m ...` on Windows) so Python resolves `src.*` imports cleanly.
 
 ### 5.1 Run the Automated Pytest Suite (Recommended First Check)
-Runs the full test suite (`tests/test_router.py` end-to-end routing tests + `tests/test_priority_score.py` P(t) hand-calculation tests) in deterministic offline mode (no network calls or API quota consumed):
+Runs the full test suite (191 tests: routing, Vietnamese parser, Gemini fallbacks with a fake client, retrieval, P(t), evaluation harness) in deterministic offline mode (no network calls or API quota consumed):
 
 ```bash
 python3 -m pytest tests -v
