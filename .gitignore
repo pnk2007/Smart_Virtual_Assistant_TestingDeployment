@@ -50,6 +50,11 @@ htmlcov/
 *.db
 *.sqlite
 *.sqlite3
+# Step 6 web app schedule (ADR-007) - explicit, even though *.db already covers it
+data/schedule.db
+data/schedule.db-journal
+data/schedule.db-wal
+data/schedule.db-shm
 chroma_db/
 faiss_index/
 

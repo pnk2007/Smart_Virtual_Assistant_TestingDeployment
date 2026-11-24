@@ -1,0 +1,12 @@
+# Core (Steps 1-5)
+pydantic>=2.5
+python-dotenv>=1.0
+google-genai>=1.0      # optional at runtime: without GEMINI_API_KEY the assistant runs rules_offline
+
+# Web API + UI (Step 6, ADR-007)
+fastapi>=0.110
+uvicorn>=0.27
+
+# Tests
+pytest>=8.0
+httpx>=0.27            # required by fastapi.testclient.TestClient

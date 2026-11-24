@@ -28,8 +28,15 @@ smart-virtual-assistant/
 │   │   └── schedule_store.py     # SQLite: tasks, scheduled blocks, busy slots, pending drafts/proposals
 │   ├── safety/
 │   │   └── guardrails.py         # R7: Pre-LLM guardrails (VI + EN), parameter bounds & zero-conflict verification
-│   └── orchestration/
-│       └── router.py             # R5: request routing pipeline + approve_proposal() (UC05)
+│   ├── orchestration/
+│   │   └── router.py             # R5: request routing pipeline + approve_proposal() (UC05)
+│   └── api/                      # Step 6 (ADR-007): FastAPI layer over the core, single user, local
+│       ├── main.py               # create_app() + app (uvicorn src.api.main:app)
+│       ├── routes.py             # /api/* endpoints (chat, approval, manual form, week view)
+│       ├── deps.py               # per-request SQLite store, reference_now resolution (Asia/Ho_Chi_Minh)
+│       ├── settings.py           # DB_PATH, DEMO_NOW, ALLOW_DEMO_RESET, ... from env / .env
+│       ├── models.py             # request / response models of the HTTP API
+│       └── manual_entry.py       # manual task form -> clarification draft -> process_request()
 ├── evaluation/
 │   ├── benchmark_cases.json      # 30-case Vietnamese benchmark (contract vocabulary, see ADR-003)
 │   ├── benchmark_cases_en.json   # 30-case English benchmark (TC_01-TC_30) from main, aligned to the contract
@@ -45,7 +52,8 @@ smart-virtual-assistant/
     ├── test_step5_features.py    # Store, queries, approval, drafts, urgent/busy re-planning, overload, daily cap
     ├── test_retrieval.py         # Recurring calendar + template matching
     ├── test_priority_score.py    # P(t) hand-calculation tests
-    └── test_evaluate.py          # Tests of the evaluation harness itself
+    ├── test_evaluate.py          # Tests of the evaluation harness itself
+    └── test_api.py               # Step 6 HTTP API with FastAPI TestClient (temporary SQLite file per test)
 ```
 
 ---
@@ -90,7 +98,7 @@ REQUEST_TIMEOUT_SECONDS=5.0
    *(Once activated, `(venv)` will appear at the start of your prompt).*
 4. **Install required dependencies**:
    ```bash
-   pip install pydantic python-dotenv google-genai pytest
+   pip install -r requirements.txt
    ```
 
 ### Option B: Windows (PowerShell or Command Prompt)
@@ -115,7 +123,7 @@ REQUEST_TIMEOUT_SECONDS=5.0
      ```
 4. **Install required dependencies**:
    ```powershell
-   pip install pydantic python-dotenv google-genai pytest
+   pip install -r requirements.txt
    ```
 
 ---
@@ -125,7 +133,7 @@ REQUEST_TIMEOUT_SECONDS=5.0
 > **Important:** Always run commands from the **project root directory** (`smart-virtual-assistant/`) with your virtual environment activated, and use `python3 -m ...` (or `python -m ...` on Windows) so Python resolves `src.*` imports cleanly.
 
 ### 5.1 Run the Automated Pytest Suite (Recommended First Check)
-Runs the full test suite (215 tests: routing, Vietnamese parser, Gemini fallbacks with a fake client, schedule state and re-planning, retrieval, P(t), evaluation harness) in deterministic offline mode (no network calls or API quota consumed):
+Runs the full test suite (268 tests: routing, Vietnamese parser, Gemini fallbacks with a fake client, schedule state and re-planning, retrieval, P(t), evaluation harness, HTTP API) in deterministic offline mode (no network calls or API quota consumed):
 
 ```bash
 python3 -m pytest tests -v
@@ -186,7 +194,7 @@ print(res.model_dump_json(indent=2))
 '
 ```
 
-Several messages that share one schedule (Step 5, ADR-005): pass the same `ScheduleStore` to every call. Use `ScheduleStore("data/assistant.db")` to keep the schedule on disk.
+Several messages that share one schedule (Step 5, ADR-005): pass the same `ScheduleStore` to every call. Use `ScheduleStore("data/schedule.db")` to keep the schedule on disk (the same file the web API uses).
 
 ```bash
 python3 -c '
@@ -224,11 +232,38 @@ python evaluation/evaluate.py --compare evaluation/results/v1.json evaluation/re
 
 Each run writes `evaluation/results/<tag>.json` (every case and check) and `<tag>.md` (readable report). Expectation keys the evaluator cannot check yet are listed per case under `unchecked_expectations`, never silently ignored. The evaluator itself is tested by `tests/test_evaluate.py`.
 
+### 5.6 Run the Web API (Step 6, ADR-007)
+Single user, local only, no login. The schedule is kept in `data/schedule.db` (git-ignored); Gemini is optional.
+
+```bash
+cp .env.example .env              # optional: GEMINI_API_KEY, DEMO_NOW, ALLOW_DEMO_RESET
+python -m uvicorn src.api.main:app --reload
+```
+
+Open http://127.0.0.1:8000/docs for the interactive API documentation. Every request may carry `reference_now` (ISO, Vietnam time); without it the server uses `DEMO_NOW`, else the real clock. The demo time used by the UI is Monday 26/10/2026 08:00 (the week of `data/sample_calendar.json`).
+
+```bash
+curl -s -X POST http://127.0.0.1:8000/api/chat -H "Content-Type: application/json"   -d '{"message": "Ôn chương 1 Vật lý 3 tiếng trước 23h tối nay", "reference_now": "2026-10-26T08:00:00"}'
+curl -s "http://127.0.0.1:8000/api/schedule/week?reference_now=2026-10-26T08:00:00"
+```
+
+> **Windows:** curl in Git Bash / PowerShell may not send Vietnamese typed inside `-d '...'` as UTF-8 (the server then answers `400`). Put the JSON in a UTF-8 file and send it with `--data-binary @body.json`, or use the `/docs` page.
+
+| Endpoint | Purpose |
+| :--- | :--- |
+| `POST /api/chat` | one message → `OrchestratorResponse` (send `draft_id` to answer a clarification) |
+| `POST /api/proposals/{id}/approve` · `/reject` | approve or drop a decomposition / partial overload plan |
+| `DELETE /api/drafts/{id}` | drop a pending clarification question |
+| `POST /api/tasks/manual` | manual task form (fallback mode) |
+| `GET /api/schedule/week` | fixed timetable, busy times, booked blocks and tasks of one week |
+| `GET /api/health` | `llm_mode` (`gemini` / `rules_offline`), demo time |
+| `POST /api/demo/reset` | wipe the schedule; only when `ALLOW_DEMO_RESET=1` |
+
 ## 6. Common Troubleshooting
 
 | Error | Cause | Solution |
 | :--- | :--- | :--- |
-| `ModuleNotFoundError: No module named 'dotenv'` (or `pydantic` / `pytest`) | Virtual environment is not activated, or dependencies are missing. | Activate the venv (`source venv/bin/activate` on Linux or `.\venv\Scripts\Activate.ps1` on Windows) and run `pip install pydantic python-dotenv google-genai pytest`. |
+| `ModuleNotFoundError: No module named 'dotenv'` (or `pydantic` / `pytest`) | Virtual environment is not activated, or dependencies are missing. | Activate the venv (`source venv/bin/activate` on Linux or `.\venv\Scripts\Activate.ps1` on Windows) and run `pip install -r requirements.txt`. |
 | `source venv/bin/activate` does not switch `which python3` | The `venv/` folder was moved or copied from another directory/machine. | Either run `venv/bin/python3 -m ...` directly, or recreate the virtual environment with `rm -rf venv && python3 -m venv venv` and reinstall packages. |
 | `ModuleNotFoundError: No module named 'src'` | Running a script from inside a subfolder instead of the repository root. | `cd` to the root `smart-virtual-assistant/` directory and run with `python3 -m src.orchestration.router`. |
 | `Error: Unable to locate package pydantic` | Trying to install Python packages via `sudo apt install` instead of `pip`. | Use `pip install ...` inside the activated virtual environment. |
