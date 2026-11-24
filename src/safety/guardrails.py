@@ -7,6 +7,7 @@ Three deterministic checkpoints used by src/orchestration/router.py:
     2. collect_validation_errors()   -> FM07 / FM08(1)  (ALL domain-bound errors + Kahn's cycle detection)
        validate_task_parameters()    -> same check, first error only (backward-compatible tuple)
     3. verify_zero_conflict()        -> FM08(2)  (post-solver hard-overlap verification)
+       verify_daily_cap()            -> FM09     (6 h/day including blocks booked earlier, ADR-005)
 
 Validation functions return the tuple `(ok, error_code, message)`; on success both
 `error_code` and `message` are None. Messages are shown to the user, so they are Vietnamese (ADR-003 D6).
@@ -228,6 +229,17 @@ def validate_task_parameters(tasks: list[TaskItem], reference_now: datetime) -> 
 
 def _overlaps(start_a: datetime, end_a: datetime, start_b: datetime, end_b: datetime) -> bool:
     return max(start_a, start_b) < min(end_a, end_b)
+
+
+def verify_daily_cap(
+    new_blocks: list[ScheduledBlock], existing_blocks: list[ScheduledBlock], cap_minutes: int
+) -> bool:
+    """True iff, on every day that gets new blocks, booked + new study minutes stay <= cap (ADR-005)."""
+    per_day: dict = {}
+    for b in list(existing_blocks) + list(new_blocks):
+        per_day[b.start_time.date()] = per_day.get(b.start_time.date(), 0) + b.duration_minutes
+    new_days = {b.start_time.date() for b in new_blocks}
+    return all(per_day[d] <= cap_minutes for d in new_days)
 
 
 def verify_zero_conflict(scheduled_blocks: list[ScheduledBlock], fixed_slots: list[FixedSlot]) -> bool:

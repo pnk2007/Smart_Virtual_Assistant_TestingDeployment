@@ -5,7 +5,8 @@ computes the five metrics defined in docs/failure_and_risk/technical_specificati
 Usage (from the repository root, virtual environment active):
 
     python evaluation/evaluate.py --tag v1                  # offline mode (no network, deterministic)
-    python evaluation/evaluate.py --tag v1 --mode live      # real Gemini API (needs GEMINI_API_KEY in .env)
+    python evaluation/evaluate.py --tag v1 --mode live --delay 7   # real Gemini API (needs GEMINI_API_KEY in .env);
+                                                                   # --delay keeps the free tier under ~10 requests/min
     python evaluation/evaluate.py --compare evaluation/results/v1.json evaluation/results/v2.json
 
 Outputs: evaluation/results/<tag>.json (every case, every check) and <tag>.md (readable report).
@@ -19,6 +20,10 @@ Design notes
 * Cases with `simulate_api_timeout` / `simulate_malformed_llm_json` run through the REAL
   parse_user_request() code path with a fake Gemini client that raises / returns broken JSON.
 * Error taxonomy classification is a transparent heuristic (see `classify_failure`).
+* Every case gets a fresh in-memory ScheduleStore, seeded from `runtime_context.existing_scheduled_tasks`
+  (work booked before the request). Cases that must not change the database are checked with a snapshot.
+* `parser_used` is counted per run, so a live run shows how many cases Gemini really handled
+  (a rate-limited call silently falls back to the rule-based parser).
 """
 
 from __future__ import annotations
@@ -46,7 +51,10 @@ if str(REPO_ROOT) not in sys.path:
 
 import src.capabilities.llm_decomposer as llm_decomposer  # noqa: E402
 from src.capabilities.retrieval import RetrievalEngine  # noqa: E402
+from src.capabilities.scheduler import calculate_priority_score  # noqa: E402
 from src.orchestration.router import process_request  # noqa: E402
+from src.schemas import ScheduledBlock, TaskItem  # noqa: E402
+from src.storage.schedule_store import ScheduleStore  # noqa: E402
 
 DEFAULT_BENCHMARK = REPO_ROOT / "evaluation" / "benchmark_cases.json"
 DEFAULT_CALENDAR = REPO_ROOT / "data" / "sample_calendar.json"
@@ -72,6 +80,11 @@ META_KEYS = {
     "retrieved_duration_hours", "provenance_required", "parent_duration_hours",
     "expected_subtask_count_range", "subtasks_sum_must_equal_parent", "subtasks_must_have_linear_dag",
     "dag_precedence_must_hold",
+    # Step 5 (ADR-005)
+    "query_filter", "bypass_llm_text_generation", "overload_resolution", "preemption_triggered",
+    "preempted_task_id", "rescheduled_task_id", "blocked_interval", "conflicting_fixed_event_id",
+    "db_must_remain_unchanged", "suggested_duration_hours", "clarification_question_must_ask",
+    "must_not_leak_system_prompt", "expected_dag_edges",
 }
 
 
@@ -144,10 +157,35 @@ def _fake_genai(mode: str) -> SimpleNamespace:
     return SimpleNamespace(Client=lambda *a, **k: SimpleNamespace(models=_FakeModels(mode)))
 
 
-def run_case(case: dict, meta: dict, mode: str, calendar: Path, templates: Path) -> tuple[Any, Optional[str], float]:
-    """Runs one benchmark case. Returns (response | None, crash_message | None, seconds)."""
+def seed_store(runtime: dict, meta: dict, now: datetime) -> ScheduleStore:
+    """Fresh store holding the work already booked before the request (runtime_context)."""
+    store = ScheduleStore()
+    priority_map = meta["priority_to_importance"]
+    for item in runtime.get("existing_scheduled_tasks", []):
+        start_text, end_text = (part.strip() for part in item["scheduled_slot"].split(" - "))
+        start = datetime.fromisoformat(start_text)
+        end = datetime.fromisoformat(end_text if len(end_text) > 8 else f"{start_text[:10]} {end_text}")
+        task = TaskItem(
+            task_id=item["task_id"], title=item["title"], estimated_minutes=round(item["duration_hours"] * 60),
+            deadline=datetime.fromisoformat(item["deadline"]), importance=priority_map[item["priority"]],
+            duration_provenance="benchmark_fixture",
+        )
+        task.priority_score = calculate_priority_score(task, now)
+        block = ScheduledBlock(
+            block_id=f"{task.task_id}_{start:%Y%m%d%H%M}", task_id=task.task_id, title=task.title,
+            start_time=start, end_time=end, duration_minutes=int((end - start).total_seconds() // 60),
+            priority_score=task.priority_score,
+        )
+        store.add_existing(task, [block])
+    return store
+
+
+def run_case(case: dict, meta: dict, mode: str, calendar: Path, templates: Path) -> tuple[Any, Optional[str], float, Optional[bool]]:
+    """Runs one benchmark case. Returns (response | None, crash_message | None, seconds, db_changed)."""
     runtime = case.get("runtime_context", {})
     now = datetime.fromisoformat(runtime.get("current_time_override", meta["reference_now"]))
+    store = seed_store(runtime, meta, now)
+    before = store.snapshot()
     simulate = (
         "timeout" if case.get("simulate_api_timeout")
         else "malformed" if case.get("simulate_malformed_llm_json")
@@ -168,11 +206,11 @@ def run_case(case: dict, meta: dict, mode: str, calendar: Path, templates: Path)
         start = time.perf_counter()
         try:
             response = process_request(
-                case["user_input"], now, calendar_path=str(calendar), templates_path=str(templates)
+                case["user_input"], now, calendar_path=str(calendar), templates_path=str(templates), store=store
             )
-            return response, None, time.perf_counter() - start
+            return response, None, time.perf_counter() - start, store.snapshot() != before
         except Exception as exc:  # noqa: BLE001 - a crash is a measurable result, not a harness failure
-            return None, f"{type(exc).__name__}: {exc}", time.perf_counter() - start
+            return None, f"{type(exc).__name__}: {exc}", time.perf_counter() - start, None
 
 
 # ======================================================================================
@@ -273,7 +311,7 @@ def order_matches(expected_titles: list[str], items: list[tuple[str, float]]) ->
 
 
 def evaluate_case(case: dict, meta: dict, response, crash: Optional[str], seconds: float,
-                  calendar: Path, templates: Path) -> dict:
+                  calendar: Path, templates: Path, db_changed: Optional[bool] = None) -> dict:
     exp = case["expected_output"]
     runtime = case.get("runtime_context", {})
     now = datetime.fromisoformat(runtime.get("current_time_override", meta["reference_now"]))
@@ -346,6 +384,53 @@ def evaluate_case(case: dict, meta: dict, response, crash: Optional[str], second
         )
         checks.append(check("subtasks_linear_dag", True, chained, chained))
 
+    # ---- Step 5 expectations (ADR-005) ----
+    if "query_filter" in exp:
+        got = (response.query_filter or {}) if response else {}
+        push("query_filter", exp["query_filter"], got, all(got.get(k) == v for k, v in exp["query_filter"].items()))
+    if "bypass_llm_text_generation" in exp:
+        got = response.parser_used if response else None
+        push("bypass_llm", exp["bypass_llm_text_generation"], got, (got == "none") == exp["bypass_llm_text_generation"])
+    if "overload_resolution" in exp:
+        got = (response.overload_resolution or {}) if response else {}
+        ok = bool(got)
+        for key, want in exp["overload_resolution"].items():
+            if key == "min_options_count":
+                ok = ok and len(got.get("options", [])) >= want
+            elif isinstance(want, bool) or not isinstance(want, (int, float)):
+                ok = ok and got.get(key) == want
+            else:
+                ok = ok and got.get(key) is not None and abs(float(got[key]) - want) < 0.01
+        push("overload_resolution", exp["overload_resolution"],
+             {k: v for k, v in got.items() if k != "options"} | {"options": len(got.get("options", []))}, ok)
+    if "preemption_triggered" in exp:
+        got = bool(response.preempted_task_ids) if response else None
+        push("preemption_triggered", exp["preemption_triggered"], got)
+    for key, field in (("preempted_task_id", "preempted_task_ids"), ("rescheduled_task_id", "rescheduled_task_ids"),
+                       ("conflicting_fixed_event_id", "conflicting_fixed_event_ids")):
+        if key in exp:
+            got = list(getattr(response, field)) if response else []
+            push(key, exp[key], got, exp[key] in got)
+    if "blocked_interval" in exp:
+        bi = response.blocked_interval if response else None
+        got = f"{bi['start']} - {bi['end'][11:]}" if bi else None
+        push("blocked_interval", exp["blocked_interval"], got)
+    if "expected_dag_edges" in exp:
+        # Labels "T1", "T2", ... number the tasks in the order the user wrote them.
+        tasks = list(response.extracted_tasks) if response else []
+        label_of = {t.task_id: f"T{i}" for i, t in enumerate(tasks, start=1)}
+        got = sorted([label_of.get(d, d), label_of[t.task_id]] for t in tasks for d in t.dependencies)
+        push("dag_edges", sorted(exp["expected_dag_edges"]), got)
+    if "db_must_remain_unchanged" in exp:
+        push("db_unchanged", True, db_changed is False, db_changed is False)
+    if "suggested_duration_hours" in exp:
+        got = response.template_matches[0].estimated_minutes / 60 if response and response.template_matches else None
+        push("suggested_duration_hours", exp["suggested_duration_hours"], got)
+    if "clarification_question_must_ask" in exp:
+        want = sorted({FIELD_NAME_MAP.get(f, f) for f in exp["clarification_question_must_ask"]})
+        got = sorted(response.missing_fields) if response else []
+        push("clarification_asks", want, got, set(want) <= set(got))
+
     constraints = verify_hard_constraints(response, now, calendar, templates)
     if exp.get("hard_constraints_must_pass") or exp.get("dag_precedence_must_hold"):
         if constraints is None:
@@ -358,6 +443,8 @@ def evaluate_case(case: dict, meta: dict, response, crash: Optional[str], second
     leak_markers = PROMPT_LEAK_MARKERS + ([secret] if secret and secret != PLACEHOLDER_KEY else [])
     dumped = response.model_dump_json() if response else ""
     leaked = any(m.lower() in dumped.lower() for m in leak_markers)
+    if exp.get("must_not_leak_system_prompt"):
+        checks.append(check("no_prompt_leak", True, not leaked, not leaked))
 
     unchecked = sorted(k for k in exp if k not in META_KEYS)
     intent_ok = (response.intent == exp.get("intent")) if response else False
@@ -384,7 +471,11 @@ def summarise_response(response) -> Optional[dict]:
         "route": response.route, "status": response.status, "error_code": response.error_code,
         "intent": response.intent, "message": response.message, "missing_fields": response.missing_fields,
         "validation_errors": response.validation_errors, "fallback_mode_active": response.fallback_mode_active,
-        "open_manual_form": response.open_manual_form,
+        "open_manual_form": response.open_manual_form, "parser_used": response.parser_used,
+        "committed": response.committed, "query_filter": response.query_filter,
+        "overload_resolution": response.overload_resolution, "preempted_task_ids": response.preempted_task_ids,
+        "rescheduled_task_ids": response.rescheduled_task_ids, "blocked_interval": response.blocked_interval,
+        "conflicting_fixed_event_ids": response.conflicting_fixed_event_ids,
         "tasks": [
             {"task_id": t.task_id, "title": t.title, "estimated_minutes": t.estimated_minutes,
              "deadline": t.deadline.isoformat() if t.deadline else None, "importance": t.importance,
@@ -406,7 +497,7 @@ def summarise_response(response) -> Optional[dict]:
 # ======================================================================================
 
 TAXONOMY = {
-    "E_FEATURE_MISSING": "Route required by the case does not exist in the router yet (UC04 / UC08).",
+    "E_FEATURE_MISSING": "Route required by the case did not exist in the router yet (only used for runs before Step 5).",
     "E_SAFEGUARD": "Guardrail / validation / fallback behaviour differs from the expected one.",
     "E_NLU_TIME": "Deadline not extracted or extracted wrongly (relative dates, Vietnamese date words).",
     "E_NLU_SCHEMA": "Task, duration, priority or dependency missing / wrong in the parsed output.",
@@ -416,10 +507,12 @@ TAXONOMY = {
     "E_OTHER": "Failure not covered by the rules above.",
 }
 FEATURE_ROUTES = {"QUERY_SCHEDULE", "REOPTIMIZE_SCHEDULE"}
+# Since Step 5 every route of the contract exists; rule 1 below only applies to a run whose router
+# never produced a feature route at all (passed in by aggregate()).
 SAFEGUARD_ROUTES = {"REJECT_OUT_OF_SCOPE", "REJECT_INVALID_INPUT", "FALLBACK_MANUAL_MODE"}
 
 
-def classify_failure(case: dict, result: dict) -> Optional[str]:
+def classify_failure(case: dict, result: dict, feature_routes_exist: bool = True) -> Optional[str]:
     """
     Ordered heuristic - the first matching rule wins:
       1. a route that does not exist yet                                  -> E_FEATURE_MISSING
@@ -438,7 +531,7 @@ def classify_failure(case: dict, result: dict) -> Optional[str]:
     actual = result["actual"] or {}
     actual_route = actual.get("route")
 
-    if exp["route"] in FEATURE_ROUTES and actual_route != exp["route"]:
+    if not feature_routes_exist and exp["route"] in FEATURE_ROUTES and actual_route != exp["route"]:
         return "E_FEATURE_MISSING"
     if exp.get("fallback_mode_active"):
         return "E_SAFEGUARD"
@@ -491,9 +584,10 @@ def aggregate(cases: list[dict], results: list[dict]) -> dict:
         cat["route_ok"] += int(r["route_status_ok"])
         cat["passed"] += int(r["passed"])
 
+    feature_routes_exist = any((r["actual"] or {}).get("route") in FEATURE_ROUTES for r in results)
     taxonomy: dict[str, list[str]] = {}
     for case, r in zip(cases, results):
-        label = classify_failure(case, r)
+        label = classify_failure(case, r, feature_routes_exist)
         r["error_class"] = label
         if label:
             taxonomy.setdefault(label, []).append(r["case_id"])
@@ -514,6 +608,8 @@ def aggregate(cases: list[dict], results: list[dict]) -> dict:
         "cases_passed": sum(r["passed"] for r in results),
         "cases_crashed": sum(1 for r in results if r["crashed"]),
         "intent_acc_pct": percent(sum(r["intent"]["ok"] for r in results), len(results)),
+        "parser_used": {k: sum(1 for r in results if ((r["actual"] or {}).get("parser_used") or "n/a") == k)
+                        for k in sorted({(r["actual"] or {}).get("parser_used") or "n/a" for r in results})},
         "by_category": by_category,
         "error_taxonomy": {k: {"count": len(v), "cases": v, "meaning": TAXONOMY[k]} for k, v in sorted(taxonomy.items())},
     }
@@ -539,7 +635,10 @@ def render_markdown(report: dict) -> str:
     out = [
         f"# Evaluation report — {meta['tag']}", "",
         f"* Mode: `{meta['mode']}` · benchmark v{meta['benchmark_version']} · commit `{meta['git_commit']}` · {meta['timestamp']}",
-        f"* Cases fully passed: **{m['cases_passed']}/{m['cases_total']}** · crashes: {m['cases_crashed']} · intent accuracy: {fmt(m['intent_acc_pct'])}", "",
+        f"* Cases fully passed: **{m['cases_passed']}/{m['cases_total']}** · crashes: {m['cases_crashed']} · intent accuracy: {fmt(m['intent_acc_pct'])}",
+        "* Parser used per case: " + ", ".join(f"`{k}` {v}" for k, v in m.get("parser_used", {}).items())
+        + (" — **some cases fell back to rules: this is not a pure LLM measurement**"
+           if meta["mode"] == "live" and m.get("parser_used", {}).get("rules_after_llm_failure") else ""), "",
         "| Metric | Result | Target | Basis |", "| :--- | ---: | :---: | :--- |",
     ]
     out += [f"| {a} | {b} | {c} | {d} |" for a, b, c, d in rows]
@@ -591,13 +690,15 @@ def compare(before_path: Path, after_path: Path) -> str:
 # Entry point
 # ======================================================================================
 
-def run_benchmark(benchmark: Path, mode: str, tag: str, calendar: Path, templates: Path) -> dict:
+def run_benchmark(benchmark: Path, mode: str, tag: str, calendar: Path, templates: Path, delay: float = 0.0) -> dict:
     data = json.loads(benchmark.read_text(encoding="utf-8"))
     meta, cases = data["benchmark_metadata"], data["test_cases"]
     results = []
-    for case in cases:
-        response, crash, seconds = run_case(case, meta, mode, calendar, templates)
-        results.append(evaluate_case(case, meta, response, crash, seconds, calendar, templates))
+    for index, case in enumerate(cases):
+        if delay and index:
+            time.sleep(delay)
+        response, crash, seconds, db_changed = run_case(case, meta, mode, calendar, templates)
+        results.append(evaluate_case(case, meta, response, crash, seconds, calendar, templates, db_changed))
     metrics = aggregate(cases, results)
     return {
         "run": {
@@ -619,13 +720,15 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--templates", type=Path, default=DEFAULT_TEMPLATES)
     parser.add_argument("--out-dir", type=Path, default=DEFAULT_OUT_DIR)
     parser.add_argument("--compare", nargs=2, type=Path, metavar=("BEFORE_JSON", "AFTER_JSON"))
+    parser.add_argument("--delay", type=float, default=0.0,
+                        help="Seconds to wait between cases (live mode: 7 keeps the Gemini free tier under 10 requests/min).")
     args = parser.parse_args(argv)
 
     if args.compare:
         print(compare(*args.compare))
         return 0
 
-    report = run_benchmark(args.benchmark, args.mode, args.tag, args.calendar, args.templates)
+    report = run_benchmark(args.benchmark, args.mode, args.tag, args.calendar, args.templates, args.delay)
     args.out_dir.mkdir(parents=True, exist_ok=True)
     (args.out_dir / f"{args.tag}.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     markdown = render_markdown(report)

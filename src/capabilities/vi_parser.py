@@ -24,6 +24,8 @@ Public API
     looks_vietnamese(text) -> bool
     classify_intent(text) -> "ADD_TASK" | "QUERY_SCHEDULE" | "INSERT_URGENT_TASK" | "RESCHEDULE_TASK"
     parse_vietnamese_request(text, reference_now) -> ParsedRequest(intent, tasks)
+    parse_time_window(text, reference_now) -> (start, end) | None     ("từ 14h đến 17h thứ Ba")
+    parse_clarification_answer(text, reference_now) -> {"minutes", "deadline", "accepts_suggestion"}
 """
 
 from __future__ import annotations
@@ -248,6 +250,8 @@ def _is_clock(folded: str, m: re.Match) -> bool:
         return True                                    # 8h tối, 12h trưa
     if _DAY_WORD_BEFORE_RE.search(before):
         return True                                    # tối mai 9h, thứ Sáu 14h
+    if re.search(r"\btu\s*$", before) and re.match(r"\s*(?:den|toi)\s+\d", folded[m.end():m.end() + 12]):
+        return True                                    # từ 7h đến 9h: the start of a window
     return bool(_CLOCK_PREP_BEFORE_RE.search(before))  # trước 23h, hạn 12h
 
 
@@ -400,6 +404,56 @@ def _resolve_deadline(tokens: list[_Token], folded: str, now: datetime) -> Optio
     return candidate if candidate > now else candidate + timedelta(days=1)
 
 
+_WINDOW_END_PREP_RE = re.compile(r"\b(?:den|toi|cho den)\s*$")
+
+
+def _window_from_tokens(tokens: list[_Token], folded: str, now: datetime) -> Optional[tuple[datetime, datetime]]:
+    """An explicit window needs two clock times, the second introduced by "đến"/"tới" ("từ 8h đến 10h")."""
+    clocks = [t for t in tokens if t.kind == "clock"]
+    ends = [c for c in clocks if _WINDOW_END_PREP_RE.search(folded[max(0, c.start - 15):c.start])]
+    if len(clocks) < 2 or not ends:
+        return None
+    end_clock = ends[0]
+    starts = [c for c in clocks if c.start < end_clock.start]
+    if not starts:
+        return None
+    end = _resolve_deadline(tokens, folded, now)
+    start = _resolve_deadline([t for t in tokens if t is not end_clock and (t.kind != "clock" or t is starts[-1])], folded, now)
+    if start is None or end is None:
+        return None
+    start = start.replace(year=end.year, month=end.month, day=end.day)   # same day as the window's end
+    return (start, end) if start < end else None
+
+
+def parse_time_window(text: str, reference_now: datetime) -> Optional[tuple[datetime, datetime]]:
+    """
+    Explicit time window in a request: "Chiều thứ Ba từ 14h00 đến 17h00" -> (Tue 14:00, Tue 17:00).
+    Used for "I am busy then" (RESCHEDULE_TASK) and "do it exactly then" (pinned task, TC24).
+    Returns None unless both ends are stated.
+    """
+    folded = fold(unicodedata.normalize("NFC", text or ""))
+    tokens = _find_time_tokens(folded, 0, len(folded), reference_now)
+    return _window_from_tokens(tokens, folded, reference_now)
+
+
+_ACCEPT_SUGGESTION_RE = re.compile(r"\b(?:theo goi y|dong y|duoc|ok|oke|okay|chuan|dung roi|yes)\b")
+
+
+def parse_clarification_answer(text: str, reference_now: datetime) -> dict:
+    """
+    Reads a short answer to a clarification question (UC06), e.g. "Trước tối thứ Sáu, 3 tiếng"
+    or "ok theo gợi ý, hạn thứ Năm". Returns {"minutes", "deadline", "accepts_suggestion"}.
+    """
+    folded = fold(unicodedata.normalize("NFC", text or ""))
+    durations = _find_durations(folded)
+    tokens = _find_time_tokens(folded, 0, len(folded), reference_now)
+    return {
+        "minutes": durations[0].value if durations else None,
+        "deadline": _resolve_deadline(tokens, folded, reference_now),
+        "accepts_suggestion": bool(_ACCEPT_SUGGESTION_RE.search(folded)),
+    }
+
+
 # =====================================================================
 # PRIORITY, SPLITTABILITY, DEPENDENCIES
 # =====================================================================
@@ -457,6 +511,7 @@ class _ParsedSegment:
     title: str
     minutes: Optional[int]
     deadline: Optional[datetime]
+    requested_start: Optional[datetime]  # "từ 8h đến 10h": the user fixed the time (TC24)
     importance: Optional[int]           # None = no explicit priority phrase
     is_splittable: bool
     label: Optional[str]
@@ -535,6 +590,10 @@ def _parse_segment(src: str, folded: str, seg: _Segment, now: datetime) -> _Pars
     # Deadline phrase ("trước 23h00 tối thứ Năm tuần này").
     time_tokens = _find_time_tokens(folded, s, e, now)
     deadline = _resolve_deadline(time_tokens, folded, now)
+    window = _window_from_tokens(time_tokens, folded, now)
+    requested_start = window[0] if window else None
+    if window and minutes is None:
+        minutes = int((window[1] - window[0]).total_seconds() // 60)   # "từ 8h đến 10h" = 120 min
     for t in time_tokens:
         glue = _TIME_GLUE_BEFORE_RE.search(folded[s:t.start])
         masked.append((s + glue.start() if glue else t.start, t.end))
@@ -568,6 +627,7 @@ def _parse_segment(src: str, folded: str, seg: _Segment, now: datetime) -> _Pars
         title=title,
         minutes=minutes,
         deadline=deadline,
+        requested_start=requested_start,
         importance=importance if importance is not None else importance_inferred,
         is_splittable=is_splittable,
         label=label,
@@ -713,7 +773,8 @@ def parse_vietnamese_request(user_input: str, reference_now: datetime) -> Parsed
                 deadline=p.deadline or shared_deadline,
                 estimated_minutes=p.minutes,
                 importance=importance if importance is not None else DEFAULT_IMPORTANCE,
-                is_splittable=p.is_splittable,
+                is_splittable=p.is_splittable and p.requested_start is None,
+                requested_start=p.requested_start,
                 dependencies=[task_ids[j] for j in deps[i]],
                 duration_provenance="user_explicit" if p.minutes is not None else None,
             )

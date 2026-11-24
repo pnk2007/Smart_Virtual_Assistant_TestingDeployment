@@ -1,14 +1,22 @@
 """
 Module: src/orchestration/router.py  (Task 11 - R5 Orchestrator)
 
-Deterministic 8-step gatekeeper pipeline that connects:
-    R7 Guardrails  -> src/safety/guardrails.py
-    R4 LLM Parser  -> src/capabilities/llm_decomposer.py
-    R3 Retrieval   -> src/capabilities/retrieval.py
-    R2 Scheduler   -> src/capabilities/scheduler.py
+Deterministic gatekeeper pipeline that connects:
+    R7 Guardrails    -> src/safety/guardrails.py
+    R4 Parser        -> src/capabilities/llm_decomposer.py (+ vi_parser.py rules)
+    R3 Retrieval     -> src/capabilities/retrieval.py, src/storage/schedule_store.py
+    R2 Scheduler     -> src/capabilities/scheduler.py, src/capabilities/reoptimizer.py
+    UC04 Queries     -> src/capabilities/query_service.py
 
-Every exit path returns a fully populated `OrchestratorResponse` (src/schemas.py);
-the pipeline never lets a capability exception escape to the UI / evaluation script.
+Branches (first match wins; ADR-004, ADR-005):
+    guardrail reject -> answer to a clarification draft -> schedule question (no LLM)
+    -> parse -> busy-time report -> validation -> retrieval / clarification
+    -> urgent insertion -> user-fixed time -> decomposition -> scheduling -> verification
+    -> overload | approval needed | committed
+
+Every exit path returns a fully populated `OrchestratorResponse` (src/schemas.py); the pipeline
+never lets a capability exception escape to the UI / evaluation script. The schedule is only
+written to the store when the response says `committed=True`.
 """
 
 from __future__ import annotations
@@ -28,21 +36,34 @@ from src.capabilities.llm_decomposer import (
     decompose_large_task,
     parse_request,
 )
+from src.capabilities.query_service import parse_query_filter, run_query
+from src.capabilities.reoptimizer import (
+    ERR_FIXED_COMMITMENT_CONFLICT,
+    analyse_overload,
+    block_out,
+    insert_urgent,
+    pinned_block,
+    pinned_conflicts,
+)
 from src.capabilities.retrieval import RetrievalEngine
-from src.capabilities.scheduler import calculate_priority_score, schedule_tasks
+from src.capabilities.scheduler import DAILY_CAP_HARD_MINUTES, calculate_priority_score, schedule_tasks
+from src.capabilities.vi_parser import classify_intent, parse_clarification_answer, parse_time_window
 from src.safety.guardrails import (
     ERR_INPUT_LENGTH,
     collect_validation_errors,
     validate_raw_input,
+    verify_daily_cap,
     verify_zero_conflict,
 )
 from src.schemas import (
     FixedSlot,
     OrchestratorResponse,
+    ScheduledBlock,
     ScheduleResult,
     TaskItem,
     TemplateMatch,
 )
+from src.storage.schedule_store import ScheduleStore
 
 # =====================================================================
 # ROUTER CONSTANTS
@@ -61,10 +82,15 @@ WARN_LLM_FALLBACK_TRIGGERED: str = "WARN_LLM_TIMEOUT_FALLBACK_TRIGGERED"
 WARN_LLM_SCHEMA_FALLBACK_TO_FORM: str = "WARN_LLM_SCHEMA_FALLBACK_TO_FORM"
 ERR_DATA_SOURCE_UNAVAILABLE: str = "ERR_DATA_SOURCE_UNAVAILABLE"
 ERR_SOLVER_FAILURE: str = "ERR_SOLVER_FAILURE"
+ERR_DRAFT_NOT_FOUND: str = "ERR_DRAFT_NOT_FOUND"
+ERR_PROPOSAL_NOT_FOUND: str = "ERR_PROPOSAL_NOT_FOUND"
+ERR_PROPOSAL_OUTDATED: str = "ERR_PROPOSAL_OUTDATED"
 
 CLARIFICATION_FIELDS_ALL: list[str] = ["tasks", "deadline", "estimated_minutes"]
 # User-facing names of the fields the router may ask for (ADR-003 D6: replies are Vietnamese).
-FIELD_LABELS_VI: dict[str, str] = {"deadline": "hạn chót", "estimated_minutes": "thời lượng"}
+FIELD_LABELS_VI: dict[str, str] = {
+    "deadline": "hạn chót", "estimated_minutes": "thời lượng", "time_window": "khung giờ bận (từ mấy giờ đến mấy giờ, ngày nào)",
+}
 
 
 # =====================================================================
@@ -82,14 +108,47 @@ def _missing_fields(task: TaskItem) -> list[str]:
 
 
 def _minutes_label(minutes: int) -> str:
-    hours, mins = divmod(minutes, 60)
+    hours, mins = divmod(int(minutes), 60)
     if hours and mins:
         return f"{hours} giờ {mins} phút"
     return f"{hours} giờ" if hours else f"{mins} phút"
 
 
+def _block_line(b: ScheduledBlock) -> str:
+    return f"{b.start_time:%H:%M}–{b.end_time:%H:%M} {b.start_time:%d/%m}"
+
+
+def _remap(tasks: list[TaskItem], blocks: list[ScheduledBlock], mapping: dict[str, str]):
+    """Copies of tasks / blocks with the store-wide ids assigned at commit."""
+    def rid(task_id):
+        return mapping.get(task_id, task_id)
+
+    new_tasks = []
+    for t in tasks:
+        c = t.model_copy(deep=True)
+        c.task_id, c.parent_task_id = rid(t.task_id), rid(t.parent_task_id) if t.parent_task_id else None
+        c.dependencies = [rid(d) for d in t.dependencies]
+        c.status = "SCHEDULED"
+        new_tasks.append(c)
+    new_blocks = []
+    for b in blocks:
+        c = b.model_copy(deep=True)
+        c.task_id = rid(b.task_id)
+        c.block_id = f"{c.task_id}_{b.start_time:%Y%m%d%H%M}"
+        new_blocks.append(c)
+    return new_tasks, new_blocks
+
+
+def _tasks_from_payload(payload: list[dict]) -> list[TaskItem]:
+    return [TaskItem.model_validate(t) for t in payload]
+
+
+def _blocks_from_payload(payload: list[dict]) -> list[ScheduledBlock]:
+    return [ScheduledBlock.model_validate(b) for b in payload]
+
+
 # =====================================================================
-# PUBLIC ENTRY POINT
+# PUBLIC ENTRY POINTS
 # =====================================================================
 
 def process_request(
@@ -97,16 +156,21 @@ def process_request(
     reference_now: datetime,
     calendar_path: str = "data/sample_calendar.json",
     templates_path: str = "data/task_templates.json",
+    store: Optional[ScheduleStore] = None,
+    draft_id: Optional[str] = None,
 ) -> OrchestratorResponse:
     """
-    Routes a raw natural-language request through the R7 -> R4 -> R7 -> R3 -> R4 -> R2 -> R7
-    pipeline and packages the outcome into an `OrchestratorResponse`.
+    Routes one user message and packages the outcome into an `OrchestratorResponse`.
 
-    Every response carries `intent` (once known) and `fallback_mode_active`. When the LLM failed and
-    the rule-based parser was used (FM04), responses without their own error code carry the warning
-    WARN_LLM_TIMEOUT_FALLBACK_TRIGGERED so the UI can tell the user (TC27).
+    store     where committed tasks / blocks live (default: a fresh in-memory store, so nothing
+              persists between calls - the API in Step 6 passes a file-backed store).
+    draft_id  set when `user_input` answers a clarification question (UC06).
     """
-    state: dict = {"intent": None, "fallback": False, "warning": None}
+    store = store if store is not None else ScheduleStore()
+    now = reference_now
+    window_end = now + timedelta(days=PLANNING_HORIZON_DAYS)
+    retrieval_engine = RetrievalEngine(calendar_path=calendar_path, templates_path=templates_path)
+    state: dict = {"intent": None, "fallback": False, "warning": None, "parser": None}
 
     def respond(route: str, status: str, message: str, **fields) -> OrchestratorResponse:
         if state["warning"] and fields.get("error_code") is None:
@@ -117,6 +181,7 @@ def process_request(
             message=message,
             intent=fields.pop("intent", state["intent"]),
             fallback_mode_active=state["fallback"],
+            parser_used=fields.pop("parser_used", state["parser"]),
             **fields,
         )
 
@@ -125,6 +190,20 @@ def process_request(
         return respond(
             "FALLBACK_MANUAL_MODE", "FALLBACK", message, error_code=error_code, open_manual_form=True, **fields
         )
+
+    def guarded(branch, *args) -> OrchestratorResponse:
+        """Safety net: an unexpected error in a branch becomes a manual-mode answer, never a crash."""
+        try:
+            return branch(*args)
+        except Exception as exc:  # noqa: BLE001
+            return manual_mode(
+                f"Có lỗi khi xử lý yêu cầu ({type(exc).__name__}). Lịch chưa bị thay đổi; bạn thử lại hoặc nhập bằng biểu mẫu.",
+                ERR_SOLVER_FAILURE,
+            )
+
+    def hard_slots(start: datetime, end: datetime) -> list[FixedSlot]:
+        """Calendar + times the user reported as busy (both are hard constraints)."""
+        return retrieval_engine.load_fixed_calendar(start, end) + store.busy_slots(start, end)
 
     # -----------------------------------------------------------------
     # Step 1 (FM01): Pre-LLM guardrail - length, prompt injection, out-of-scope.
@@ -143,11 +222,56 @@ def process_request(
             intent="OUT_OF_SCOPE",
         )
 
+    suggestions: dict[str, int] = {}
+
+    # -----------------------------------------------------------------
+    # Step 1b (UC06): the message answers an earlier clarification question.
+    # -----------------------------------------------------------------
+    if draft_id:
+        draft = store.pop_pending(draft_id, "clarification")
+        state.update(intent="ADD_TASK", parser="none")
+        if draft is None:
+            return respond(
+                "ASK_CLARIFICATION", "CLARIFICATION_NEEDED",
+                "Bản nháp này không còn (có thể đã được xử lý). Bạn gửi lại yêu cầu đầy đủ nhé.",
+                error_code=ERR_DRAFT_NOT_FOUND, missing_fields=list(CLARIFICATION_FIELDS_ALL),
+            )
+        extracted_tasks = _tasks_from_payload(draft["tasks"])
+        draft_suggestions = {k: int(v) for k, v in draft.get("suggestions", {}).items()}
+        answer = parse_clarification_answer(user_input, now)
+        for task in extracted_tasks:
+            if task.estimated_minutes is None:
+                if answer["minutes"] is not None:
+                    task.estimated_minutes, task.duration_provenance = answer["minutes"], "user_explicit"
+                elif answer["accepts_suggestion"] and task.task_id in draft_suggestions:
+                    task.estimated_minutes = draft_suggestions[task.task_id]
+                    task.duration_provenance = draft.get("provenance", {}).get(task.task_id, "template")
+            if task.deadline is None and answer["deadline"] is not None:
+                task.deadline = answer["deadline"]
+        suggestions = {k: v for k, v in draft_suggestions.items()}
+        errors = collect_validation_errors(extracted_tasks, now)
+        if errors:
+            return respond(
+                "REJECT_INVALID_INPUT", "REJECTED", " ".join(m for _c, m in errors), extracted_tasks=extracted_tasks,
+                error_code=errors[0][0], validation_errors=[c for c, _m in errors],
+            )
+        return guarded(
+            _plan_and_respond,
+            extracted_tasks, [], suggestions, now, window_end, store, hard_slots, retrieval_engine, respond, manual_mode, state,
+        )
+
+    # -----------------------------------------------------------------
+    # Step 1c (UC04): a question about the stored schedule needs no LLM at all.
+    # -----------------------------------------------------------------
+    if classify_intent(user_input) == "QUERY_SCHEDULE":
+        state.update(intent="QUERY_SCHEDULE", parser="none")
+        return guarded(_answer_query, user_input, now, store, hard_slots, respond)
+
     # -----------------------------------------------------------------
     # Step 2 (R4 + FM03/FM04): intent + task extraction, with fallbacks.
     # -----------------------------------------------------------------
     try:
-        parsed: ParseResult = parse_request(user_input, reference_now)
+        parsed: ParseResult = parse_request(user_input, now)
     except Exception as exc:  # noqa: BLE001 - any parser failure must degrade gracefully
         state["fallback"] = True
         return manual_mode(
@@ -155,8 +279,7 @@ def process_request(
             WARN_LLM_FALLBACK_TRIGGERED,
         )
 
-    state["intent"] = parsed.intent
-    state["fallback"] = parsed.fallback_mode_active
+    state.update(intent=parsed.intent, fallback=parsed.fallback_mode_active, parser=parsed.parser)
     extracted_tasks = [t for t in (parsed.tasks or []) if t.title and t.title.strip()]
 
     if parsed.parser == "llm_schema_failure":
@@ -169,6 +292,15 @@ def process_request(
     if parsed.parser == "rules_after_llm_failure":
         state["warning"] = WARN_LLM_FALLBACK_TRIGGERED
 
+    if parsed.intent == "QUERY_SCHEDULE":
+        return guarded(_answer_query, user_input, now, store, hard_slots, respond)
+
+    # -----------------------------------------------------------------
+    # Step 2b (UC08): the user reports a time when they are busy.
+    # -----------------------------------------------------------------
+    if parsed.intent == "RESCHEDULE_TASK":
+        return guarded(_block_out_and_respond, user_input, now, window_end, store, hard_slots, respond)
+
     if not extracted_tasks:
         return respond(
             "ASK_CLARIFICATION",
@@ -180,7 +312,7 @@ def process_request(
     # -----------------------------------------------------------------
     # Step 3 (FM07/FM08): Domain bounds - ALL errors are reported (TC25).
     # -----------------------------------------------------------------
-    errors = collect_validation_errors(extracted_tasks, reference_now)
+    errors = collect_validation_errors(extracted_tasks, now)
     if errors:
         return respond(
             "REJECT_INVALID_INPUT",
@@ -194,12 +326,7 @@ def process_request(
     # -----------------------------------------------------------------
     # Step 4 (R3): Retrieval BEFORE clarification (prevents E_ROUTE_LOGIC).
     # -----------------------------------------------------------------
-    retrieval_engine = RetrievalEngine(calendar_path=calendar_path, templates_path=templates_path)
     template_matches: list[TemplateMatch] = []
-    # Tasks whose duration came from a template already carry a session plan (template.session_split),
-    # so they are NOT sent to the AI decomposer in Step 5 (spec Rule 6; e.g. TC11, 360-min exam prep).
-    template_filled: dict[str, TemplateMatch] = {}
-
     try:
         for task in extracted_tasks:
             if task.estimated_minutes is not None:
@@ -209,7 +336,7 @@ def process_request(
                 task.estimated_minutes = match.estimated_minutes
                 task.duration_provenance = match.source_provenance
                 template_matches.append(match)
-                template_filled[task.task_id] = match
+                suggestions[task.task_id] = match.estimated_minutes
     except (OSError, ValueError) as exc:
         return manual_mode(
             f"Không đọc được kho mẫu công việc ({exc}). Bạn hãy nhập thời lượng bằng tay.",
@@ -218,6 +345,133 @@ def process_request(
             template_matches=template_matches,
         )
 
+    return guarded(
+        _plan_and_respond,
+        extracted_tasks, template_matches, suggestions, now, window_end, store, hard_slots,
+        retrieval_engine, respond, manual_mode, state,
+    )
+
+
+def approve_proposal(
+    proposal_id: str,
+    reference_now: datetime,
+    store: ScheduleStore,
+) -> OrchestratorResponse:
+    """
+    UC05: the user approved a PENDING_APPROVAL proposal. The proposal is committed only if the
+    schedule has not changed in the meantime (no overlap with blocks booked since, 6 h/day kept).
+    """
+    proposal = store.pop_pending(proposal_id, "proposal")
+    if proposal is None:
+        return OrchestratorResponse(
+            route="REJECT_INVALID_INPUT", status="REJECTED", intent="ADD_TASK", parser_used="none",
+            message="Không tìm thấy đề xuất này (có thể đã được duyệt hoặc hủy).", error_code=ERR_PROPOSAL_NOT_FOUND,
+        )
+    tasks = _tasks_from_payload(proposal["tasks"])
+    blocks = _blocks_from_payload(proposal["blocks"])
+    existing = store.blocks(reference_now, reference_now + timedelta(days=PLANNING_HORIZON_DAYS + 30))
+    overlap = any(b.start_time < e.end_time and e.start_time < b.end_time for b in blocks for e in existing)
+    if overlap or not verify_daily_cap(blocks, existing, DAILY_CAP_HARD_MINUTES):
+        return OrchestratorResponse(
+            route="REJECT_INVALID_INPUT", status="REJECTED", intent="ADD_TASK", parser_used="none",
+            message="Lịch đã thay đổi kể từ lúc đề xuất nên không duyệt được. Bạn gửi lại yêu cầu để mình xếp lại nhé.",
+            error_code=ERR_PROPOSAL_OUTDATED,
+        )
+    mapping = store.commit_schedule(tasks, blocks, reference_now)
+    tasks, blocks = _remap(tasks, blocks, mapping)
+    return OrchestratorResponse(
+        route="DECOMPOSE_AND_SCHEDULE", status="OK", intent="ADD_TASK", parser_used="none", committed=True,
+        message=f"Đã lưu {len(tasks)} phần việc vào lịch ({_minutes_label(sum(b.duration_minutes for b in blocks))}).",
+        extracted_tasks=tasks,
+        schedule_result=ScheduleResult(
+            status="SUCCESS", scheduled_blocks=blocks, total_scheduled_minutes=sum(b.duration_minutes for b in blocks),
+            explanation="Approved proposal committed.",
+        ),
+    )
+
+
+# =====================================================================
+# BRANCHES
+# =====================================================================
+
+def _answer_query(user_input, now, store, hard_slots, respond) -> OrchestratorResponse:
+    flt = parse_query_filter(user_input, now)
+    result, message = run_query(flt, store, hard_slots, now)
+    return respond("QUERY_SCHEDULE", "QUERY_RESULT", message, query_filter=flt, query_result=result,
+                   intent="QUERY_SCHEDULE")
+
+
+def _existing_state(store: ScheduleStore, now: datetime, window_end: datetime):
+    blocks = [b for b in store.blocks(now, window_end) if b.end_time > now]
+    tasks = {t.task_id: t for t in store.tasks()}
+    return blocks, tasks
+
+
+def _block_out_and_respond(user_input, now, window_end, store, hard_slots, respond) -> OrchestratorResponse:
+    window = parse_time_window(user_input, now)
+    if window is None:
+        return respond(
+            "ASK_CLARIFICATION", "CLARIFICATION_NEEDED",
+            "Bạn bận từ mấy giờ đến mấy giờ, vào ngày nào? Ví dụ: 'chiều thứ Ba từ 14h đến 17h'.",
+            missing_fields=["time_window"],
+        )
+    start, end = window
+    if end <= now:
+        return respond("REJECT_INVALID_INPUT", "REJECTED", "Khung giờ bận này đã qua rồi.",
+                       error_code="ERR_PAST_DEADLINE", validation_errors=["ERR_PAST_DEADLINE"])
+
+    busy = FixedSlot(event_id=f"BUSY_{start:%Y%m%d%H%M}", title="Bận (người dùng báo)", category="busy",
+                     start_time=start, end_time=end, source_provenance="user_reported")
+    fixed = hard_slots(now, window_end) + [busy]
+    existing, existing_tasks = _existing_state(store, now, window_end)
+    plan = block_out(start, end, fixed, existing, existing_tasks, now, window_end)
+    interval = {"start": start.isoformat(sep=" "), "end": end.isoformat(sep=" ")}
+    moved_tasks = [existing_tasks[t] for t in plan.moved_task_ids if t in existing_tasks]
+
+    if not plan.ok:
+        names = ", ".join(t.title for t in plan.unplaced)
+        return respond(
+            "OVERLOAD_WARNING", "OVERLOAD",
+            f"Không dời được '{names}' sang khung khác trước hạn chót. Lịch chưa thay đổi; bạn có thể lùi hạn hoặc bỏ bớt việc.",
+            error_code="ERR_INSUFFICIENT_FREE_SLOTS", blocked_interval=interval,
+            overload_resolution={"is_overloaded": True, "reason": "BLOCKED_TIME",
+                                 "unplaced_task_ids": [t.task_id for t in plan.unplaced],
+                                 "options": [{"id": "A", "action": "EXTEND_DEADLINE", "label": "Lùi hạn chót"},
+                                             {"id": "B", "action": "DROP_TASK", "label": "Bỏ bớt công việc"}]},
+        )
+
+    remaining = [b for b in existing if b.block_id not in plan.removed_block_ids]
+    if not (verify_zero_conflict(plan.new_blocks, fixed) and verify_zero_conflict(plan.new_blocks + remaining, [])
+            and verify_daily_cap(plan.new_blocks, remaining, DAILY_CAP_HARD_MINUTES)):
+        return respond("REJECT_INVALID_INPUT", "REJECTED", "Lịch dời bị trùng hoặc vượt trần nên đã bị hủy.",
+                       error_code=ERR_HARD_OVERLAP_DETECTED, blocked_interval=interval)
+
+    store.add_busy_slot(start, end, "Bận (người dùng báo)")
+    store.replace_blocks(plan.removed_block_ids, plan.new_blocks)
+    new_blocks = [b for b in store.blocks(now, window_end) if b.task_id in plan.moved_task_ids]
+    if plan.moved_task_ids:
+        moves = "; ".join(f"'{t.title}' sang {', '.join(_block_line(b) for b in new_blocks if b.task_id == t.task_id)}"
+                          for t in moved_tasks)
+        message = f"Đã khóa {start:%H:%M}–{end:%H:%M} ngày {start:%d/%m} và dời {moves}."
+    else:
+        message = f"Đã khóa {start:%H:%M}–{end:%H:%M} ngày {start:%d/%m}; không có việc nào bị ảnh hưởng."
+    return respond(
+        "REOPTIMIZE_SCHEDULE", "OK", message, committed=True, blocked_interval=interval,
+        rescheduled_task_ids=list(plan.moved_task_ids), extracted_tasks=moved_tasks,
+        schedule_result=ScheduleResult(status="SUCCESS", scheduled_blocks=new_blocks,
+                                       total_scheduled_minutes=sum(b.duration_minutes for b in new_blocks),
+                                       explanation="Blocks moved out of the reported busy time."),
+    )
+
+
+def _plan_and_respond(
+    extracted_tasks, template_matches, suggestions, now, window_end, store, hard_slots,
+    retrieval_engine, respond, manual_mode, state,
+) -> OrchestratorResponse:
+    """Clarification -> urgent insertion -> fixed times -> decomposition -> scheduling -> response."""
+    # -----------------------------------------------------------------
+    # Step 4b (R5 / UC06): ask for what is still missing, remember the draft.
+    # -----------------------------------------------------------------
     incomplete = [(task, _missing_fields(task)) for task in extracted_tasks]
     incomplete = [(task, missing) for task, missing in incomplete if missing]
     if incomplete:
@@ -225,21 +479,27 @@ def process_request(
         # in template_matches and the user confirms it together with the missing field (TC14).
         missing_fields: list[str] = []
         questions: list[str] = []
+        provenance: dict[str, str] = {}
+        match_by_minutes = {m.estimated_minutes: m for m in template_matches}
         for task, missing in incomplete:
-            match = template_filled.get(task.task_id)
-            if match is not None:
+            suggested = suggestions.get(task.task_id)
+            if suggested is not None and task.estimated_minutes == suggested and task.duration_provenance != "user_explicit":
+                provenance[task.task_id] = task.duration_provenance or "template"
                 task.estimated_minutes = None
                 task.duration_provenance = None
                 missing = ["estimated_minutes", *missing]
             asked = " và ".join(FIELD_LABELS_VI[f] for f in missing)
             question = f"'{task.title}': bạn cho mình biết {asked}"
-            if match is not None:
-                question += (
-                    f" (gợi ý thời lượng: {_minutes_label(match.estimated_minutes)}, "
-                    f"theo mẫu {match.template_id} - {match.source_provenance})"
-                )
+            if "estimated_minutes" in missing and suggested is not None:
+                match = match_by_minutes.get(suggested)
+                source = f", theo mẫu {match.template_id} - {match.source_provenance}" if match else ""
+                question += f" (gợi ý thời lượng: {_minutes_label(suggested)}{source}; trả lời 'ok' để dùng gợi ý)"
             questions.append(question)
             missing_fields.extend(f for f in missing if f not in missing_fields)
+        draft = store.save_pending("clarification", {
+            "tasks": [t.model_dump(mode="json") for t in extracted_tasks],
+            "suggestions": suggestions, "provenance": provenance,
+        }, now)
         return respond(
             "ASK_CLARIFICATION",
             "CLARIFICATION_NEEDED",
@@ -247,10 +507,109 @@ def process_request(
             extracted_tasks=extracted_tasks,
             template_matches=template_matches,
             missing_fields=missing_fields,
+            draft_id=draft,
         )
 
+    try:
+        fixed_slots = hard_slots(now, window_end)
+    except (OSError, ValueError) as exc:
+        return manual_mode(
+            f"Không đọc được thời khóa biểu cố định ({exc}). Bạn hãy xếp lịch bằng tay.",
+            ERR_DATA_SOURCE_UNAVAILABLE, extracted_tasks=extracted_tasks, template_matches=template_matches,
+        )
+    existing, existing_tasks = _existing_state(store, now, window_end)
+    template_filled = {tid for tid in suggestions}
+
+    def overload(new_tasks, code_override=None, schedule_result=None, extra=None) -> OrchestratorResponse:
+        code, resolution, message = analyse_overload(new_tasks, fixed_slots, existing, existing_tasks, now)
+        if extra:
+            resolution.update(extra)
+        proposal_id = None
+        if schedule_result is not None and schedule_result.scheduled_blocks:
+            proposal_id = store.save_pending("proposal", {
+                "tasks": [t.model_dump(mode="json") for t in new_tasks],
+                "blocks": [b.model_dump(mode="json") for b in schedule_result.scheduled_blocks],
+                "overload_resolution": resolution,
+            }, now)
+        return respond(
+            "OVERLOAD_WARNING", "OVERLOAD", message, error_code=code_override or code,
+            overload_resolution=resolution, extracted_tasks=new_tasks, template_matches=template_matches,
+            schedule_result=schedule_result, proposal_id=proposal_id,
+        )
+
+    def commit(tasks, blocks, route, message, **fields) -> OrchestratorResponse:
+        mapping = store.commit_schedule(tasks, blocks, now)
+        tasks, blocks = _remap(tasks, blocks, mapping)
+        result = ScheduleResult(status="SUCCESS", scheduled_blocks=blocks,
+                                total_scheduled_minutes=sum(b.duration_minutes for b in blocks),
+                                explanation=fields.pop("explanation", ""))
+        return respond(route, "OK", message, committed=True, extracted_tasks=tasks,
+                       template_matches=template_matches, schedule_result=result, **fields)
+
+    for task in extracted_tasks:
+        task.priority_score = calculate_priority_score(task, now)
+
     # -----------------------------------------------------------------
-    # Step 5 (R4 + FM05): Decompose large tasks (> 240 min, ADR-003).
+    # Step 5a (UC08): urgent insertion - free time first, preemption only if needed.
+    # -----------------------------------------------------------------
+    if state["intent"] == "INSERT_URGENT_TASK" and len(extracted_tasks) == 1 and extracted_tasks[0].requested_start is None:
+        urgent = extracted_tasks[0]
+        plan = insert_urgent(urgent, fixed_slots, existing, existing_tasks, now, window_end)
+        if not plan.ok:
+            return overload([urgent])
+        remaining = [b for b in existing if b.block_id not in plan.removed_block_ids]
+        if not (verify_zero_conflict(plan.new_blocks, fixed_slots) and verify_zero_conflict(plan.new_blocks + remaining, [])
+                and verify_daily_cap(plan.new_blocks, remaining, DAILY_CAP_HARD_MINUTES)):
+            return respond("REJECT_INVALID_INPUT", "REJECTED", "Lịch mới bị trùng hoặc vượt trần nên đã bị hủy.",
+                           error_code=ERR_HARD_OVERLAP_DETECTED, extracted_tasks=extracted_tasks)
+        moved_blocks = [b for b in plan.new_blocks if b not in plan.urgent_blocks]
+        store.replace_blocks(plan.removed_block_ids, moved_blocks)
+        urgent_line = ", ".join(_block_line(b) for b in plan.urgent_blocks)
+        if plan.preempted_task_ids:
+            names = ", ".join(existing_tasks[t].title for t in plan.preempted_task_ids)
+            moved_line = ", ".join(_block_line(b) for b in moved_blocks) or "chưa có chỗ trước hạn"
+            message = f"Đã xếp '{urgent.title}' vào {urgent_line} và dời '{names}' sang {moved_line}."
+        else:
+            message = f"Đã xếp '{urgent.title}' vào {urgent_line}; còn chỗ trống nên không phải dời việc nào."
+        response = commit([urgent], plan.urgent_blocks, "REOPTIMIZE_SCHEDULE", message,
+                          preempted_task_ids=list(plan.preempted_task_ids), rescheduled_task_ids=list(plan.moved_task_ids))
+        response.schedule_result.scheduled_blocks += moved_blocks
+        response.schedule_result.total_scheduled_minutes += sum(b.duration_minutes for b in moved_blocks)
+        response.extracted_tasks += [existing_tasks[t] for t in plan.moved_task_ids if t in existing_tasks]
+        return response
+
+    # -----------------------------------------------------------------
+    # Step 5b (TC24): times fixed by the user must not hit a class or a booked block.
+    # -----------------------------------------------------------------
+    pinned = [t for t in extracted_tasks if t.requested_start is not None]
+    for task in pinned:
+        hits = pinned_conflicts(task, fixed_slots, existing)
+        if hits:
+            names = ", ".join(next((f.title for f in fixed_slots if f.event_id == h), h) for h in hits)
+            resolution = {
+                "is_overloaded": True, "reason": "FIXED_COMMITMENT_CONFLICT", "task_id": task.task_id,
+                "options": [
+                    {"id": "A", "action": "AUTO_PLACE", "label": "Để hệ thống chọn khung trống gần nhất"},
+                    {"id": "B", "action": "PICK_OTHER_TIME", "label": "Chọn một khung giờ khác"},
+                ],
+            }
+            return respond(
+                "OVERLOAD_WARNING", "OVERLOAD",
+                f"Khung {task.requested_start:%H:%M}–{task.deadline:%H:%M} trùng với lịch cố định: {names}. "
+                "Mình không xếp đè lên lịch học; bạn chọn phương án khác nhé.",
+                error_code=ERR_FIXED_COMMITMENT_CONFLICT, conflicting_fixed_event_ids=hits,
+                overload_resolution=resolution, extracted_tasks=extracted_tasks, template_matches=template_matches,
+            )
+    pinned_blocks = [pinned_block(t, now) for t in pinned]
+
+    # -----------------------------------------------------------------
+    # Step 5c (UC09): a non-splittable task longer than the daily cap can never fit.
+    # -----------------------------------------------------------------
+    if any(not t.is_splittable and (t.estimated_minutes or 0) > DAILY_CAP_HARD_MINUTES for t in extracted_tasks):
+        return overload(extracted_tasks)
+
+    # -----------------------------------------------------------------
+    # Step 5d (R4 + FM05): Decompose large tasks (> 240 min, ADR-003).
     # -----------------------------------------------------------------
     ready_tasks: list[TaskItem] = []
     was_decomposed = False
@@ -259,6 +618,8 @@ def process_request(
             needs_decomposition = (
                 (task.estimated_minutes or 0) > DECOMPOSITION_THRESHOLD_MINUTES
                 and task.task_id not in template_filled
+                and task.is_splittable                      # "làm liền một mạch" is respected
+                and task.requested_start is None
             )
             if needs_decomposition:
                 sub_tasks = decompose_large_task(task)
@@ -284,86 +645,69 @@ def process_request(
         state["fallback"] = True
         return manual_mode(
             f"Chia nhỏ công việc lớn bị lỗi ({type(exc).__name__}). Bạn hãy tự chia công việc trong biểu mẫu.",
-            WARN_LLM_FALLBACK_TRIGGERED,
-            extracted_tasks=extracted_tasks,
-            template_matches=template_matches,
+            WARN_LLM_FALLBACK_TRIGGERED, extracted_tasks=extracted_tasks, template_matches=template_matches,
         )
 
-    # Populate transparent priority scores on the returned tasks (solver re-scores on its own clones).
     for task in ready_tasks:
-        task.priority_score = calculate_priority_score(task, reference_now)
+        task.priority_score = calculate_priority_score(task, now)
 
     # -----------------------------------------------------------------
-    # Step 6 (R2 + FM09): Deterministic scheduling over a 7-day horizon.
+    # Step 6 (R2 + FM09): Deterministic scheduling around the calendar AND the booked blocks.
     # -----------------------------------------------------------------
-    window_end = reference_now + timedelta(days=PLANNING_HORIZON_DAYS)
+    to_schedule = [t for t in ready_tasks if t.requested_start is None]
     try:
-        fixed_slots: list[FixedSlot] = retrieval_engine.load_fixed_calendar(reference_now, window_end)
-    except (OSError, ValueError) as exc:
-        return manual_mode(
-            f"Không đọc được thời khóa biểu cố định ({exc}). Bạn hãy xếp lịch bằng tay.",
-            ERR_DATA_SOURCE_UNAVAILABLE,
-            extracted_tasks=ready_tasks,
-            template_matches=template_matches,
+        schedule_result: ScheduleResult = schedule_tasks(
+            to_schedule, fixed_slots, now, window_end,
+            existing_blocks=existing + pinned_blocks, allow_soft_ceiling=False,
         )
-
-    try:
-        schedule_result: ScheduleResult = schedule_tasks(ready_tasks, fixed_slots, reference_now, window_end)
     except Exception as exc:  # noqa: BLE001
         return manual_mode(
             f"Bộ xếp lịch gặp lỗi ({type(exc).__name__}: {exc}). Bạn hãy xếp lịch bằng tay.",
-            ERR_SOLVER_FAILURE,
-            extracted_tasks=ready_tasks,
-            template_matches=template_matches,
+            ERR_SOLVER_FAILURE, extracted_tasks=ready_tasks, template_matches=template_matches,
         )
+    if pinned_blocks:
+        schedule_result.scheduled_blocks = sorted(schedule_result.scheduled_blocks + pinned_blocks,
+                                                  key=lambda b: b.start_time)
+        schedule_result.total_scheduled_minutes += sum(b.duration_minutes for b in pinned_blocks)
 
     # -----------------------------------------------------------------
-    # Step 7 (FM08): Post-condition - zero overlap with hard FixedSlots.
+    # Step 7 (FM08/FM09): zero overlap with hard slots and booked blocks, 6 h/day kept.
     # -----------------------------------------------------------------
-    if not verify_zero_conflict(schedule_result.scheduled_blocks, fixed_slots):
+    new_blocks = schedule_result.scheduled_blocks
+    if not (verify_zero_conflict(new_blocks, fixed_slots) and verify_zero_conflict(new_blocks + existing, [])
+            and verify_daily_cap(new_blocks, existing, DAILY_CAP_HARD_MINUTES)):
         return respond(
-            "REJECT_INVALID_INPUT",
-            "REJECTED",
-            "Lịch vừa tạo bị trùng với lịch cố định nên đã bị hủy.",
-            extracted_tasks=ready_tasks,
-            template_matches=template_matches,
-            error_code=ERR_HARD_OVERLAP_DETECTED,
+            "REJECT_INVALID_INPUT", "REJECTED", "Lịch vừa tạo bị trùng hoặc vượt trần 6 giờ/ngày nên đã bị hủy.",
+            extracted_tasks=ready_tasks, template_matches=template_matches, error_code=ERR_HARD_OVERLAP_DETECTED,
         )
 
     # -----------------------------------------------------------------
-    # Step 8: Response packaging.
+    # Step 8: Response packaging (only a complete, verified, non-decomposed plan is committed).
     # -----------------------------------------------------------------
     if schedule_result.status == "OVERLOAD":
-        return respond(
-            "OVERLOAD_WARNING",
-            "OVERLOAD",
-            (
-                f"Chỉ xếp được {len(schedule_result.scheduled_blocks)} khung giờ trước hạn chót; "
-                f"{len(schedule_result.unscheduled_tasks)} công việc chưa xếp được. "
-                f"{schedule_result.explanation}"
-            ),
-            extracted_tasks=ready_tasks,
-            template_matches=template_matches,
-            schedule_result=schedule_result,
-        )
+        return overload(ready_tasks, schedule_result=schedule_result,
+                        extra={"scheduled_hours": round(schedule_result.total_scheduled_minutes / 60, 2)})
 
     if was_decomposed:
-        route = "DECOMPOSE_AND_SCHEDULE"
-    elif template_matches:
-        route = "RETRIEVE_TEMPLATE_AND_SCHEDULE"
-    else:
-        route = "SCHEDULE_EXECUTION"
+        proposal_id = store.save_pending("proposal", {
+            "tasks": [t.model_dump(mode="json") for t in ready_tasks],
+            "blocks": [b.model_dump(mode="json") for b in new_blocks],
+        }, now)
+        parts = [t for t in ready_tasks if t.is_decomposed]
+        return respond(
+            "DECOMPOSE_AND_SCHEDULE", "PENDING_APPROVAL",
+            f"Việc lớn được chia thành {len(parts)} phần (" + ", ".join(_minutes_label(t.estimated_minutes or 0) for t in parts)
+            + f"), xếp được {len(new_blocks)} khung giờ. Bạn bấm Duyệt để lưu vào lịch.",
+            extracted_tasks=ready_tasks, template_matches=template_matches, schedule_result=schedule_result,
+            proposal_id=proposal_id,
+        )
 
-    return respond(
-        route,
-        "OK",
-        (
-            f"Đã xếp {len(schedule_result.scheduled_blocks)} khung giờ "
-            f"({_minutes_label(schedule_result.total_scheduled_minutes)}), không trùng lịch cố định."
-        ),
-        extracted_tasks=ready_tasks,
-        template_matches=template_matches,
-        schedule_result=schedule_result,
+    route = "RETRIEVE_TEMPLATE_AND_SCHEDULE" if template_matches else "SCHEDULE_EXECUTION"
+    return commit(
+        ready_tasks, new_blocks, route,
+        f"Đã xếp {len(new_blocks)} khung giờ ({_minutes_label(schedule_result.total_scheduled_minutes)}), "
+        "không trùng lịch cố định.",
+        explanation=schedule_result.explanation,
     )
 
 

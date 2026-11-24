@@ -124,7 +124,9 @@ def test_large_task_decomposition():
     res = run("Prepare for Calculus midterm exam (6 hours) by Friday at 09:00")
 
     assert res.route == "DECOMPOSE_AND_SCHEDULE"
-    assert res.status == "OK"
+    # UC05 (ADR-005): a decomposition is a proposal; nothing is stored until the user approves it.
+    assert res.status == "PENDING_APPROVAL"
+    assert res.proposal_id and res.committed is False
 
     sub_tasks = res.extracted_tasks
     assert 2 <= len(sub_tasks) <= 5

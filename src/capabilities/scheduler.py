@@ -409,6 +409,9 @@ class IntervalScheduler:
     ):
         self.daily_cap_hard = daily_cap_hard
         self.daily_cap_soft_ceiling = daily_cap_soft_ceiling
+        # Minutes already booked per day by blocks scheduled in EARLIER requests (Step 5, ADR-005);
+        # they count towards the daily cap of new placements.
+        self.initial_daily_minutes: Dict[date, int] = {}
         self.break_duration = break_duration
         self.anti_greedy_x = anti_greedy_x
         self.anti_greedy_y = anti_greedy_y
@@ -430,7 +433,10 @@ class IntervalScheduler:
         - (deadline - current_date) > y days (deadline is distant)
         - scheduled_tasks_for_day < z (day density is low)
         """
-        if slot.window_type == "GENERAL" or task.deadline is None:
+        # ADR-005: the solver runs with use_working_windows=False, so every slot is "GENERAL".
+        # The rule used to return False for GENERAL slots and therefore never ran; the window is now
+        # inferred from the slot's clock time by the caller, so only the deadline guard stays here.
+        if task.deadline is None:
             return False
         days_remaining = (task.deadline.date() - slot.start_time.date()).days
         return (
@@ -452,7 +458,7 @@ class IntervalScheduler:
         scheduled_blocks: List[ScheduledBlock] = []
         unplaced_tasks: List[TaskItem] = []
 
-        daily_used_minutes: Dict[date, int] = {}
+        daily_used_minutes: Dict[date, int] = dict(self.initial_daily_minutes)
         daily_task_counts: Dict[date, int] = {}
         window_task_tracker: Dict[Tuple[date, str], Set[str]] = {}
         completed_end_times: Dict[str, datetime] = {}
@@ -583,6 +589,12 @@ class IntervalScheduler:
                 slot_day = effective_start.date()
                 used_today = snapshot_daily.get(slot_day, 0)
                 tasks_today = daily_task_counts.get(slot_day, 0)
+                # Part of day used by the anti-greedy rule (same key as the tracker update below).
+                window_key = (
+                    slot.window_type
+                    if slot.window_type != "GENERAL"
+                    else self._infer_window_type(effective_start)
+                )
 
                 # Anti-Greedy Check: max 1 distinct task per working window
                 if enforce_anti_greedy and self._check_anti_greedy_conditions(
@@ -594,7 +606,7 @@ class IntervalScheduler:
                     daily_task_count=tasks_today,
                 ):
                     existing_tasks_in_win = snapshot_window.get(
-                        (slot_day, slot.window_type), set()
+                        (slot_day, window_key), set()
                     )
                     if (
                         existing_tasks_in_win
@@ -632,7 +644,7 @@ class IntervalScheduler:
 
                     snapshot_daily[slot_day] = used_today + chunk_mins
                     snapshot_window.setdefault(
-                        (slot_day, slot.window_type), set()
+                        (slot_day, window_key), set()
                     ).add(task.task_id)
                     earliest_start = candidate_end + buffer_delta
 
@@ -698,6 +710,7 @@ class BacktrackingSolver:
         self.break_duration = break_duration
         self.daily_cap_ceiling = daily_cap_ceiling
         self.max_depth = max_depth
+        self.initial_daily_minutes: Dict[date, int] = {}  # load from earlier requests (ADR-005)
 
     def resolve_conflict(
         self,
@@ -855,7 +868,7 @@ class BacktrackingSolver:
                     b.start_time - timedelta(minutes=self.break_duration),
                 )
 
-        daily_used: Dict[date, int] = {}
+        daily_used: Dict[date, int] = dict(self.initial_daily_minutes)
         for b in schedule:
             d = b.start_time.date()
             daily_used[d] = daily_used.get(d, 0) + b.duration_minutes
@@ -977,6 +990,10 @@ class ReoptimizationEngine:
     """
     Handles dynamic preemption when an urgent task is inserted into an already
     finalized schedule (UC08).
+
+    Not used by the router since Step 5: it always preempts, even when free time is left.
+    The router uses src/capabilities/reoptimizer.insert_urgent (free time first, preemption
+    only if needed, lowest priority first) - see docs/adr/ADR-005.
     """
 
     def __init__(self, scheduler: Optional[IntervalScheduler] = None):
@@ -1245,8 +1262,19 @@ class ScheduleSolver:
         fixed_slots: List[FixedSlot],
         window_start: datetime,
         window_end: datetime,
+        existing_blocks: Optional[List[ScheduledBlock]] = None,
     ) -> ScheduleResult:
+        """
+        existing_blocks: blocks committed by earlier requests. They are busy time (with the
+        break buffer around them) and their minutes count towards each day's cap.
+        """
         start_perf = time.perf_counter()
+        existing_blocks = list(existing_blocks or [])
+        existing_load: Dict[date, int] = {}
+        for b in existing_blocks:
+            existing_load[b.start_time.date()] = existing_load.get(b.start_time.date(), 0) + b.duration_minutes
+        self.interval_scheduler.initial_daily_minutes = dict(existing_load)
+        self.backtracking_solver.initial_daily_minutes = dict(existing_load)
 
         # Clone inputs to guarantee strict Data Immutability (Section 7 Directive 3)
         cloned_tasks = [_clone_task(t) for t in tasks]
@@ -1304,6 +1332,10 @@ class ScheduleSolver:
             fixed_slots=fixed_slots,
             use_working_windows=self.use_working_windows,
         )
+        if existing_blocks:
+            available_slots = _subtract_busy_blocks(
+                available_slots, existing_blocks, self.interval_scheduler.break_duration
+            )
 
         # Step 3: Semi-Greedy Interval Scheduling
         scheduled_blocks, conflict_tasks, remaining_slots = (
@@ -1395,12 +1427,21 @@ def schedule_tasks(
     break_buffer_minutes: int = BREAK_DURATION_MINUTES,
     daily_max_minutes: int = DAILY_CAP_HARD_MINUTES,
     use_working_windows: bool = False,
+    existing_blocks: Optional[List[ScheduledBlock]] = None,
+    allow_soft_ceiling: bool = True,
 ) -> ScheduleResult:
-    """Top-level function delegating to ScheduleSolver facade."""
+    """
+    Top-level function delegating to ScheduleSolver facade.
+
+    allow_soft_ceiling=False keeps the daily cap at daily_max_minutes (the router does this:
+    going above 6 h/day is an overload option the USER must choose, ADR-005).
+    """
     solver = ScheduleSolver(
         daily_cap_hard=daily_max_minutes,
-        daily_cap_soft_ceiling=max(
-            daily_max_minutes, DAILY_CAP_SOFT_CEILING_MINUTES
+        daily_cap_soft_ceiling=(
+            max(daily_max_minutes, DAILY_CAP_SOFT_CEILING_MINUTES)
+            if allow_soft_ceiling
+            else daily_max_minutes
         ),
         break_duration=break_buffer_minutes,
         use_working_windows=use_working_windows,
@@ -1410,6 +1451,7 @@ def schedule_tasks(
         fixed_slots=fixed_slots,
         window_start=window_start,
         window_end=window_end,
+        existing_blocks=existing_blocks,
     )
 
 

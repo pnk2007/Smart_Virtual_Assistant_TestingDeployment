@@ -1,9 +1,9 @@
 {
   "benchmark_metadata": {
     "project": "CSC10014 - Smart Personal Productivity Assistant (Track B)",
-    "version": "2.0.0",
+    "version": "2.1.0",
     "contract": "docs/adr/ADR-003-contract-alignment.md",
-    "changelog": "2.0.0 - expected route/status/error codes migrated to the code contract (src/schemas.py OrchestratorResponse); decomposition threshold expressed in minutes.",
+    "changelog": "2.0.0 - expected route/status/error codes migrated to the code contract (src/schemas.py OrchestratorResponse); decomposition threshold expressed in minutes. 2.1.0 (ADR-005) - TC20 and TC22: runtime_context completed with the work already booked, so that the scenario described in the case (no free 2-hour slot before 21:00 on Wednesday; only 4 study hours left before Tuesday 22:00) really holds on data/sample_calendar.json. User inputs and expected outputs are unchanged.",
     "reference_now": "2026-10-26T08:00:00",
     "reference_day_of_week": "Monday (day_of_week = 2)",
     "daily_workload_cap_minutes": 360,
@@ -541,8 +541,17 @@
             "duration_hours": 2.0,
             "deadline": "2026-11-01T23:00:00",
             "scheduled_slot": "2026-10-28 15:00:00 - 17:00:00"
+          },
+          {
+            "task_id": "TASK_EXISTING_MEDIUM",
+            "title": "Ôn tập từ vựng Tiếng Anh",
+            "priority": "MEDIUM",
+            "duration_hours": 2.0,
+            "deadline": "2026-10-29T23:00:00",
+            "scheduled_slot": "2026-10-28 19:00:00 - 21:00:00"
           }
-        ]
+        ],
+        "fixture_note": "With the sample calendar (lecture 13:00-15:00, dinner 18:00-19:00) these two blocks leave no free 2-hour slot between 12:00 and 21:00, which is the situation UC08 describes."
       },
       "user_input": "Khẩn cấp! Mình mới có bài Quiz Giải tích cần làm trong 2 tiếng trước 21h00 tối nay (Thứ Tư), xếp lịch ngay giúp mình!",
       "simulate_api_timeout": false,
@@ -593,7 +602,42 @@
       "failure_mode_tested": "FM09",
       "description": "Yêu cầu xếp 7 tiếng trước tối mai nhưng quỹ giờ trống chỉ còn 4 tiếng -> Cảnh báo quá tải và đề xuất 3 phương án",
       "runtime_context": {
-        "remaining_free_slots_before_deadline_hours": 4.0
+        "remaining_free_slots_before_deadline_hours": 4.0,
+        "existing_scheduled_tasks": [
+          {
+            "task_id": "TASK_MON_CALCULUS",
+            "title": "Ôn tập Giải tích chương 2",
+            "priority": "HIGH",
+            "duration_hours": 1.5,
+            "deadline": "2026-10-27T09:00:00",
+            "scheduled_slot": "2026-10-26 10:00:00 - 11:30:00"
+          },
+          {
+            "task_id": "TASK_MON_PROBABILITY",
+            "title": "Làm bài tập Xác suất",
+            "priority": "MEDIUM",
+            "duration_hours": 2.0,
+            "deadline": "2026-10-27T23:00:00",
+            "scheduled_slot": "2026-10-26 16:00:00 - 18:00:00"
+          },
+          {
+            "task_id": "TASK_MON_REPORT",
+            "title": "Viết báo cáo thực tập",
+            "priority": "MEDIUM",
+            "duration_hours": 2.5,
+            "deadline": "2026-10-28T23:00:00",
+            "scheduled_slot": "2026-10-26 19:00:00 - 21:30:00"
+          },
+          {
+            "task_id": "TASK_TUE_READING",
+            "title": "Đọc tài liệu tham khảo",
+            "priority": "LOW",
+            "duration_hours": 2.0,
+            "deadline": "2026-11-01T23:00:00",
+            "scheduled_slot": "2026-10-27 14:00:00 - 16:00:00"
+          }
+        ],
+        "fixture_note": "Monday already holds 6 h of study (daily cap reached) and Tuesday 2 h, so at most 4 h are left before Tuesday 22:00 on data/sample_calendar.json."
       },
       "user_input": "Xếp cho mình 7 tiếng làm Đồ án Mạng máy tính trước 22h00 tối thứ Ba (ngày mai) nhé.",
       "simulate_api_timeout": false,

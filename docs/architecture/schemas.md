@@ -30,22 +30,31 @@ Stores fixed weekly student schedules and recurring classes (belonging to the $F
 
 `RetrievalEngine.load_fixed_calendar(window_start, window_end)` expands the recurring slots into concrete dated `FixedSlot` objects for the requested window (including the day before, so an overnight sleep slot still blocks the early morning). The sample file contains the 8 classes of the reference timetable plus daily lunch (11:30–12:45), dinner (18:00–19:00) and sleep (23:00–07:00), so tasks are only ever placed between 07:00 and 23:00. **Provenance:** the sample timetable was written by the team for development and evaluation; it is not exported from a real student portal.
 
-### 2.2. Tasks Schema (`tasks`)
-Stores the complete list of personal tasks entered directly by the user or decomposed by AI.
+### 2.2. Schedule State (`src/storage/schedule_store.py`, SQLite) - *ADR-005*
+Stores what the assistant has committed to the student's schedule. Units follow ADR-003 (minutes, importance 1–5). The database is in memory by default (tests, evaluation) and a file in the API.
 
-| Column Name | Data Type | Constraints / Description |
+**`tasks`** — one row per committed task.
+
+| Column | Type | Description |
 | :--- | :--- | :--- |
-| `task_id` | VARCHAR(50) | Primary Key. |
-| `title` | VARCHAR(255) | Title of the task to be completed. |
-| `duration_hours` | FLOAT | Estimated duration required for completion (in hours). |
-| `deadline` | DATETIME | Deadline by which the task must be completed. |
-| `priority_level` | VARCHAR(20) | Priority level: `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`. |
-| `dependencies` | JSON / TEXT | List of prerequisite `task_id`s that must be finished first (supporting DAG - UC07). |
-| `is_splittable` | BOOLEAN | Indicates whether a task can be split into multiple sessions or must be done in one continuous block. |
-| `status` | VARCHAR(20) | Current status: `PENDING`, `SCHEDULED`, `COMPLETED`, `CANCELLED`. |
-| `scheduled_slots` | JSON / TEXT | Stores specific time slots assigned by the scheduling algorithm. |
-| `provenance` | TEXT | Origin of the task (e.g., "Natural Language Input from Chat" or "Decomposed from UC05"). |
-| `created_at` | TIMESTAMP | Creation timestamp of the task. |
+| `task_id` | TEXT PK | Store-wide id `T0001`, `T0002`, … (assigned at commit; the parser's `TSK_01` ids are rewritten). |
+| `title` | TEXT | Task title in the user's words. |
+| `estimated_minutes` | INTEGER | Duration in minutes. |
+| `deadline` | TEXT (ISO-8601) | Deadline. |
+| `importance` | INTEGER | 1–5 (LOW = 2, MEDIUM = 3, HIGH = 4, CRITICAL = 5). |
+| `priority_score` | REAL | P(t) at commit time (recomputed when re-planning). |
+| `dependencies` | TEXT (JSON) | Prerequisite `task_id`s (DAG, UC07). |
+| `is_splittable` | INTEGER | 0 = must be done in one block. |
+| `status` | TEXT | `PENDING`, `SCHEDULED`, `COMPLETED`, `CANCELLED`. |
+| `parent_task_id` | TEXT | Set for the parts of a decomposed task (UC05). |
+| `provenance` | TEXT | `user_explicit`, a template provenance string, or `benchmark_fixture`. |
+| `created_at` | TEXT | Commit time. |
+
+**`scheduled_blocks`** — one row per time block (`block_id`, `task_id`, `title`, `start_time`, `end_time`, `duration_minutes`, `priority_score`). Normalised instead of the JSON `scheduled_slots` column of the Week-2 design, so per-day totals are one SQL `GROUP BY`.
+
+**`busy_slots`** — one-off times the user reported as unavailable (`busy_id`, `start_time`, `end_time`, `note`); loaded as hard constraints next to the timetable (UC08).
+
+**`pending`** — work waiting for the user (`pending_id`, `kind` = `clarification` | `proposal`, `payload_json`, `created_at`): a clarification draft with the template suggestions (UC06), or a schedule proposal waiting for approval or an overload choice (UC05, UC09).
 
 ### 2.3. Knowledge Base Templates Schema (`study_templates`) - *Supporting R3 / UC03*
 Stores standard duration templates and classic study/assignment breakdowns for CS students to support retrieval when users input tasks without specifying durations.

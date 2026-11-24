@@ -117,13 +117,16 @@ class TaskItem(BaseModel):
     dependencies: list[str] = Field(default_factory=list)
     is_splittable: bool = True
     status: Literal["PENDING", "SCHEDULED", "COMPLETED", "CANCELLED"] = "PENDING"
+    # Set when the user fixed the time ("từ 8h đến 10h"): the block must be exactly
+    # [requested_start, requested_start + estimated_minutes] (TC24, ADR-005).
+    requested_start: Optional[datetime] = None
 
 
 class FixedSlot(BaseModel):
     """Hard calendar constraint (e.g., university lecture, sleep, meal break)."""
     event_id: str
     title: str
-    category: Literal["lecture", "lab", "sleep", "meal", "meeting", "personal"]
+    category: Literal["lecture", "lab", "sleep", "meal", "meeting", "personal", "busy"]  # busy = reported by the user (UC08)
     start_time: datetime
     end_time: datetime
     is_locked: bool = True
@@ -158,7 +161,7 @@ class OrchestratorResponse(BaseModel):
 
     Route / status / error-code vocabulary is fixed by docs/adr/ADR-003-contract-alignment.md.
     Routes QUERY_SCHEDULE and REOPTIMIZE_SCHEDULE and statuses QUERY_RESULT and
-    PENDING_APPROVAL are part of the contract; the router implements them in Step 5.
+    PENDING_APPROVAL are implemented by the router since Step 5 (ADR-005).
     """
     route: Literal[
         "SCHEDULE_EXECUTION",
@@ -197,3 +200,18 @@ class OrchestratorResponse(BaseModel):
     fallback_mode_active: bool = False
     # True when the UI should open the manual task-entry form (UC11 / TC28).
     open_manual_form: bool = False
+    # Which parser read the request: llm | rules_offline | rules_after_llm_failure |
+    # llm_schema_failure | none (no LLM needed: queries, clarification answers). Lets the
+    # evaluation report how many cases the LLM really handled.
+    parser_used: Optional[str] = None
+    # ---- Step 5 (ADR-005) ----
+    committed: bool = False                                   # True only when the store was changed
+    draft_id: Optional[str] = None                            # UC06: send the answer with this id
+    proposal_id: Optional[str] = None                         # UC05/UC09: approve or resolve this proposal
+    query_filter: Optional[dict] = None                       # UC04: filter read from the question
+    query_result: Optional[dict] = None                       # UC04: computed answer (rows, totals)
+    overload_resolution: Optional[dict] = None                # UC09: numbers + options A/B/C/D
+    preempted_task_ids: list[str] = Field(default_factory=list)      # UC08: tasks moved to make room
+    rescheduled_task_ids: list[str] = Field(default_factory=list)    # UC08: tasks moved out of busy time
+    blocked_interval: Optional[dict] = None                   # UC08: {"start", "end"} reported busy
+    conflicting_fixed_event_ids: list[str] = Field(default_factory=list)  # UC09: user-fixed time hits these

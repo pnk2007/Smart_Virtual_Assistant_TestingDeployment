@@ -21,11 +21,15 @@ smart-virtual-assistant/
 │   │   ├── scheduler.py          # R2: Deterministic scheduling solver (DAG, Max-Heap, Backtracking)
 │   │   ├── llm_decomposer.py     # R4: Gemini structured task extraction, decomposition & fallbacks (FM03/FM04)
 │   │   ├── vi_parser.py          # R4: deterministic Vietnamese parser + intent rules (offline / fallback)
+│   │   ├── query_service.py      # UC04: answers schedule questions with SQL, no LLM call
+│   │   ├── reoptimizer.py        # UC08/UC09: urgent insertion, busy time, overload reasons + options
 │   │   └── validator.py          # Legacy Stage 1/2 input validation helpers
+│   ├── storage/
+│   │   └── schedule_store.py     # SQLite: tasks, scheduled blocks, busy slots, pending drafts/proposals
 │   ├── safety/
 │   │   └── guardrails.py         # R7: Pre-LLM guardrails (VI + EN), parameter bounds & zero-conflict verification
 │   └── orchestration/
-│       └── router.py             # R5: End-to-end 8-step request orchestration pipeline
+│       └── router.py             # R5: request routing pipeline + approve_proposal() (UC05)
 ├── evaluation/
 │   ├── benchmark_cases.json      # 30-case benchmark (contract vocabulary, see ADR-003)
 │   ├── evaluate.py               # R8 evaluation harness (5 metrics + error taxonomy)
@@ -35,6 +39,7 @@ smart-virtual-assistant/
     ├── test_vietnamese_pipeline.py # End-to-end tests in Vietnamese (guardrails, fallbacks, clarification)
     ├── test_vi_parser.py         # Vietnamese parser rules + held-out paraphrases (data/vi_parser_heldout.json)
     ├── test_llm_fallback.py      # Gemini path with a fake client: timeout / malformed JSON / valid JSON
+    ├── test_step5_features.py    # Store, queries, approval, drafts, urgent/busy re-planning, overload, daily cap
     ├── test_retrieval.py         # Recurring calendar + template matching
     ├── test_priority_score.py    # P(t) hand-calculation tests
     └── test_evaluate.py          # Tests of the evaluation harness itself
@@ -117,7 +122,7 @@ REQUEST_TIMEOUT_SECONDS=5.0
 > **Important:** Always run commands from the **project root directory** (`smart-virtual-assistant/`) with your virtual environment activated, and use `python3 -m ...` (or `python -m ...` on Windows) so Python resolves `src.*` imports cleanly.
 
 ### 5.1 Run the Automated Pytest Suite (Recommended First Check)
-Runs the full test suite (191 tests: routing, Vietnamese parser, Gemini fallbacks with a fake client, retrieval, P(t), evaluation harness) in deterministic offline mode (no network calls or API quota consumed):
+Runs the full test suite (215 tests: routing, Vietnamese parser, Gemini fallbacks with a fake client, schedule state and re-planning, retrieval, P(t), evaluation harness) in deterministic offline mode (no network calls or API quota consumed):
 
 ```bash
 python3 -m pytest tests -v
@@ -171,10 +176,29 @@ from datetime import datetime
 from src.orchestration.router import process_request
 
 res = process_request(
-    "Finish my Python coding lab (2 hours) by tomorrow at 18:00",
+    "Mình cần làm lab Python 2 tiếng trước 18h ngày mai",
     datetime(2026, 10, 20, 8, 0, 0),
 )
 print(res.model_dump_json(indent=2))
+'
+```
+
+Several messages that share one schedule (Step 5, ADR-005): pass the same `ScheduleStore` to every call. Use `ScheduleStore("data/assistant.db")` to keep the schedule on disk.
+
+```bash
+python3 -c '
+from datetime import datetime
+from src.orchestration.router import process_request, approve_proposal
+from src.storage.schedule_store import ScheduleStore
+
+now, store = datetime(2026, 10, 26, 8, 0), ScheduleStore()
+print(process_request("Ôn chương 1 Vật lý 3 tiếng trước 23h tối nay", now, store=store).message)
+print(process_request("Thống kê giờ học từng ngày tuần này", now, store=store).message)
+ask = process_request("Nhớ xếp lịch làm bài tập Đại số tuyến tính nhé", now, store=store)
+print(ask.message)
+print(process_request("ok theo gợi ý, hạn tối thứ Sáu", now, store=store, draft_id=ask.draft_id).message)
+big = process_request("Viết luận văn khoảng 9 tiếng trước 23h Chủ nhật", now, store=store)
+print(big.status, approve_proposal(big.proposal_id, now, store).message)
 '
 ```
 
@@ -187,8 +211,9 @@ Runs the 30 cases of `evaluation/benchmark_cases.json` through the real orchestr
 # Offline: regex parser only, no network, deterministic (default)
 python evaluation/evaluate.py --tag v1
 
-# Live: real Gemini API (needs a real GEMINI_API_KEY in .env)
-python evaluation/evaluate.py --tag v1-live --mode live
+# Live: real Gemini API (needs a real GEMINI_API_KEY in .env). --delay 7 keeps the free tier under
+# ~10 requests/min; the report shows "parser used per case" so fallbacks to rules are visible.
+python evaluation/evaluate.py --tag v1-live --mode live --delay 7
 
 # Before / after comparison of two saved runs (improvement-cycle evidence)
 python evaluation/evaluate.py --compare evaluation/results/v1.json evaluation/results/v2.json
