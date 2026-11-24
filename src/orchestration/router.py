@@ -161,6 +161,9 @@ def process_request(
     # -----------------------------------------------------------------
     retrieval_engine = RetrievalEngine(calendar_path=calendar_path, templates_path=templates_path)
     template_matches: list[TemplateMatch] = []
+    # Tasks whose duration came from a template already carry a session plan (template.session_split),
+    # so they are NOT sent to the AI decomposer in Step 5 (spec Rule 6; e.g. TC11, 360-min exam prep).
+    template_filled_ids: set[str] = set()
 
     try:
         for task in extracted_tasks:
@@ -171,6 +174,7 @@ def process_request(
                 task.estimated_minutes = match.estimated_minutes
                 task.duration_provenance = match.source_provenance
                 template_matches.append(match)
+                template_filled_ids.add(task.task_id)
     except (OSError, ValueError) as exc:
         return _fallback_response(
             message=f"Task template store unavailable ({exc}). Please enter durations manually.",
@@ -204,7 +208,11 @@ def process_request(
     was_decomposed = False
     try:
         for task in extracted_tasks:
-            if (task.estimated_minutes or 0) > DECOMPOSITION_THRESHOLD_MINUTES:
+            needs_decomposition = (
+                (task.estimated_minutes or 0) > DECOMPOSITION_THRESHOLD_MINUTES
+                and task.task_id not in template_filled_ids
+            )
+            if needs_decomposition:
                 sub_tasks = decompose_large_task(task)
                 if len(sub_tasks) > 1 or (sub_tasks and sub_tasks[0].task_id != task.task_id):
                     was_decomposed = True

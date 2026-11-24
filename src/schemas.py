@@ -96,8 +96,11 @@ class TemplateMatch(BaseModel):
     default_importance: int = Field(default=3, ge=1, le=5)
     confidence_score: float = Field(..., ge=0.0, le=1.0)
     source_provenance: str
-    sample_size: int = Field(default=1, ge=1)
+    # None = no measured sample (e.g. a team estimate); never invent a sample size.
+    sample_size: Optional[int] = Field(default=None, ge=1)
     last_updated: str
+    session_split: Optional[str] = None  # suggested sessions, e.g. "3 buổi x 2 giờ"
+    matched_keywords: list[str] = Field(default_factory=list)  # which keyword phrases matched (explainability)
 
 
 class TaskItem(BaseModel):
@@ -120,7 +123,7 @@ class FixedSlot(BaseModel):
     """Hard calendar constraint (e.g., university lecture, sleep, meal break)."""
     event_id: str
     title: str
-    category: Literal["lecture", "lab", "sleep", "meal", "personal"]
+    category: Literal["lecture", "lab", "sleep", "meal", "meeting", "personal"]
     start_time: datetime
     end_time: datetime
     is_locked: bool = True

@@ -114,8 +114,8 @@ def test_verifier_accepts_a_valid_schedule():
 
 
 def test_verifier_detects_overlap_with_fixed_slot():
-    # 13:00-15:00 on 2026-10-20 is the DSA lab in data/sample_calendar.json
-    result = verify([task("A")], [block("A", "2026-10-20T13:30:00", "2026-10-20T14:30:00")])
+    # Tuesday 08:00-11:00 is the OOP lab (FIXED_03) in the weekly data/sample_calendar.json
+    result = verify([task("A")], [block("A", "2026-10-20T09:00:00", "2026-10-20T10:00:00")])
     assert result["no_overlap"] is False and result["all"] is False
 
 

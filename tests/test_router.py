@@ -11,7 +11,7 @@ Run:  python3 -m pytest tests/test_router.py -v
 from __future__ import annotations
 
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -25,7 +25,7 @@ from src.capabilities.retrieval import RetrievalEngine  # noqa: E402
 from src.orchestration.router import process_request  # noqa: E402
 from src.safety.guardrails import verify_zero_conflict  # noqa: E402
 
-REFERENCE_NOW = datetime(2026, 10, 20, 8, 0, 0)  # Tuesday 08:00
+REFERENCE_NOW = datetime(2026, 10, 20, 8, 0, 0)  # Tuesday 08:00 (weekly calendar: OOP lab 08:00-11:00)
 CALENDAR_PATH = str(REPO_ROOT / "data" / "sample_calendar.json")
 TEMPLATES_PATH = str(REPO_ROOT / "data" / "task_templates.json")
 
@@ -46,8 +46,15 @@ def run(user_input: str):
     )
 
 
+def load_calendar_around_reference():
+    """Fixed slots (recurring weekly calendar expanded) for the 7-day planning horizon of the tests."""
+    return RetrievalEngine(CALENDAR_PATH, TEMPLATES_PATH).load_fixed_calendar(
+        REFERENCE_NOW, REFERENCE_NOW + timedelta(days=8)
+    )
+
+
 def assert_no_overlap_with_calendar(res) -> None:
-    fixed_slots = RetrievalEngine(CALENDAR_PATH, TEMPLATES_PATH).load_fixed_calendar()
+    fixed_slots = load_calendar_around_reference()
     blocks = res.schedule_result.scheduled_blocks
     for b in blocks:
         assert b.start_time >= REFERENCE_NOW
@@ -283,7 +290,7 @@ def test_urgent_insertion_never_overlaps_existing_blocks():
     from src.capabilities.scheduler import ScheduleSolver, build_working_time_slots
     from src.schemas import TaskItem
 
-    fixed_slots = RetrievalEngine(CALENDAR_PATH, TEMPLATES_PATH).load_fixed_calendar()
+    fixed_slots = load_calendar_around_reference()
     window_end = datetime(2026, 10, 23, 23, 0)
     deadline = datetime(2026, 10, 23, 17, 0)
     tasks = [
