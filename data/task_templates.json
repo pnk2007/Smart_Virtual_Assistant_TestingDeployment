@@ -4,14 +4,28 @@
     "description": "Task duration templates for CS undergraduate coursework (English + Vietnamese). Used when the user omits a duration (UC03).",
     "provenance": "v1.0 English templates (TPL_01-TPL_05) carried over from the Week 3-4 implementation; v2.0 Vietnamese templates added from the team's Week 2 design (task_templates in the project specification).",
     "matching_rule": "A keyword phrase matches when all its words appear consecutively in the task title (case- and diacritic-insensitive). Hit if matched_count >= 2, or matched_count >= 1 and matched_count / len(keywords) >= 0.5. Best template = highest matched_count, then highest ratio.",
-    "last_updated": "2026-11-24"
+    "last_updated": "2026-11-24",
+    "changelog": "v2.0 + keywords merged from teammates' v1.1 (programming, algorithm(s), assignment, dsa, textbook, flashcards, slide, thuyết trình)"
   },
   "templates": [
     {
       "template_id": "TPL_01",
       "matched_title": "C++ / Python Programming Lab",
       "category": "coding_lab",
-      "keywords": ["c++", "python", "coding", "lab", "pointer", "oop", "implementation"],
+      "keywords": [
+        "c++",
+        "python",
+        "coding",
+        "lab",
+        "pointer",
+        "oop",
+        "implementation",
+        "programming",
+        "algorithm",
+        "algorithms",
+        "assignment",
+        "dsa"
+      ],
       "estimated_minutes": 120,
       "default_importance": 4,
       "session_split": "1 session x 2 hours",
@@ -23,7 +37,15 @@
       "template_id": "TPL_02",
       "matched_title": "Weekly Lab Report",
       "category": "report",
-      "keywords": ["weekly", "lab", "report", "physics", "network", "writeup", "document"],
+      "keywords": [
+        "weekly",
+        "lab",
+        "report",
+        "physics",
+        "network",
+        "writeup",
+        "document"
+      ],
       "estimated_minutes": 90,
       "default_importance": 3,
       "session_split": "1 session x 1.5 hours",
@@ -35,7 +57,15 @@
       "template_id": "TPL_03",
       "matched_title": "Textbook Chapter Reading & Notes",
       "category": "reading",
-      "keywords": ["read", "reading", "chapter", "software engineering", "notes", "review"],
+      "keywords": [
+        "read",
+        "reading",
+        "chapter",
+        "software engineering",
+        "notes",
+        "review",
+        "textbook"
+      ],
       "estimated_minutes": 60,
       "default_importance": 2,
       "session_split": "1 session x 1 hour",
@@ -47,7 +77,17 @@
       "template_id": "TPL_04",
       "matched_title": "Group Presentation Slide Deck",
       "category": "presentation",
-      "keywords": ["slides", "presentation", "deck", "pitch", "group", "powerpoint", "canva"],
+      "keywords": [
+        "slides",
+        "presentation",
+        "deck",
+        "pitch",
+        "group",
+        "powerpoint",
+        "canva",
+        "slide",
+        "thuyết trình"
+      ],
       "estimated_minutes": 90,
       "default_importance": 4,
       "session_split": "1 session x 1.5 hours",
@@ -59,7 +99,14 @@
       "template_id": "TPL_05",
       "matched_title": "Quick Quiz / Flashcard Review",
       "category": "quiz",
-      "keywords": ["quiz", "flashcard", "short review", "mcq", "practice test"],
+      "keywords": [
+        "quiz",
+        "flashcard",
+        "short review",
+        "mcq",
+        "practice test",
+        "flashcards"
+      ],
       "estimated_minutes": 30,
       "default_importance": 3,
       "session_split": "1 session x 30 minutes",
@@ -71,7 +118,13 @@
       "template_id": "TPL_OOP_LAB",
       "matched_title": "Bài lab / thực hành Lập trình Hướng đối tượng",
       "category": "coding_lab",
-      "keywords": ["bài lab", "thực hành", "oop", "hướng đối tượng", "c++"],
+      "keywords": [
+        "bài lab",
+        "thực hành",
+        "oop",
+        "hướng đối tượng",
+        "c++"
+      ],
       "estimated_minutes": 240,
       "default_importance": 4,
       "session_split": "2 buổi x 2 giờ",
@@ -83,7 +136,13 @@
       "template_id": "TPL_DSA_MIDTERM",
       "matched_title": "Ôn thi giữa kỳ Cấu trúc dữ liệu và Giải thuật",
       "category": "exam_prep",
-      "keywords": ["ôn thi", "giữa kỳ", "dsa", "cấu trúc dữ liệu", "giải thuật"],
+      "keywords": [
+        "ôn thi",
+        "giữa kỳ",
+        "dsa",
+        "cấu trúc dữ liệu",
+        "giải thuật"
+      ],
       "estimated_minutes": 360,
       "default_importance": 4,
       "session_split": "3 buổi x 2 giờ",
@@ -95,7 +154,13 @@
       "template_id": "TPL_NETWORKING_READING",
       "matched_title": "Đọc slide / tài liệu Mạng máy tính",
       "category": "reading",
-      "keywords": ["đọc slide", "đọc tài liệu", "mạng máy tính", "tcp/ip", "subnetting"],
+      "keywords": [
+        "đọc slide",
+        "đọc tài liệu",
+        "mạng máy tính",
+        "tcp/ip",
+        "subnetting"
+      ],
       "estimated_minutes": 120,
       "default_importance": 3,
       "session_split": "1 buổi x 2 giờ",
@@ -107,7 +172,13 @@
       "template_id": "TPL_PROJECT_REPORT",
       "matched_title": "Báo cáo đồ án Tư duy Máy tính",
       "category": "project",
-      "keywords": ["báo cáo", "đồ án", "tư duy máy tính", "computational thinking", "project"],
+      "keywords": [
+        "báo cáo",
+        "đồ án",
+        "tư duy máy tính",
+        "computational thinking",
+        "project"
+      ],
       "estimated_minutes": 600,
       "default_importance": 4,
       "session_split": "4 buổi tuần tự (2 giờ + 3 giờ + 3 giờ + 2 giờ)",
@@ -119,7 +190,12 @@
       "template_id": "TPL_MICROECON_GROUP",
       "matched_title": "Bài tập nhóm Kinh tế vi mô",
       "category": "group_work",
-      "keywords": ["bài tập nhóm", "thảo luận nhóm", "kinh tế vi mô", "kinh tế đại cương"],
+      "keywords": [
+        "bài tập nhóm",
+        "thảo luận nhóm",
+        "kinh tế vi mô",
+        "kinh tế đại cương"
+      ],
       "estimated_minutes": 180,
       "default_importance": 3,
       "session_split": "1 buổi x 3 giờ (hoặc 2 giờ + 1 giờ)",
@@ -131,7 +207,13 @@
       "template_id": "TPL_CALCULUS_HOMEWORK",
       "matched_title": "Bài tập Giải tích",
       "category": "problem_solving",
-      "keywords": ["bài tập", "giải tích", "đạo hàm", "tích phân", "chuỗi số"],
+      "keywords": [
+        "bài tập",
+        "giải tích",
+        "đạo hàm",
+        "tích phân",
+        "chuỗi số"
+      ],
       "estimated_minutes": 180,
       "default_importance": 3,
       "session_split": "1 buổi x 2 giờ + 1 buổi x 1 giờ",
@@ -143,7 +225,12 @@
       "template_id": "TPL_LINEAR_ALGEBRA_HW",
       "matched_title": "Bài tập Đại số tuyến tính",
       "category": "problem_solving",
-      "keywords": ["bài tập", "đại số tuyến tính", "ma trận", "không gian vector"],
+      "keywords": [
+        "bài tập",
+        "đại số tuyến tính",
+        "ma trận",
+        "không gian vector"
+      ],
       "estimated_minutes": 180,
       "default_importance": 3,
       "session_split": "1 buổi x 3 giờ",
@@ -155,7 +242,12 @@
       "template_id": "TPL_CALCULUS_QUIZ",
       "matched_title": "Quiz / kiểm tra nhanh Giải tích",
       "category": "exam_prep",
-      "keywords": ["quiz", "kiểm tra nhanh", "trắc nghiệm", "giải tích"],
+      "keywords": [
+        "quiz",
+        "kiểm tra nhanh",
+        "trắc nghiệm",
+        "giải tích"
+      ],
       "estimated_minutes": 120,
       "default_importance": 4,
       "session_split": "1 buổi x 2 giờ (làm liền mạch)",

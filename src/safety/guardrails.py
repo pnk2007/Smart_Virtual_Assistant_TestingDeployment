@@ -186,6 +186,11 @@ def _has_dependency_cycle(tasks: list[TaskItem]) -> bool:
     return visited != len(task_ids)
 
 
+def has_dependency_cycle(tasks: list[TaskItem]) -> bool:
+    """Public wrapper used by the router to re-check cycles after decomposition (FM08)."""
+    return _has_dependency_cycle(tasks)
+
+
 def collect_validation_errors(tasks: list[TaskItem], reference_now: datetime) -> list[tuple[str, str]]:
     """
     Returns EVERY domain error as (error_code, Vietnamese message), in a fixed order:

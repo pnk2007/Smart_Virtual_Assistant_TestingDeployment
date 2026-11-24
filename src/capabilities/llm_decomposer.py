@@ -132,7 +132,9 @@ def _parse_iso_safely(iso_str: Optional[str]) -> Optional[datetime]:
         return None
 
 
-_DURATION_TOKEN_PATTERN = r"-?\d+(?:\.\d+)?\s*(?:minutes?|mins?|hours?|hrs?|m\b|h\b)"
+_MINUTE_UNITS = r"(?:minutes?|mins?|phút|m\b)"
+_HOUR_UNITS = r"(?:hours?|hrs?|tiếng|giờ|h\b)"
+_DURATION_TOKEN_PATTERN = rf"-?\d+(?:\.\d+)?\s*(?:{_MINUTE_UNITS}|{_HOUR_UNITS})"
 _CLOCK_PATTERN = r"\d{1,2}(?::\d{2})?\s*(?:am|pm)?"
 _WEEKDAY_FULL = r"(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)"
 _WEEKDAY_ANY = r"(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)"
@@ -177,6 +179,47 @@ def _extract_clock_time(text: str) -> Optional[tuple[int, int]]:
     return None
 
 
+# A clause "carries task metadata" if it states a duration, importance, or deadline.
+_TASK_METADATA_RE = re.compile(
+    rf"{_DURATION_TOKEN_PATTERN}"
+    rf"|importance\s*\d"
+    rf"|\b(?:by|due|before|until)\b"
+    rf"|\b{_REL_DAY}\b"
+    rf"|\b{_WEEKDAY_FULL}\b",
+    re.IGNORECASE,
+)
+
+
+def _split_task_clauses(user_input: str) -> list[str]:
+    """
+    Splits a request into one clause per task (V2 fix for E_NLU_SCHEMA).
+
+    ';' and newlines always separate tasks. 'and' / 'then' only separate tasks when the
+    text before them already carries its own duration/deadline/importance; otherwise the
+    conjunction belongs to a noun phrase ("Set up Docker and FastAPI environment (90 minutes)")
+    and the fragments are kept together.
+    """
+    clauses: list[str] = []
+    for segment in re.split(r"(?:;|\n)+", user_input):
+        segment = segment.strip()
+        if not segment:
+            continue
+        pieces = re.split(r"\b(and|then)\b", segment, flags=re.IGNORECASE)
+        pending = pieces[0].strip()
+        for connector, fragment in zip(pieces[1::2], pieces[2::2]):
+            fragment = fragment.strip()
+            if not fragment:
+                continue
+            if pending and _TASK_METADATA_RE.search(pending):
+                clauses.append(pending)
+                pending = fragment
+            else:
+                pending = f"{pending} {connector} {fragment}".strip() if pending else fragment
+        if pending:
+            clauses.append(pending)
+    return clauses
+
+
 def _regex_fallback_parse(user_input: str, reference_now: datetime) -> list[TaskItem]:
     """ 
     Deterministic Regex Fallback Parser (FM03 / FM04).
@@ -185,18 +228,14 @@ def _regex_fallback_parse(user_input: str, reference_now: datetime) -> list[Task
     if not user_input or not user_input.strip():
         return []
 
-    clauses = [
-        c.strip()
-        for c in re.split(r"(?:;|\band\b|\bthen\b|\n)+", user_input, flags=re.IGNORECASE)
-        if c.strip()
-    ]
+    clauses = _split_task_clauses(user_input)
     extracted_tasks: list[TaskItem] = []
 
     for idx, clause in enumerate(clauses, start=1):
         # 1. Extract duration in minutes or hours (including negative numbers for R7 validation)
         est_minutes: Optional[int] = None
-        min_match = re.search(r"(-?\d+(?:\.\d+)?)\s*(?:minutes?|mins?|m\b)", clause, re.IGNORECASE)
-        hr_match = re.search(r"(-?\d+(?:\.\d+)?)\s*(?:hours?|hrs?|h\b)", clause, re.IGNORECASE)
+        min_match = re.search(rf"(-?\d+(?:\.\d+)?)\s*{_MINUTE_UNITS}", clause, re.IGNORECASE)
+        hr_match = re.search(rf"(-?\d+(?:\.\d+)?)\s*{_HOUR_UNITS}", clause, re.IGNORECASE)
         if min_match:
             est_minutes = int(float(min_match.group(1)))
         elif hr_match:
@@ -247,11 +286,14 @@ def _regex_fallback_parse(user_input: str, reference_now: datetime) -> list[Task
         # 4. Clean title (first drop parentheticals carrying duration/importance metadata,
         #    e.g. "(90 minutes, importance 4)", "(4 hours)", "(-60 mins)")
         title_source = re.sub(
-            r"\s*\([^()]*(?:\d\s*(?:minutes?|mins?|m\b|hours?|hrs?|h\b)|importance)[^()]*\)",
+            rf"\s*\([^()]*(?:\d\s*(?:{_MINUTE_UNITS}|{_HOUR_UNITS})|importance|priority)[^()]*\)",
             "",
             clause,
             flags=re.IGNORECASE,
         )
+        # Drop un-parenthesised importance phrases ("with importance 4") and empty "()" left behind.
+        title_source = re.sub(r"\b(?:with\s+)?importance\s*\d\b", " ", title_source, flags=re.IGNORECASE)
+        title_source = re.sub(r"\(\s*[,;]?\s*\)", " ", title_source)
         # Then drop deadline phrases ("by Friday at 09:00", "tonight", "at 5pm") and bare
         # durations ("for 2 hours") that were already captured in structured fields.
         for pattern in _TITLE_NOISE_PATTERNS:
@@ -407,9 +449,19 @@ class ParseResult:
         return self.parser in ("rules_after_llm_failure", "llm_schema_failure")
 
 
+# English sentence frame (English deadline phrase or English duration unit). Mixed input such as
+# "Prepare slide thuyết trình for group project by Thursday at 18:00" keeps a Vietnamese topic but an
+# English frame, so the English parser must read its deadline (teammates' TC_06).
+_ENGLISH_FRAME_RE = re.compile(
+    rf"\b(?:by|due|until)\s+(?:the\s+)?(?:{_REL_DAY}|(?:this\s+|next\s+|coming\s+)?{_WEEKDAY_ANY})\b"
+    r"|\b\d+(?:\.\d+)?\s*(?:minutes?|mins?|hours?|hrs?)\b",
+    re.IGNORECASE,
+)
+
+
 def _rule_based_parse(user_input: str, reference_now: datetime) -> tuple[str, list[TaskItem]]:
     """Deterministic parser: Vietnamese rules (diacritics optional) or the English regex parser."""
-    if looks_vietnamese(user_input):
+    if looks_vietnamese(user_input) and not _ENGLISH_FRAME_RE.search(user_input):
         parsed = parse_vietnamese_request(user_input, reference_now)
         return parsed.intent, parsed.tasks
     return classify_intent(user_input), _regex_fallback_parse(user_input, reference_now)
@@ -469,7 +521,10 @@ def _build_extraction_instruction(reference_now: datetime) -> str:
         "- Input: 'Finish C++ pointer lab (90 mins, importance 4) by tomorrow at 17:00 and study Calculus.'\n"
         f"  Output: intent=ADD_TASK; T1(title='C++ pointer lab', estimated_minutes=90, importance=4, "
         f"deadline_iso='{tomorrow}T17:00:00'), T2(title='Study Calculus', estimated_minutes=null, "
-        "importance=3, deadline_iso=null)."
+        "importance=3, deadline_iso=null).\n"
+        "- Input: 'Set up Docker and FastAPI environment (90 minutes, importance 4)'\n"
+        "  Output: intent=ADD_TASK; T1(title='Set up Docker and FastAPI environment', estimated_minutes=90, "
+        "importance=4, deadline_iso=null). ('and' inside a course or tool name is part of ONE title.)"
     )
 
 

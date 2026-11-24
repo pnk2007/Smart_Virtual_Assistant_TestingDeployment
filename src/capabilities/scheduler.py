@@ -200,6 +200,60 @@ def build_working_time_slots(
     return slots
 
 
+def _intervals_overlap(a_start: datetime, a_end: datetime, b_start: datetime, b_end: datetime) -> bool:
+    return max(a_start, b_start) < min(a_end, b_end)
+
+
+def _blocks_have_overlap(blocks: List[ScheduledBlock]) -> bool:
+    """True if any two ScheduledBlocks intersect in time."""
+    ordered = sorted(blocks, key=lambda b: (b.start_time, b.end_time))
+    return any(
+        _intervals_overlap(p.start_time, p.end_time, c.start_time, c.end_time)
+        for p, c in zip(ordered, ordered[1:])
+    )
+
+
+def _enforce_zero_overlap(
+    blocks: List[ScheduledBlock],
+    fixed_slots: List[FixedSlot],
+    task_lookup: Optional[Dict[str, TaskItem]] = None,
+) -> Tuple[List[ScheduledBlock], Set[str]]:
+    """
+    Final safety net (V2 / E_SOLVER_HEURISTIC): removes every task whose blocks collide with a
+    FixedSlot or with an earlier-starting block, plus any task that depends on a removed task.
+    Guarantees the returned schedule has zero overlap on every code path.
+    """
+    task_lookup = task_lookup or {}
+    dropped: Set[str] = set()
+    kept: List[ScheduledBlock] = []
+    for blk in sorted(blocks, key=lambda b: (b.start_time, b.end_time)):
+        if blk.task_id in dropped:
+            continue
+        clash_fixed = any(
+            _intervals_overlap(blk.start_time, blk.end_time, f.start_time, f.end_time)
+            for f in fixed_slots
+        )
+        clash_block = any(
+            _intervals_overlap(blk.start_time, blk.end_time, k.start_time, k.end_time)
+            for k in kept
+        )
+        if clash_fixed or clash_block:
+            dropped.add(blk.task_id)
+        else:
+            kept.append(blk)
+
+    # Transitively drop dependents of removed tasks so DAG order is never violated.
+    changed = bool(dropped)
+    while changed:
+        changed = False
+        for tid, task in task_lookup.items():
+            if tid not in dropped and any(dep in dropped for dep in task.dependencies):
+                dropped.add(tid)
+                changed = True
+
+    return [b for b in kept if b.task_id not in dropped], dropped
+
+
 def _split_into_chunks(task: TaskItem) -> List[int]:
     """
     Splits any splittable task with estimated_minutes > 120 into 60- or 90-minute
@@ -1100,6 +1154,9 @@ class ReoptimizationEngine:
                 )
                 remaining_schedule.extend(re_blocks)
                 remaining_schedule.sort(key=lambda b: b.start_time)
+                # Zero-overlap guarantee: never return a schedule with colliding blocks.
+                if _blocks_have_overlap(remaining_schedule):
+                    return existing_schedule, [urgent_clone]
                 return remaining_schedule, unplaced
 
         return existing_schedule, [urgent_clone]
@@ -1365,6 +1422,19 @@ class ScheduleSolver:
                 shortfall_delta += delta
 
         scheduled_blocks.sort(key=lambda b: b.start_time)
+
+        # Step 4b: Zero-overlap safety net - drop (and report as overload) any task whose
+        # blocks collide with a FixedSlot or another block, instead of returning them.
+        scheduled_blocks, overlap_dropped = _enforce_zero_overlap(
+            scheduled_blocks, fixed_slots, task_map
+        )
+        already_unscheduled = {t.task_id for t in unscheduled_tasks}
+        for tid in overlap_dropped:
+            dropped_task = task_map.get(tid)
+            if dropped_task is not None and tid not in already_unscheduled:
+                dropped_task.status = "PENDING"
+                unscheduled_tasks.append(dropped_task)
+                shortfall_delta += max(dropped_task.estimated_minutes or 0, 0)
 
         # Step 5: Final Verification Pass (ConstraintValidator)
         is_valid, verify_msg = ConstraintValidator.verify_schedule(

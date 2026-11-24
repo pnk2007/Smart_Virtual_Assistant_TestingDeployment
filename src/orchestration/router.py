@@ -51,6 +51,7 @@ from src.capabilities.vi_parser import classify_intent, parse_clarification_answ
 from src.safety.guardrails import (
     ERR_INPUT_LENGTH,
     collect_validation_errors,
+    has_dependency_cycle,
     validate_raw_input,
     verify_daily_cap,
     verify_zero_conflict,
@@ -82,6 +83,7 @@ WARN_LLM_FALLBACK_TRIGGERED: str = "WARN_LLM_TIMEOUT_FALLBACK_TRIGGERED"
 WARN_LLM_SCHEMA_FALLBACK_TO_FORM: str = "WARN_LLM_SCHEMA_FALLBACK_TO_FORM"
 ERR_DATA_SOURCE_UNAVAILABLE: str = "ERR_DATA_SOURCE_UNAVAILABLE"
 ERR_SOLVER_FAILURE: str = "ERR_SOLVER_FAILURE"
+ERR_CYCLIC_DEPENDENCY: str = "ERR_CYCLIC_DEPENDENCY"
 ERR_DRAFT_NOT_FOUND: str = "ERR_DRAFT_NOT_FOUND"
 ERR_PROPOSAL_NOT_FOUND: str = "ERR_PROPOSAL_NOT_FOUND"
 ERR_PROPOSAL_OUTDATED: str = "ERR_PROPOSAL_OUTDATED"
@@ -651,6 +653,18 @@ def _plan_and_respond(
     for task in ready_tasks:
         task.priority_score = calculate_priority_score(task, now)
 
+    # FM08 re-check: decomposition rewires dependencies, so verify the final DAG before solving.
+    def cycle_rejection() -> OrchestratorResponse:
+        return respond(
+            "REJECT_INVALID_INPUT", "REJECTED",
+            "Các công việc phụ thuộc vòng tròn vào nhau. Bạn hãy bỏ một ràng buộc 'làm sau' để phá vòng.",
+            extracted_tasks=ready_tasks, template_matches=template_matches,
+            error_code=ERR_CYCLIC_DEPENDENCY, validation_errors=[ERR_CYCLIC_DEPENDENCY],
+        )
+
+    if has_dependency_cycle(ready_tasks):
+        return cycle_rejection()
+
     # -----------------------------------------------------------------
     # Step 6 (R2 + FM09): Deterministic scheduling around the calendar AND the booked blocks.
     # -----------------------------------------------------------------
@@ -665,6 +679,9 @@ def _plan_and_respond(
             f"Bộ xếp lịch gặp lỗi ({type(exc).__name__}: {exc}). Bạn hãy xếp lịch bằng tay.",
             ERR_SOLVER_FAILURE, extracted_tasks=ready_tasks, template_matches=template_matches,
         )
+    # The solver reports cycles as an OVERLOAD result; never let that surface as OVERLOAD_WARNING.
+    if ERR_CYCLIC_DEPENDENCY in (schedule_result.explanation or ""):
+        return cycle_rejection()
     if pinned_blocks:
         schedule_result.scheduled_blocks = sorted(schedule_result.scheduled_blocks + pinned_blocks,
                                                   key=lambda b: b.start_time)
