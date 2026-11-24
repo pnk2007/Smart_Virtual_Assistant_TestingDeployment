@@ -21,12 +21,19 @@ class RetrievalEngine:
         self.templates_path = Path(templates_path)
         self.confidence_threshold = confidence_threshold
 
-    @staticmethod
-    def _tokenize(text: str) -> set[str]:
-        """Normalizes string into lowercase alphanumeric tokens."""
-        cleaned = re.sub(r"[^a-z0-9\+\s]", " ", text.lower())
-        stop_words = {"the", "my", "for", "and", "to", "in", "of", "a", "an", "finish", "do", "schedule"}
-        return {tok for tok in cleaned.split() if len(tok) > 1 and tok not in stop_words}
+    # English + Vietnamese filler words that carry no task-type signal (E_RET_MATCH).
+    STOP_WORDS: frozenset[str] = frozenset({
+        "the", "my", "for", "and", "to", "in", "of", "a", "an", "finish", "do", "schedule",
+        "complete", "prepare", "write", "make", "work", "on", "by", "from",
+        "mình", "cho", "xếp", "lịch", "giúp", "nhé", "nha", "cần", "phải", "trước", "tối",
+        "sáng", "chiều", "này", "tuần", "hôm", "nay", "mai", "làm", "bài", "môn",
+    })
+
+    @classmethod
+    def _tokenize(cls, text: str) -> set[str]:
+        """Normalizes text into lowercase tokens (Unicode-aware so Vietnamese words survive)."""
+        cleaned = re.sub(r"[^\w\+\s]", " ", text.lower()).replace("_", " ")
+        return {tok for tok in cleaned.split() if len(tok) > 1 and tok not in cls.STOP_WORDS}
 
     def load_fixed_calendar(
         self,
@@ -72,7 +79,10 @@ class RetrievalEngine:
         highest_score: float = 0.0
 
         for tpl in raw_data.get("templates", []):
-            tpl_keywords = {kw.lower() for kw in tpl.get("keywords", [])}
+            # Multi-word keywords ("báo cáo", "software engineering") are matched token by token.
+            tpl_keywords: set[str] = set()
+            for kw in tpl.get("keywords", []):
+                tpl_keywords |= self._tokenize(kw)
             tpl_title_tokens = self._tokenize(tpl["matched_title"])
             all_target_tokens = tpl_keywords.union(tpl_title_tokens)
 
@@ -80,10 +90,13 @@ class RetrievalEngine:
             matched_tokens = query_tokens.intersection(all_target_tokens)
             token_score = len(matched_tokens) / max(len(query_tokens), 1)
 
-            # 2. Sequence similarity ratio against the template title
+            # 2. Sequence similarity ratio against the template title (or best keyword hit
+            #    when matching multilingual / synonym phrases like 'ctdl', 'báo cáo', 'thuyết trình')
             seq_score = SequenceMatcher(
                 None, task_title.lower(), tpl["matched_title"].lower()
             ).ratio()
+            if matched_tokens:
+                seq_score = max(seq_score, min(1.0, token_score * 0.85))
 
             # Hybrid score (weighted toward domain keyword hits)
             combined_score = round((0.65 * token_score) + (0.35 * seq_score), 3)

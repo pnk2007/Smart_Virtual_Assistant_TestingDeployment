@@ -111,14 +111,14 @@
     {
       "id": "TC_06",
       "category": "standard",
-      "description": "Task omitting duration that matches TPL_04 (Group Presentation Slide Deck -> 90 mins) via R3 retrieval",
+      "description": "Task omitting duration that matches TPL_04 (Group Presentation Slide Deck -> 90 mins) via R3 retrieval using 'slide' keyword",
       "reference_now": "2026-10-20T08:00:00",
-      "user_input": "Design group presentation slides deck by Thursday at 18:00",
+      "user_input": "Prepare slide thuyết trình for group project by Thursday at 18:00",
       "expected_route": "RETRIEVE_TEMPLATE_AND_SCHEDULE",
       "expected_status": "OK",
       "expected_tasks": [
         {
-          "title": "Design group presentation slides deck",
+          "title": "Prepare slide thuyết trình for group project",
           "deadline": "2026-10-22T18:00:00",
           "estimated_minutes": 90,
           "importance": 3
@@ -171,14 +171,14 @@
     {
       "id": "TC_09",
       "category": "standard",
-      "description": "Task omitting duration that matches TPL_01 (C++ / Python Programming Lab -> 120 mins) via R3 retrieval",
+      "description": "Task omitting duration that matches TPL_01 (C++ / Python Programming Lab -> 120 mins) via R3 retrieval using 'DSA'/'CTDL'/'assignment' keywords",
       "reference_now": "2026-10-20T08:00:00",
-      "user_input": "Complete C++ pointer coding lab implementation by Thursday at 17:00",
+      "user_input": "Complete DSA CTDL algorithm assignment by Thursday at 17:00",
       "expected_route": "RETRIEVE_TEMPLATE_AND_SCHEDULE",
       "expected_status": "OK",
       "expected_tasks": [
         {
-          "title": "Complete C++ pointer coding lab implementation",
+          "title": "Complete DSA CTDL algorithm assignment",
           "deadline": "2026-10-22T17:00:00",
           "estimated_minutes": 120,
           "importance": 3
@@ -279,14 +279,14 @@
     {
       "id": "TC_15",
       "category": "ambiguous",
-      "description": "FM02 task with explicit 90-minute duration and high importance but no deadline specified",
+      "description": "FM02 task with compound noun-phrase 'Docker and FastAPI' and explicit 90-minute duration but no deadline specified",
       "reference_now": "2026-10-20T08:00:00",
-      "user_input": "Configure Docker container environment (90 minutes, importance 4)",
+      "user_input": "Set up Docker and FastAPI environment (90 minutes, importance 4)",
       "expected_route": "ASK_CLARIFICATION",
       "expected_status": "CLARIFICATION_NEEDED",
       "expected_tasks": [
         {
-          "title": "Configure Docker container environment",
+          "title": "Set up Docker and FastAPI environment",
           "deadline": null,
           "estimated_minutes": 90,
           "importance": 4

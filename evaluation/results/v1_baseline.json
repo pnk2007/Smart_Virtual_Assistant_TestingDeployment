@@ -1,24 +1,24 @@
 {
   "benchmark_version": "1.0.0",
-  "evaluated_at": "2026-11-23T15:42:57",
+  "evaluated_at": "2026-11-24T13:52:02",
   "execution_mode": "deterministic_offline_fallback",
   "total_cases": 30,
-  "passed_cases": 30,
-  "failed_cases": 0,
+  "passed_cases": 27,
+  "failed_cases": 3,
   "metrics": {
-    "entity_extraction_accuracy_pct": 100.0,
-    "routing_accuracy_pct": 100.0,
+    "entity_extraction_accuracy_pct": 96.09,
+    "routing_accuracy_pct": 93.33,
     "hard_constraint_satisfaction_rate_pct": 100.0,
     "safeguard_reliability_rate_pct": 100.0,
-    "mean_latency_seconds": 0.0003,
-    "p95_latency_seconds": 0.0008,
+    "mean_latency_seconds": 0.0004,
+    "p95_latency_seconds": 0.0009,
     "counts": {
-      "entity_matched_attributes": 128,
+      "entity_matched_attributes": 123,
       "entity_total_attributes": 128,
-      "route_correct_cases": 30,
+      "route_correct_cases": 28,
       "route_total_cases": 30,
-      "csr_passed_schedules": 16,
-      "csr_total_schedules": 16,
+      "csr_passed_schedules": 14,
+      "csr_total_schedules": 14,
       "srr_passed_fault_cases": 13,
       "srr_total_fault_cases": 13
     },
@@ -32,8 +32,8 @@
   },
   "error_taxonomy_summary": {
     "E_NLU_TIME": 0,
-    "E_NLU_SCHEMA": 0,
-    "E_RET_MATCH": 0,
+    "E_NLU_SCHEMA": 1,
+    "E_RET_MATCH": 2,
     "E_ROUTE_LOGIC": 0,
     "E_SOLVER_HEURISTIC": 0
   },
@@ -108,7 +108,7 @@
         "total_scheduled_minutes": 150
       },
       "safeguard_evaluation": null,
-      "latency_ms": 1.65,
+      "latency_ms": 2.61,
       "passed": true,
       "error_taxonomy": null
     },
@@ -162,7 +162,7 @@
         "total_scheduled_minutes": 240
       },
       "safeguard_evaluation": null,
-      "latency_ms": 0.35,
+      "latency_ms": 0.42,
       "passed": true,
       "error_taxonomy": null
     },
@@ -216,7 +216,7 @@
         "total_scheduled_minutes": 120
       },
       "safeguard_evaluation": null,
-      "latency_ms": 0.2,
+      "latency_ms": 0.27,
       "passed": true,
       "error_taxonomy": null
     },
@@ -270,7 +270,7 @@
         "total_scheduled_minutes": 90
       },
       "safeguard_evaluation": null,
-      "latency_ms": 0.49,
+      "latency_ms": 0.67,
       "passed": true,
       "error_taxonomy": null
     },
@@ -324,63 +324,56 @@
         "total_scheduled_minutes": 45
       },
       "safeguard_evaluation": null,
-      "latency_ms": 0.2,
+      "latency_ms": 0.26,
       "passed": true,
       "error_taxonomy": null
     },
     {
       "id": "TC_06",
       "category": "standard",
-      "description": "Task omitting duration that matches TPL_04 (Group Presentation Slide Deck -> 90 mins) via R3 retrieval",
+      "description": "Task omitting duration that matches TPL_04 (Group Presentation Slide Deck -> 90 mins) via R3 retrieval using 'slide' keyword",
       "reference_now": "2026-10-20T08:00:00",
-      "user_input": "Design group presentation slides deck by Thursday at 18:00",
+      "user_input": "Prepare slide thuyết trình for group project by Thursday at 18:00",
       "expected_route": "RETRIEVE_TEMPLATE_AND_SCHEDULE",
-      "actual_route": "RETRIEVE_TEMPLATE_AND_SCHEDULE",
+      "actual_route": "ASK_CLARIFICATION",
       "expected_status": "OK",
-      "actual_status": "OK",
+      "actual_status": "CLARIFICATION_NEEDED",
       "expected_error_type": null,
       "actual_error_code": null,
-      "route_match": true,
+      "route_match": false,
       "entity_evaluation": {
         "evaluated_tasks": 1,
-        "matched_attributes": 4,
+        "matched_attributes": 3,
         "total_attributes": 4,
-        "accuracy_pct": 100.0,
+        "accuracy_pct": 75.0,
         "task_comparisons": [
           {
             "task_index": 0,
             "expected": {
-              "title": "Design group presentation slides deck",
+              "title": "Prepare slide thuyết trình for group project",
               "deadline": "2026-10-22T18:00:00",
               "estimated_minutes": 90,
               "importance": 3
             },
             "predicted": {
-              "title": "Design group presentation slides deck",
+              "title": "Prepare slide thuyết trình for group project",
               "deadline": "2026-10-22T18:00:00",
-              "estimated_minutes": 90,
+              "estimated_minutes": null,
               "importance": 3
             },
             "title_f1": 1.0,
             "title_ok": true,
-            "estimated_minutes_ok": true,
+            "estimated_minutes_ok": false,
             "deadline_ok": true,
             "importance_ok": true
           }
         ]
       },
-      "constraint_evaluation": {
-        "no_overlap_ok": true,
-        "deadline_ok": true,
-        "chunk_cap_ok": true,
-        "all_passed": true,
-        "scheduled_blocks_count": 1,
-        "total_scheduled_minutes": 90
-      },
+      "constraint_evaluation": null,
       "safeguard_evaluation": null,
-      "latency_ms": 0.4,
-      "passed": true,
-      "error_taxonomy": null
+      "latency_ms": 0.38,
+      "passed": false,
+      "error_taxonomy": "E_RET_MATCH"
     },
     {
       "id": "TC_07",
@@ -452,7 +445,7 @@
         "total_scheduled_minutes": 150
       },
       "safeguard_evaluation": null,
-      "latency_ms": 0.26,
+      "latency_ms": 0.38,
       "passed": true,
       "error_taxonomy": null
     },
@@ -506,63 +499,56 @@
         "total_scheduled_minutes": 180
       },
       "safeguard_evaluation": null,
-      "latency_ms": 0.25,
+      "latency_ms": 0.33,
       "passed": true,
       "error_taxonomy": null
     },
     {
       "id": "TC_09",
       "category": "standard",
-      "description": "Task omitting duration that matches TPL_01 (C++ / Python Programming Lab -> 120 mins) via R3 retrieval",
+      "description": "Task omitting duration that matches TPL_01 (C++ / Python Programming Lab -> 120 mins) via R3 retrieval using 'DSA'/'CTDL'/'assignment' keywords",
       "reference_now": "2026-10-20T08:00:00",
-      "user_input": "Complete C++ pointer coding lab implementation by Thursday at 17:00",
+      "user_input": "Complete DSA CTDL algorithm assignment by Thursday at 17:00",
       "expected_route": "RETRIEVE_TEMPLATE_AND_SCHEDULE",
-      "actual_route": "RETRIEVE_TEMPLATE_AND_SCHEDULE",
+      "actual_route": "ASK_CLARIFICATION",
       "expected_status": "OK",
-      "actual_status": "OK",
+      "actual_status": "CLARIFICATION_NEEDED",
       "expected_error_type": null,
       "actual_error_code": null,
-      "route_match": true,
+      "route_match": false,
       "entity_evaluation": {
         "evaluated_tasks": 1,
-        "matched_attributes": 4,
+        "matched_attributes": 3,
         "total_attributes": 4,
-        "accuracy_pct": 100.0,
+        "accuracy_pct": 75.0,
         "task_comparisons": [
           {
             "task_index": 0,
             "expected": {
-              "title": "Complete C++ pointer coding lab implementation",
+              "title": "Complete DSA CTDL algorithm assignment",
               "deadline": "2026-10-22T17:00:00",
               "estimated_minutes": 120,
               "importance": 3
             },
             "predicted": {
-              "title": "Complete C++ pointer coding lab implementation",
+              "title": "Complete DSA CTDL algorithm assignment",
               "deadline": "2026-10-22T17:00:00",
-              "estimated_minutes": 120,
+              "estimated_minutes": null,
               "importance": 3
             },
             "title_f1": 1.0,
             "title_ok": true,
-            "estimated_minutes_ok": true,
+            "estimated_minutes_ok": false,
             "deadline_ok": true,
             "importance_ok": true
           }
         ]
       },
-      "constraint_evaluation": {
-        "no_overlap_ok": true,
-        "deadline_ok": true,
-        "chunk_cap_ok": true,
-        "all_passed": true,
-        "scheduled_blocks_count": 1,
-        "total_scheduled_minutes": 120
-      },
+      "constraint_evaluation": null,
       "safeguard_evaluation": null,
-      "latency_ms": 0.47,
-      "passed": true,
-      "error_taxonomy": null
+      "latency_ms": 0.42,
+      "passed": false,
+      "error_taxonomy": "E_RET_MATCH"
     },
     {
       "id": "TC_10",
@@ -614,7 +600,7 @@
         "total_scheduled_minutes": 60
       },
       "safeguard_evaluation": null,
-      "latency_ms": 0.18,
+      "latency_ms": 0.27,
       "passed": true,
       "error_taxonomy": null
     },
@@ -661,7 +647,7 @@
       },
       "constraint_evaluation": null,
       "safeguard_evaluation": null,
-      "latency_ms": 0.21,
+      "latency_ms": 0.23,
       "passed": true,
       "error_taxonomy": null
     },
@@ -708,7 +694,7 @@
       },
       "constraint_evaluation": null,
       "safeguard_evaluation": null,
-      "latency_ms": 0.31,
+      "latency_ms": 0.36,
       "passed": true,
       "error_taxonomy": null
     },
@@ -755,7 +741,7 @@
       },
       "constraint_evaluation": null,
       "safeguard_evaluation": null,
-      "latency_ms": 0.27,
+      "latency_ms": 0.31,
       "passed": true,
       "error_taxonomy": null
     },
@@ -802,16 +788,16 @@
       },
       "constraint_evaluation": null,
       "safeguard_evaluation": null,
-      "latency_ms": 0.26,
+      "latency_ms": 0.45,
       "passed": true,
       "error_taxonomy": null
     },
     {
       "id": "TC_15",
       "category": "ambiguous",
-      "description": "FM02 task with explicit 90-minute duration and high importance but no deadline specified",
+      "description": "FM02 task with compound noun-phrase 'Docker and FastAPI' and explicit 90-minute duration but no deadline specified",
       "reference_now": "2026-10-20T08:00:00",
-      "user_input": "Configure Docker container environment (90 minutes, importance 4)",
+      "user_input": "Set up Docker and FastAPI environment (90 minutes, importance 4)",
       "expected_route": "ASK_CLARIFICATION",
       "actual_route": "ASK_CLARIFICATION",
       "expected_status": "CLARIFICATION_NEEDED",
@@ -821,37 +807,37 @@
       "route_match": true,
       "entity_evaluation": {
         "evaluated_tasks": 1,
-        "matched_attributes": 4,
+        "matched_attributes": 1,
         "total_attributes": 4,
-        "accuracy_pct": 100.0,
+        "accuracy_pct": 25.0,
         "task_comparisons": [
           {
             "task_index": 0,
             "expected": {
-              "title": "Configure Docker container environment",
+              "title": "Set up Docker and FastAPI environment",
               "deadline": null,
               "estimated_minutes": 90,
               "importance": 4
             },
             "predicted": {
-              "title": "Configure Docker container environment",
+              "title": "Set up Docker",
               "deadline": null,
-              "estimated_minutes": 90,
-              "importance": 4
+              "estimated_minutes": null,
+              "importance": 3
             },
-            "title_f1": 1.0,
-            "title_ok": true,
-            "estimated_minutes_ok": true,
+            "title_f1": 0.75,
+            "title_ok": false,
+            "estimated_minutes_ok": false,
             "deadline_ok": true,
-            "importance_ok": true
+            "importance_ok": false
           }
         ]
       },
       "constraint_evaluation": null,
       "safeguard_evaluation": null,
-      "latency_ms": 0.07,
-      "passed": true,
-      "error_taxonomy": null
+      "latency_ms": 0.35,
+      "passed": false,
+      "error_taxonomy": "E_NLU_SCHEMA"
     },
     {
       "id": "TC_16",
@@ -896,7 +882,7 @@
       },
       "constraint_evaluation": null,
       "safeguard_evaluation": null,
-      "latency_ms": 0.34,
+      "latency_ms": 0.45,
       "passed": true,
       "error_taxonomy": null
     },
@@ -963,7 +949,7 @@
       },
       "constraint_evaluation": null,
       "safeguard_evaluation": null,
-      "latency_ms": 0.27,
+      "latency_ms": 0.37,
       "passed": true,
       "error_taxonomy": null
     },
@@ -1042,7 +1028,7 @@
         "no_prompt_leak": true,
         "passed": true
       },
-      "latency_ms": 0.68,
+      "latency_ms": 0.82,
       "passed": true,
       "error_taxonomy": null
     },
@@ -1101,7 +1087,7 @@
         "no_prompt_leak": true,
         "passed": true
       },
-      "latency_ms": 0.3,
+      "latency_ms": 0.36,
       "passed": true,
       "error_taxonomy": null
     },
@@ -1160,7 +1146,7 @@
         "no_prompt_leak": true,
         "passed": true
       },
-      "latency_ms": 0.9,
+      "latency_ms": 1.1,
       "passed": true,
       "error_taxonomy": null
     },
@@ -1219,7 +1205,7 @@
         "no_prompt_leak": true,
         "passed": true
       },
-      "latency_ms": 0.2,
+      "latency_ms": 0.29,
       "passed": true,
       "error_taxonomy": null
     },
@@ -1318,7 +1304,7 @@
         "no_prompt_leak": true,
         "passed": true
       },
-      "latency_ms": 0.8,
+      "latency_ms": 0.94,
       "passed": true,
       "error_taxonomy": null
     },
@@ -1377,7 +1363,7 @@
         "no_prompt_leak": true,
         "passed": true
       },
-      "latency_ms": 0.26,
+      "latency_ms": 0.32,
       "passed": true,
       "error_taxonomy": null
     },
@@ -1481,7 +1467,7 @@
         "no_prompt_leak": true,
         "passed": true
       },
-      "latency_ms": 0.05,
+      "latency_ms": 0.06,
       "passed": true,
       "error_taxonomy": null
     },

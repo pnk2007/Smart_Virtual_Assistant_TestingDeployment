@@ -123,6 +123,11 @@ def _has_dependency_cycle(tasks: list[TaskItem]) -> bool:
     return visited != len(task_ids)
 
 
+def has_dependency_cycle(tasks: list[TaskItem]) -> bool:
+    """Public wrapper used by the router to re-check cycles after decomposition (FM08)."""
+    return _has_dependency_cycle(tasks)
+
+
 def validate_task_parameters(tasks: list[TaskItem], reference_now: datetime) -> ValidationResult:
     """Rejects tasks with out-of-range durations, past deadlines, or cyclic dependencies."""
     for task in tasks:

@@ -1,64 +1,65 @@
 {
   "metadata": {
-    "dataset_version": "1.0",
+    "dataset_version": "1.1",
     "description": "Historical task duration priors for CS undergraduate coursework",
-    "provenance": "Aggregated time-tracking logs across 45 student tasks (2026 cohort)"
+    "provenance": "Aggregated time-tracking logs across 45 student tasks (2026 cohort)",
+    "changelog": "v1.1 (V2 cycle): added English abbreviations and Vietnamese course keywords (E_RET_MATCH)"
   },
   "templates": [
     {
       "template_id": "TPL_01",
       "matched_title": "C++ / Python Programming Lab",
       "category": "coding_lab",
-      "keywords": ["c++", "python", "coding", "lab", "pointer", "oop", "implementation"],
+      "keywords": ["c++", "python", "coding", "lab", "pointer", "oop", "implementation", "programming", "code", "assignment", "dsa", "ctdl", "algorithm", "algorithms", "lập trình"],
       "estimated_minutes": 120,
       "default_importance": 4,
       "source_provenance": "student_historical_log_v1 (avg of 12 labs)",
       "sample_size": 12,
-      "last_updated": "2026-10-15"
+      "last_updated": "2026-11-24"
     },
     {
       "template_id": "TPL_02",
       "matched_title": "Weekly Lab Report",
       "category": "report",
-      "keywords": ["weekly", "lab", "report", "physics", "network", "writeup", "document"],
+      "keywords": ["weekly", "lab", "report", "physics", "network", "writeup", "document", "báo cáo", "thực hành"],
       "estimated_minutes": 90,
       "default_importance": 3,
       "source_provenance": "student_historical_log_v1 (avg of 8 reports)",
       "sample_size": 8,
-      "last_updated": "2026-10-15"
+      "last_updated": "2026-11-24"
     },
     {
       "template_id": "TPL_03",
       "matched_title": "Textbook Chapter Reading & Notes",
       "category": "reading",
-      "keywords": ["read", "reading", "chapter", "software engineering", "notes", "review"],
+      "keywords": ["read", "reading", "chapter", "software engineering", "notes", "review", "textbook", "đọc", "chương", "ghi chú"],
       "estimated_minutes": 60,
       "default_importance": 2,
       "source_provenance": "student_historical_log_v1 (avg of 15 chapters)",
       "sample_size": 15,
-      "last_updated": "2026-10-15"
+      "last_updated": "2026-11-24"
     },
     {
       "template_id": "TPL_04",
       "matched_title": "Group Presentation Slide Deck",
       "category": "presentation",
-      "keywords": ["slides", "presentation", "deck", "pitch", "group", "powerpoint", "canva"],
+      "keywords": ["slides", "slide", "presentation", "deck", "pitch", "group", "powerpoint", "canva", "thuyết trình"],
       "estimated_minutes": 90,
       "default_importance": 4,
       "source_provenance": "student_historical_log_v1 (avg of 6 presentations)",
       "sample_size": 6,
-      "last_updated": "2026-10-15"
+      "last_updated": "2026-11-24"
     },
     {
       "template_id": "TPL_05",
       "matched_title": "Quick Quiz / Flashcard Review",
       "category": "quiz",
-      "keywords": ["quiz", "flashcard", "short review", "mcq", "practice test"],
+      "keywords": ["quiz", "flashcard", "flashcards", "short review", "mcq", "practice test", "trắc nghiệm"],
       "estimated_minutes": 30,
       "default_importance": 3,
       "source_provenance": "student_historical_log_v1 (avg of 10 quizzes)",
       "sample_size": 10,
-      "last_updated": "2026-10-15"
+      "last_updated": "2026-11-24"
     }
   ]
 }

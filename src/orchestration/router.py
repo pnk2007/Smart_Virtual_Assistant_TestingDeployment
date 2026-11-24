@@ -26,6 +26,7 @@ from src.capabilities.llm_decomposer import decompose_large_task, parse_user_req
 from src.capabilities.retrieval import RetrievalEngine
 from src.capabilities.scheduler import calculate_priority_score, schedule_tasks
 from src.safety.guardrails import (
+    has_dependency_cycle,
     validate_raw_input,
     validate_task_parameters,
     verify_zero_conflict,
@@ -51,6 +52,7 @@ ERR_INVALID_TASK_PARAMETERS: str = "ERR_INVALID_TASK_PARAMETERS"
 WARN_LLM_FALLBACK_TRIGGERED: str = "WARN_LLM_TIMEOUT_FALLBACK_TRIGGERED"
 ERR_DATA_SOURCE_UNAVAILABLE: str = "ERR_DATA_SOURCE_UNAVAILABLE"
 ERR_SOLVER_FAILURE: str = "ERR_SOLVER_FAILURE"
+ERR_CYCLIC_DEPENDENCY: str = "ERR_CYCLIC_DEPENDENCY"
 
 CLARIFICATION_FIELDS_ALL: list[str] = ["tasks", "deadline", "estimated_minutes"]
 
@@ -83,6 +85,21 @@ def _fallback_response(
         extracted_tasks=extracted_tasks or [],
         template_matches=template_matches or [],
         error_code=error_code,
+    )
+
+
+def _cycle_rejection(
+    tasks: list[TaskItem],
+    template_matches: list[TemplateMatch],
+) -> OrchestratorResponse:
+    """FM08: cyclic dependencies are invalid input, never an overload or a fallback."""
+    return OrchestratorResponse(
+        route="REJECT_INVALID_INPUT",
+        status="REJECTED",
+        message="Cyclic dependency detected between tasks; please remove the circular 'after' constraint.",
+        extracted_tasks=tasks,
+        template_matches=template_matches,
+        error_code=ERR_CYCLIC_DEPENDENCY,
     )
 
 
@@ -223,6 +240,10 @@ def process_request(
     for task in ready_tasks:
         task.priority_score = calculate_priority_score(task, reference_now)
 
+    # FM08 re-check: decomposition rewires dependencies, so verify the final DAG before solving.
+    if has_dependency_cycle(ready_tasks):
+        return _cycle_rejection(ready_tasks, template_matches)
+
     # -----------------------------------------------------------------
     # Step 6 (R2 + FM09): Deterministic scheduling over a 7-day horizon.
     # -----------------------------------------------------------------
@@ -246,6 +267,10 @@ def process_request(
             extracted_tasks=ready_tasks,
             template_matches=template_matches,
         )
+
+    # The solver reports cycles as an OVERLOAD result; never let that surface as OVERLOAD_WARNING.
+    if ERR_CYCLIC_DEPENDENCY in (schedule_result.explanation or ""):
+        return _cycle_rejection(ready_tasks, template_matches)
 
     # -----------------------------------------------------------------
     # Step 7 (FM08): Post-condition - zero overlap with hard FixedSlots.
