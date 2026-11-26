@@ -362,9 +362,84 @@ function attachCardHoverGlow(cardNode) {
   });
 }
 
-// ---------------- Click-to-Pin & Mark-Done Block Popover ----------------
+// ---------------- Click-to-Pin & Mark-Done Block Popover (Smart Viewport-Aware Positioning) ----------------
+let activeAnchorCardEl = null;
+
+function positionBlockPopover(pop, cardEl) {
+  if (!pop || !cardEl) return;
+
+  // Ensure popover is attached directly to document.body so parent overflow never clips it
+  if (pop.parentElement !== document.body) {
+    document.body.appendChild(pop);
+  }
+
+  // Temporarily make measurable without visual flicker
+  pop.style.visibility = "hidden";
+  pop.style.display = "block";
+  pop.hidden = false;
+
+  const popRect = pop.getBoundingClientRect();
+  const cardRect = cardEl.getBoundingClientRect();
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+
+  const spaceBelow = vh - cardRect.bottom - 12;
+  const spaceAbove = cardRect.top - 12;
+
+  let top;
+  let placement = "bottom";
+
+  if (spaceBelow < popRect.height && spaceAbove >= popRect.height) {
+    // Auto-flip upward above the clicked card
+    top = cardRect.top - popRect.height - 8;
+    placement = "top";
+    pop.style.transformOrigin = "bottom center";
+  } else if (spaceBelow >= popRect.height) {
+    // Default downward below the card
+    top = cardRect.bottom + 8;
+    placement = "bottom";
+    pop.style.transformOrigin = "top center";
+  } else {
+    // Very short viewport fallback: prefer side with more room and clamp within [12, vh - popRect.height - 12]
+    if (spaceAbove > spaceBelow) {
+      top = cardRect.top - popRect.height - 8;
+      placement = "top";
+      pop.style.transformOrigin = "bottom center";
+    } else {
+      top = cardRect.bottom + 8;
+      placement = "bottom";
+      pop.style.transformOrigin = "top center";
+    }
+    top = Math.max(12, Math.min(top, vh - popRect.height - 12));
+  }
+
+  // Final safety vertical clamp so neither top nor bottom edge can ever clip
+  top = Math.max(12, Math.min(top, Math.max(12, vh - popRect.height - 12)));
+
+  // Horizontal clamping within a 16px viewport margin
+  let left = cardRect.left;
+  left = Math.max(16, Math.min(left, Math.max(16, vw - popRect.width - 16)));
+
+  pop.dataset.placement = placement;
+  pop.style.top = `${Math.round(top)}px`;
+  pop.style.left = `${Math.round(left)}px`;
+  pop.style.display = "";
+  pop.style.visibility = "visible";
+}
+
+function closeBlockPopover() {
+  const pop = $("#block-popover");
+  if (pop) {
+    pop.hidden = true;
+  }
+  activeAnchorCardEl = null;
+}
+
 function openBlockPopover(item, event) {
+  event.stopPropagation();
   state.selectedBlock = item;
+  activeAnchorCardEl = event.currentTarget;
+
   const pop = $("#block-popover");
   $("#popover-time").textContent = formatTimeRange(item.start_time, item.end_time);
   $("#popover-title").textContent = item.title;
@@ -376,12 +451,7 @@ function openBlockPopover(item, event) {
   pEl.className = pInfo.cls;
   pEl.textContent = pInfo.label;
 
-  pop.hidden = false;
-  const rect = event.currentTarget.getBoundingClientRect();
-  const top = Math.min(window.innerHeight - 220, Math.max(58, rect.bottom + 6));
-  const left = Math.min(window.innerWidth - 315, Math.max(16, rect.left));
-  pop.style.top = `${top}px`;
-  pop.style.left = `${left}px`;
+  positionBlockPopover(pop, activeAnchorCardEl);
 }
 
 function renderTimetable() {
@@ -689,13 +759,47 @@ async function initPlanner() {
 
   // Popover Pin & Complete actions
   $("#popover-close-btn").addEventListener("click", () => {
-    $("#block-popover").hidden = true;
+    closeBlockPopover();
+  });
+
+  // Reposition or dismiss active popover on window resize, scroll, or outside click
+  window.addEventListener("resize", () => {
+    const pop = $("#block-popover");
+    if (pop && !pop.hidden && activeAnchorCardEl && document.body.contains(activeAnchorCardEl)) {
+      positionBlockPopover(pop, activeAnchorCardEl);
+    } else {
+      closeBlockPopover();
+    }
+  });
+
+  window.addEventListener(
+    "scroll",
+    (e) => {
+      const pop = $("#block-popover");
+      if (!pop || pop.hidden) return;
+      // Ignore internal scroll inside the popover itself
+      if (e.target === pop || pop.contains(e.target)) return;
+      if (activeAnchorCardEl && document.body.contains(activeAnchorCardEl)) {
+        positionBlockPopover(pop, activeAnchorCardEl);
+      } else {
+        closeBlockPopover();
+      }
+    },
+    { passive: true, capture: true },
+  );
+
+  document.addEventListener("click", (e) => {
+    const pop = $("#block-popover");
+    if (!pop || pop.hidden) return;
+    if (!pop.contains(e.target) && (!activeAnchorCardEl || !activeAnchorCardEl.contains(e.target))) {
+      closeBlockPopover();
+    }
   });
 
   $("#popover-pin-btn").addEventListener("click", async () => {
     const blk = state.selectedBlock;
     if (!blk) return;
-    $("#block-popover").hidden = true;
+    closeBlockPopover();
     await fetchJson("/api/block/pin", {
       method: "POST",
       body: JSON.stringify({
@@ -715,7 +819,7 @@ async function initPlanner() {
   $("#popover-complete-btn").addEventListener("click", async () => {
     const blk = state.selectedBlock;
     if (!blk) return;
-    $("#block-popover").hidden = true;
+    closeBlockPopover();
     await fetchJson("/api/block/complete", {
       method: "POST",
       body: JSON.stringify({

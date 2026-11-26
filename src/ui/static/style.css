@@ -993,10 +993,23 @@ h1, h2, h3, p {
 }
 
 /* ---------------- Click-to-Pin & Mark-Done Floating Glassy Popover ---------------- */
+@keyframes slideUpPopover {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 .notion-popover {
   position: fixed;
-  z-index: 60;
+  z-index: 9999;
   width: 295px;
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
   background: var(--popover-glass-bg);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
@@ -1004,7 +1017,13 @@ h1, h2, h3, p {
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-popover);
   padding: 12px 14px;
+  transform-origin: top center;
   animation: slideDownCallout 180ms var(--ease-snappy);
+}
+
+.notion-popover[data-placement="top"] {
+  transform-origin: bottom center;
+  animation: slideUpPopover 180ms var(--ease-snappy);
 }
 
 .popover-header {
