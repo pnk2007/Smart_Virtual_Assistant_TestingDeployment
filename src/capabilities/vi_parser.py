@@ -385,6 +385,8 @@ def _resolve_deadline(tokens: list[_Token], folded: str, now: datetime) -> Optio
     if clock is not None:
         hour, minute = clock.value
         hour = _apply_period(hour, period)
+    elif period is None and not re.search(r"\b(?:truoc|han|han chot|tre nhat|cho den|den)\b", folded):
+        hour, minute = (21, 0)
     else:
         hour, minute = PERIOD_DEFAULT_TIME.get(period, DEFAULT_DEADLINE_TIME)
 
@@ -739,7 +741,7 @@ def _resolve_refs(parsed: list[_ParsedSegment], folded_full: str) -> list[list[i
 
 def parse_vietnamese_request(user_input: str, reference_now: datetime) -> ParsedRequest:
     """Parses a Vietnamese request (diacritics optional) into an intent and a list of TaskItem."""
-    src = unicodedata.normalize("NFC", user_input or "")
+    src = unicodedata.normalize("NFC", (user_input or "").strip().strip("\"'“”‘’").strip())
     folded = fold(src)
     intent = classify_intent(src)
     if not src.strip():

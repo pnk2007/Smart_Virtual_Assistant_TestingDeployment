@@ -7,7 +7,7 @@ from typing import Literal, Optional
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field, ValidationError
 
-from src.capabilities.vi_parser import classify_intent, looks_vietnamese, parse_vietnamese_request
+from src.capabilities.vi_parser import classify_intent, fold, looks_vietnamese, parse_vietnamese_request
 from src.schemas import TaskItem
 
 try:
@@ -184,45 +184,141 @@ def _extract_clock_time(text: str) -> Optional[tuple[int, int]]:
     return None
 
 
-# A clause "carries task metadata" if it states a duration, importance, or deadline.
+# A clause "carries task metadata" if it states a duration, importance, or deadline (checked on folded text).
+_FOLDED_DURATION_PATTERN = r"-?\d+(?:\.\d+)?\s*(?:minutes?|mins?|phut|m\b|hours?|hrs?|tieng|gio|h\b)"
+_FOLDED_REL_DAY = (
+    r"(?:today|tonight|tomorrow|yesterday|this\s+weekend|weekend"
+    r"|hom\s+nay|ngay\s+mai|toi\s+nay|toi\s+mai|sang\s+mai|chieu\s+mai|hom\s+qua|cuoi\s+tuan)"
+)
+_FOLDED_WEEKDAY = (
+    r"(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday"
+    r"|mon|tues?|wed|thu(?:rs?)?|fri|sat|sun"
+    r"|thu\s+(?:hai|ba|tu|nam|sau|bay|[2-7])\b|chu\s+nhat)"
+)
+
 _TASK_METADATA_RE = re.compile(
-    rf"{_DURATION_TOKEN_PATTERN}"
+    rf"{_FOLDED_DURATION_PATTERN}"
     rf"|importance\s*\d"
-    rf"|\b(?:by|due|before|until)\b"
-    rf"|\b{_REL_DAY}\b"
-    rf"|\b{_WEEKDAY_FULL}\b",
+    rf"|\b(?:by|due|before|until|truoc|han\s+chot|han)\b"
+    rf"|\b{_FOLDED_REL_DAY}\b"
+    rf"|\b{_FOLDED_WEEKDAY}\b",
+    re.IGNORECASE,
+)
+
+# Modifiers that belong to the previous task rather than starting a new task after a comma.
+_TRAILING_MODIFIER_ONLY_RE = re.compile(
+    r"^\s*(?:uu\s+tien|muc\s+do|quan\s+trong|rat\s+gap|cuc\s+gap|gap\b|khong\s+gap|khong\s+chia|lien\s+mot\s+mach"
+    r"|importance\s*\d|priority\b|high\s+priority|low\s+priority|medium\s+priority)",
+    re.IGNORECASE,
+)
+
+# Action verbs / pronouns that introduce an independent task clause even if its duration/deadline is at the end.
+_TASK_CLAUSE_START_RE = re.compile(
+    r"^\s*(?:i\s+(?:need|want|have|must|should)|minh\s+(?:can|muon|phai)|toi\s+(?:can|muon|phai)"
+    r"|finish|prepare|study|review|write|read|complete|do|go\s+to|go\b|work\s+on|practice|solve|build"
+    r"|di\s+cho|di\s+sieu\s+thi|lam\b|on\b|doc\b|viet\b|hoan\s+thanh|chuan\s+bi)\b",
+    re.IGNORECASE,
+)
+
+
+def _strip_outer_quotes(text: str) -> str:
+    """Strips wrapping straight or smart quotation marks from user input or individual clauses."""
+    cleaned = (text or "").strip()
+    while len(cleaned) >= 2 and cleaned[0] in "\"'“”‘’" and cleaned[-1] in "\"'“”‘’":
+        cleaned = cleaned[1:-1].strip()
+    return cleaned.strip("\"'“”‘’").strip()
+
+
+def _split_outside_parens(text: str, sep_pattern: re.Pattern) -> list[tuple[str, str]]:
+    """
+    Splits `text` on matches of `sep_pattern` (evaluated on `fold(text)`) that occur at
+    parenthesis depth 0. Returns a list of (piece, connector_before_next_piece) pairs.
+    """
+    folded = fold(text)
+    depth = 0
+    paren_depth_at: list[int] = []
+    for ch in text:
+        if ch in "([":
+            depth += 1
+        elif ch in ")]" and depth > 0:
+            depth -= 1
+        paren_depth_at.append(depth)
+
+    results: list[tuple[str, str]] = []
+    cursor = 0
+    for m in sep_pattern.finditer(folded):
+        if m.start() < len(paren_depth_at) and paren_depth_at[m.start()] > 0:
+            continue
+        piece = text[cursor:m.start()]
+        connector = text[m.start():m.end()]
+        results.append((piece, connector))
+        cursor = m.end()
+    results.append((text[cursor:], ""))
+    return results
+
+
+_CLAUSE_CONNECTOR_RE = re.compile(
+    r",\s*\b(?:and|then|plus|also|va|roi|sau\s+do)\b"
+    r"|\b(?:and|then|plus|also|va|roi|sau\s+do)\b"
+    r"|,+"
+    ,
     re.IGNORECASE,
 )
 
 
 def _split_task_clauses(user_input: str) -> list[str]:
     """
-    Splits a request into one clause per task (V2 fix for E_NLU_SCHEMA).
+    Splits a compound bilingual request into one clause per task (V5 Problem 1).
 
-    ';' and newlines always separate tasks. 'and' / 'then' only separate tasks when the
-    text before them already carries its own duration/deadline/importance; otherwise the
-    conjunction belongs to a noun phrase ("Set up Docker and FastAPI environment (90 minutes)")
-    and the fragments are kept together.
+    ';' and newlines always separate tasks.
+    ',', 'and', 'và', 'rồi', 'sau đó', 'plus', 'also', 'then' (outside parentheses)
+    separate tasks when the left side already carries task metadata (duration, deadline,
+    or relative date like 'ngày mai') AND the right side also carries task metadata or
+    starts a new task clause (while keeping course/tool noun phrases like
+    'Docker and FastAPI' or trailing priority modifiers like ', ưu tiên cao' intact).
     """
+    cleaned_input = _strip_outer_quotes(user_input)
+    if not cleaned_input:
+        return []
+
     clauses: list[str] = []
-    for segment in re.split(r"(?:;|\n)+", user_input):
-        segment = segment.strip()
+    for raw_seg in re.split(r"(?:;|\n)+", cleaned_input):
+        segment = _strip_outer_quotes(raw_seg)
         if not segment:
             continue
-        pieces = re.split(r"\b(and|then)\b", segment, flags=re.IGNORECASE)
-        pending = pieces[0].strip()
-        for connector, fragment in zip(pieces[1::2], pieces[2::2]):
-            fragment = fragment.strip()
+
+        parts = _split_outside_parens(segment, _CLAUSE_CONNECTOR_RE)
+        pending = parts[0][0].strip()
+
+        for idx in range(len(parts) - 1):
+            connector = parts[idx][1]
+            fragment = parts[idx + 1][0].strip()
             if not fragment:
                 continue
-            if pending and _TASK_METADATA_RE.search(pending):
-                clauses.append(pending)
+
+            folded_pending = fold(pending)
+            folded_fragment = fold(fragment)
+            left_has_meta = bool(_TASK_METADATA_RE.search(folded_pending))
+            right_is_modifier = bool(_TRAILING_MODIFIER_ONLY_RE.search(folded_fragment))
+            right_is_task = (
+                not right_is_modifier
+                and (
+                    bool(_TASK_METADATA_RE.search(folded_fragment))
+                    or bool(_TASK_CLAUSE_START_RE.search(folded_fragment))
+                )
+            )
+
+            if pending and left_has_meta and right_is_task:
+                clauses.append(_strip_outer_quotes(pending))
                 pending = fragment
             else:
-                pending = f"{pending} {connector} {fragment}".strip() if pending else fragment
+                sep_str = connector if connector.startswith(",") else f" {connector.strip()} "
+                pending = f"{pending}{sep_str}{fragment}".strip() if pending else fragment
+
         if pending:
-            clauses.append(pending)
-    return clauses
+            clauses.append(_strip_outer_quotes(pending))
+
+    return [c for c in clauses if c]
 
 
 def _regex_fallback_parse(user_input: str, reference_now: datetime) -> list[TaskItem]:
@@ -236,7 +332,11 @@ def _regex_fallback_parse(user_input: str, reference_now: datetime) -> list[Task
     clauses = _split_task_clauses(user_input)
     extracted_tasks: list[TaskItem] = []
 
-    for idx, clause in enumerate(clauses, start=1):
+    for idx, raw_clause in enumerate(clauses, start=1):
+        clause = _strip_outer_quotes(raw_clause)
+        if not clause:
+            continue
+
         # 1. Extract duration in minutes or hours (including negative numbers for R7 validation)
         #    Ignore "in X hours" relative deadline phrases when scanning for duration.
         clause_without_in_hours = re.sub(_IN_HOURS_PATTERN, " ", clause, flags=re.IGNORECASE)
@@ -251,17 +351,17 @@ def _regex_fallback_parse(user_input: str, reference_now: datetime) -> list[Task
         # 2. Extract relative deadline ("tomorrow", "today", "tonight", "yesterday", "this weekend", "in X hours")
         deadline: Optional[datetime] = None
         lower_clause = clause.lower()
-        folded_clause = re.sub(r"\s+", " ", lower_clause)
+        folded_clause = re.sub(r"\s+", " ", fold(clause))
 
         # Smart Default Time-of-Day: 21:00 (9:00 PM) when a date is specified without a clock time,
         # or period-specific defaults (morning=12:00, afternoon=17:00, evening=21:00, tonight=22:00).
         if "tonight" in lower_clause or "toi nay" in folded_clause:
             hour, minute = 22, 0
-        elif "morning" in lower_clause:
+        elif "morning" in lower_clause or "sang " in folded_clause:
             hour, minute = 12, 0
-        elif "afternoon" in lower_clause:
+        elif "afternoon" in lower_clause or "chieu " in folded_clause:
             hour, minute = 17, 0
-        elif "evening" in lower_clause or "night" in lower_clause:
+        elif "evening" in lower_clause or "night" in lower_clause or "toi " in folded_clause:
             hour, minute = 21, 0
         else:
             hour, minute = 21, 0
@@ -281,7 +381,7 @@ def _regex_fallback_parse(user_input: str, reference_now: datetime) -> list[Task
         elif "yesterday" in lower_clause or "hom qua" in folded_clause:
             base_date = reference_now - timedelta(days=1)
             deadline = base_date.replace(hour=hour, minute=minute, second=0, microsecond=0)
-        elif "tomorrow" in lower_clause or "ngay mai" in folded_clause:
+        elif "tomorrow" in lower_clause or "ngay mai" in folded_clause or "toi mai" in folded_clause:
             base_date = reference_now + timedelta(days=1)
             deadline = base_date.replace(hour=hour, minute=minute, second=0, microsecond=0)
         elif any(k in folded_clause for k in ("today", "tonight", "hom nay", "toi nay")):
@@ -301,8 +401,12 @@ def _regex_fallback_parse(user_input: str, reference_now: datetime) -> list[Task
             for day_name, day_idx in weekdays:
                 if re.search(rf"\b{day_name}\b", lower_clause):
                     days_ahead = (day_idx - reference_now.weekday()) % 7
-                    if days_ahead == 0 or re.search(rf"\bnext\s+{day_name}\b", lower_clause):
+                    if re.search(rf"\bnext\s+{day_name}\b", lower_clause):
                         days_ahead = days_ahead + 7 if days_ahead == 0 else days_ahead
+                    elif days_ahead == 0:
+                        same_day_target = reference_now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+                        if same_day_target <= reference_now:
+                            days_ahead = 7
                     target_date = reference_now + timedelta(days=days_ahead)
                     deadline = target_date.replace(hour=hour, minute=minute, second=0, microsecond=0)
                     break
@@ -332,16 +436,31 @@ def _regex_fallback_parse(user_input: str, reference_now: datetime) -> list[Task
         # durations ("for 2 hours") that were already captured in structured fields.
         for pattern in _TITLE_NOISE_PATTERNS:
             title_source = re.sub(pattern, " ", title_source, flags=re.IGNORECASE)
+        # Also strip Vietnamese relative-day suffixes if present in a mixed clause
+        title_source = re.sub(
+            r"\b(?:ngày\s+mai|ngay\s+mai|hôm\s+nay|hom\s+nay|tối\s+nay|toi\s+nay|cuối\s+tuần|cuoi\s+tuan)\b",
+            " ",
+            title_source,
+            flags=re.IGNORECASE,
+        )
         cleaned_title = re.sub(
-            r"\b(i need to|schedule|add task:?|finish|prepare for|by tomorrow.*|due.*|importance\s*\d|\(-?\d+.*?\))\b",
+            r"\b(i\s+need\s+to|i\s+need|i\s+want\s+to|i\s+have\s+to|schedule|add\s+task:?|finish|prepare\s+for|by\s+tomorrow.*|due.*|importance\s*\d|\(-?\d+.*?\))\b",
             "",
             title_source,
             flags=re.IGNORECASE,
         )
+        cleaned_title = re.sub(r"^\s*(?:for|to)\s+", "", cleaned_title, flags=re.IGNORECASE)
         cleaned_title = re.sub(r"^\s*(?:my|the|a|an)\s+", "", cleaned_title, flags=re.IGNORECASE)
-        cleaned_title = re.sub(r"\s{2,}", " ", cleaned_title).strip(" ,.-:")
+        cleaned_title = re.sub(r"\s{2,}", " ", cleaned_title).strip(" ,.-:\"'“”‘’")
         if not cleaned_title:
             cleaned_title = f"Task {idx}"
+
+        provenance: Optional[str] = "user_explicit" if est_minutes is not None else None
+        if est_minutes is None and deadline is not None:
+            folded_title = fold(cleaned_title)
+            if any(p in folded_title for p in ("di cho", "sieu thi", "grocery", "shopping", "errand", "laundry")):
+                est_minutes = 45
+                provenance = "smart_heuristic_estimate"
 
         extracted_tasks.append(
             TaskItem(
@@ -350,7 +469,7 @@ def _regex_fallback_parse(user_input: str, reference_now: datetime) -> list[Task
                 deadline=deadline,
                 estimated_minutes=est_minutes,
                 importance=importance,
-                duration_provenance="user_explicit" if est_minutes is not None else None,
+                duration_provenance=provenance,
             )
         )
 
@@ -488,18 +607,44 @@ class ParseResult:
 # "Prepare slide thuyết trình for group project by Thursday at 18:00" keeps a Vietnamese topic but an
 # English frame, so the English parser must read its deadline (teammates' TC_06).
 _ENGLISH_FRAME_RE = re.compile(
-    rf"\b(?:by|due|until)\s+(?:the\s+)?(?:{_REL_DAY}|(?:this\s+|next\s+|coming\s+)?{_WEEKDAY_ANY})\b"
+    rf"\b(?:by|due|before|until)\s+(?:the\s+)?(?:{_REL_DAY}|(?:this\s+|next\s+|coming\s+)?{_WEEKDAY_ANY})\b"
     r"|\b\d+(?:\.\d+)?\s*(?:minutes?|mins?|hours?|hrs?)\b",
     re.IGNORECASE,
 )
 
 
 def _rule_based_parse(user_input: str, reference_now: datetime) -> tuple[str, list[TaskItem]]:
-    """Deterministic parser: Vietnamese rules (diacritics optional) or the English regex parser."""
-    if looks_vietnamese(user_input) and not _ENGLISH_FRAME_RE.search(user_input):
-        parsed = parse_vietnamese_request(user_input, reference_now)
+    """Deterministic parser: Vietnamese rules (diacritics optional), English regex, or per-clause bilingual routing."""
+    cleaned_input = _strip_outer_quotes(user_input)
+    clauses = _split_task_clauses(cleaned_input)
+
+    # Mixed bilingual compound prompt (e.g. "Đi chợ ngày mai, and I need 4 hours for Calculus midterm prep before Friday at 6pm"):
+    # route each independent clause to its own language parser unless the input uses header/DAG constructs.
+    has_vi_clause = any(looks_vietnamese(c) and not _ENGLISH_FRAME_RE.search(c) for c in clauses)
+    has_en_clause = any(_ENGLISH_FRAME_RE.search(c) or not looks_vietnamese(c) for c in clauses)
+    has_dag_or_header = ":" in cleaned_input or bool(re.search(r"\b(?:sau khi|lam sau|viec\s+[a-z0-9]|\(t\d+\))\b", fold(cleaned_input)))
+
+    if len(clauses) > 1 and has_vi_clause and has_en_clause and not has_dag_or_header:
+        combined: list[TaskItem] = []
+        for clause in clauses:
+            if looks_vietnamese(clause) and not _ENGLISH_FRAME_RE.search(clause):
+                sub_tasks = parse_vietnamese_request(clause, reference_now).tasks
+            else:
+                sub_tasks = _regex_fallback_parse(clause, reference_now)
+            for t in sub_tasks:
+                if t.estimated_minutes is None and t.deadline is not None:
+                    if any(p in fold(t.title) for p in ("di cho", "sieu thi", "grocery", "shopping", "errand", "laundry")):
+                        t.estimated_minutes = 45
+                        t.duration_provenance = "smart_heuristic_estimate"
+                combined.append(t)
+        for i, task in enumerate(combined, start=1):
+            task.task_id = f"TSK_{i:02d}"
+        return classify_intent(cleaned_input), combined
+
+    if looks_vietnamese(cleaned_input) and not _ENGLISH_FRAME_RE.search(cleaned_input):
+        parsed = parse_vietnamese_request(cleaned_input, reference_now)
         return parsed.intent, parsed.tasks
-    return classify_intent(user_input), _regex_fallback_parse(user_input, reference_now)
+    return classify_intent(cleaned_input), _regex_fallback_parse(cleaned_input, reference_now)
 
 
 def _is_timeout(exc: BaseException) -> bool:

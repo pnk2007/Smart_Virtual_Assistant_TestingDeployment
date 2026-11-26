@@ -18,6 +18,7 @@ from datetime import date, datetime, time as dt_time, timedelta
 from typing import Dict, List, Literal, Optional, Set, Tuple
 
 # Locked Pydantic data contracts (single source of truth: src/schemas.py).
+from src.capabilities.vi_parser import looks_vietnamese
 from src.schemas import (
     FixedSlot,
     ScheduledBlock,
@@ -540,17 +541,21 @@ class IntervalScheduler:
                 continue
 
             # Placement strategy ladder:
-            # 1. Hard Cap (6h) + Anti-Greedy active
-            # 2. Hard Cap (6h) + Fallback ordinary earliest-slot
-            # 3. Soft Ceiling (8h) when deadline pressure prevents 6h placement
+            # 1. Hard Cap (6h) + Anti-Greedy active + Max 1 chunk/day (balanced multi-day distribution)
+            # 2. Hard Cap (6h) + Anti-Greedy active + Max 2 chunks/day
+            # 3. Hard Cap (6h) + Anti-Greedy active
+            # 4. Hard Cap (6h) + Fallback ordinary earliest-slot
+            # 5. Soft Ceiling (8h) when deadline pressure prevents 6h placement
             attempt_configs = [
-                (self.daily_cap_hard, True),
-                (self.daily_cap_hard, False),
-                (self.daily_cap_soft_ceiling, False),
+                (self.daily_cap_hard, True, 1),
+                (self.daily_cap_hard, True, 2),
+                (self.daily_cap_hard, True, None),
+                (self.daily_cap_hard, False, None),
+                (self.daily_cap_soft_ceiling, False, None),
             ]
 
             placed = False
-            for active_cap, use_anti_greedy in attempt_configs:
+            for active_cap, use_anti_greedy, max_chunks_day in attempt_configs:
                 success, new_blocks, updated_slots, new_daily_mins = (
                     self._try_allocate_task(
                         task=current_task,
@@ -562,6 +567,7 @@ class IntervalScheduler:
                         window_task_tracker=window_task_tracker,
                         active_daily_cap=active_cap,
                         enforce_anti_greedy=use_anti_greedy,
+                        max_chunks_per_day=max_chunks_day,
                     )
                 )
                 if success:
@@ -603,6 +609,7 @@ class IntervalScheduler:
         window_task_tracker: Dict[Tuple[date, str], Set[str]],
         active_daily_cap: int,
         enforce_anti_greedy: bool,
+        max_chunks_per_day: Optional[int] = None,
     ) -> Tuple[bool, List[ScheduledBlock], List[TimeSlot], Dict[date, int]]:
         snapshot_slots = [
             TimeSlot(s.start_time, s.end_time, s.window_type) for s in slots
@@ -611,11 +618,13 @@ class IntervalScheduler:
         snapshot_window = {
             k: set(v) for k, v in window_task_tracker.items()
         }
+        task_chunks_on_day: Dict[date, int] = {}
 
         chunk_durations = _split_into_chunks(task)
         total_chunks = len(chunk_durations)
         temp_blocks: List[ScheduledBlock] = []
         buffer_delta = timedelta(minutes=self.break_duration)
+        part_label = "Buổi" if looks_vietnamese(task.title) else "Part"
 
         for idx, chunk_mins in enumerate(chunk_durations, start=1):
             chunk_allocated = False
@@ -641,6 +650,12 @@ class IntervalScheduler:
                     continue
 
                 slot_day = effective_start.date()
+                if (
+                    max_chunks_per_day is not None
+                    and total_chunks > 1
+                    and task_chunks_on_day.get(slot_day, 0) >= max_chunks_per_day
+                ):
+                    continue
                 used_today = snapshot_daily.get(slot_day, 0)
                 tasks_today = daily_task_counts.get(slot_day, 0)
                 # Part of day used by the anti-greedy rule (same key as the tracker update below).
@@ -681,7 +696,7 @@ class IntervalScheduler:
                     block_title = (
                         task.title
                         if total_chunks == 1
-                        else f"{task.title} (Buổi {idx}/{total_chunks})"
+                        else f"{task.title} ({part_label} {idx}/{total_chunks})"
                     )
 
                     temp_blocks.append(
@@ -697,6 +712,7 @@ class IntervalScheduler:
                     )
 
                     snapshot_daily[slot_day] = used_today + chunk_mins
+                    task_chunks_on_day[slot_day] = task_chunks_on_day.get(slot_day, 0) + 1
                     snapshot_window.setdefault(
                         (slot_day, window_key), set()
                     ).add(task.task_id)
@@ -955,10 +971,11 @@ class BacktrackingSolver:
                         if total_chunks == 1
                         else f"BLK_{task.task_id}_P{idx}"
                     )
+                    part_label = "Buổi" if looks_vietnamese(task.title) else "Part"
                     block_title = (
                         task.title
                         if total_chunks == 1
-                        else f"{task.title} (Buổi {idx}/{total_chunks})"
+                        else f"{task.title} ({part_label} {idx}/{total_chunks})"
                     )
                     temp_blocks.append(
                         ScheduledBlock(

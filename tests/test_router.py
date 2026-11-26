@@ -427,3 +427,45 @@ def test_v3_ui_server_renders_clean_dashboard(tmp_path):
         },
     )
     assert disrupt_res.status_code == 200 and disrupt_res.json()["blocked"] is True
+
+
+def test_v5_compound_bilingual_clause_splitting_and_multiday_parts():
+    """
+    V5 Problem 1: Quoted compound bilingual prompt splits into two distinct tasks
+    ('Đi chợ' = 45m due tomorrow 21:00, 'Calculus midterm prep' = 240m due Friday 18:00),
+    uses '(Part k/3)' for English chunk titles, and distributes the 3 study parts across
+    multiple days rather than cramming all 3 onto a single morning.
+    """
+    prompt = '"Đi chợ ngày mai, and I need 4 hours for Calculus midterm prep before Friday at 6pm"'
+    res = run(prompt)
+
+    assert res.status == "OK", res.message
+    assert len(res.extracted_tasks) == 2
+
+    t1, t2 = res.extracted_tasks
+    assert t1.title == "Đi chợ"
+    assert t1.estimated_minutes == 45
+    assert t1.deadline == datetime(2026, 10, 21, 21, 0)
+
+    assert t2.title == "Calculus midterm prep"
+    assert t2.estimated_minutes == 240
+    assert t2.deadline == datetime(2026, 10, 23, 18, 0)
+
+    assert res.schedule_result is not None
+    blocks = res.schedule_result.scheduled_blocks
+    assert res.schedule_result.total_scheduled_minutes == 285
+
+    calc_blocks = [b for b in blocks if b.task_id == t2.task_id]
+    assert len(calc_blocks) == 3
+    assert [b.title for b in calc_blocks] == [
+        "Calculus midterm prep (Part 1/3)",
+        "Calculus midterm prep (Part 2/3)",
+        "Calculus midterm prep (Part 3/3)",
+    ]
+    # Enforce Part 1 < Part 2 < Part 3 and balanced multi-day distribution
+    assert calc_blocks[0].end_time <= calc_blocks[1].start_time
+    assert calc_blocks[1].end_time <= calc_blocks[2].start_time
+    assert all(b.end_time <= t2.deadline for b in calc_blocks)
+    distinct_days = {b.start_time.date() for b in calc_blocks}
+    assert len(distinct_days) >= 2
+    assert_no_overlap_with_calendar(res)

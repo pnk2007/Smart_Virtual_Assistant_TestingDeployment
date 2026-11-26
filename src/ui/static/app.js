@@ -1,31 +1,52 @@
 /**
- * Smart Study Planner — V4 Notion Consumer Product Frontend
+ * Smart Study Planner — V5 Notion Consumer Product Frontend
  *
- * Pure end-user productivity features:
- *   - Safe DOM creation (textContent only, zero innerHTML)
- *   - 3-Card Weekly Study Overview Strip (Scheduled Study, Open Free Time, Busiest Day)
- *   - 35ms Staggered Card Cascade & Tactile Card Lift
- *   - Shimmer Skeleton Loader while POST /api/schedule runs
- *   - Sliding Segmented View Switcher (Agenda List vs. 7-Day Board)
- *   - Click-to-Pin (POST /api/block/pin) & Mark-Completed (POST /api/block/complete) Block Popover
- *   - "+ Block Busy Time" Quick Modal (POST /api/disrupt)
- *   - Floating Bottom-Right Toast Stack ("Schedule updated", "Time slot pinned", "Task completed", "Exported study_schedule.ics")
+ * Upgrades in V5:
+ *   - Real-Time System Clock Synchronization (live header clock pill, current week auto-anchor, Today badge)
+ *   - Smooth Notion Dark / Light Theme Switcher with View Transitions API & localStorage persistence
+ *   - Smooth animated number count-up on the 3 Weekly Overview metric cards
+ *   - 30ms spring cascade entrance with scale(0.97 -> 1) and radial hover glow
  */
 
-const DEMO_REFERENCE_NOW = "2026-10-26T08:00:00"; // Monday 26 Oct 2026 08:00
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DAILY_LIMIT_HOURS = 6.0;
+const THEME_STORAGE_KEY = "notion_planner_theme";
+
+function pad2(n) {
+  return String(n).padStart(2, "0");
+}
+
+function toLocalDateIso(dt = new Date()) {
+  return `${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}-${pad2(dt.getDate())}`;
+}
+
+function toLocalDateTimeIso(dt = new Date()) {
+  return `${toLocalDateIso(dt)}T${pad2(dt.getHours())}:${pad2(dt.getMinutes())}:${pad2(dt.getSeconds())}`;
+}
+
+function getCurrentWeekMondayIso(dt = new Date()) {
+  const jsDay = dt.getDay(); // 0=Sun..6=Sat
+  const diffToMonday = jsDay === 0 ? -6 : 1 - jsDay;
+  const monday = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate() + diffToMonday);
+  return toLocalDateIso(monday);
+}
 
 const state = {
-  referenceNow: DEMO_REFERENCE_NOW,
-  weekStart: "2026-10-26",
+  referenceNow: null, // null = live real-time clock on every request
+  weekStart: getCurrentWeekMondayIso(),
   viewMode: "agenda", // "agenda" | "grid"
+  theme: "light",
   activeDraftId: null,
   activeProposalId: null,
   selectedBlock: null,
   pinnedBlockIds: new Set(),
   completedBlockIds: new Set(),
   weekData: null,
+  metricValues: {
+    scheduledHours: 0,
+    openFreeHours: 42.0,
+  },
 };
 
 const $ = (sel) => document.querySelector(sel);
@@ -71,10 +92,65 @@ function priorityInfo(importance) {
 function addDaysIso(dateStr, offsetDays) {
   const [y, m, d] = dateStr.split("-").map(Number);
   const dt = new Date(y, m - 1, d + offsetDays);
-  const yy = dt.getFullYear();
-  const mm = String(dt.getMonth() + 1).padStart(2, "0");
-  const dd = String(dt.getDate()).padStart(2, "0");
-  return `${yy}-${mm}-${dd}`;
+  return toLocalDateIso(dt);
+}
+
+function effectiveReferenceNow() {
+  return state.referenceNow || toLocalDateTimeIso(new Date());
+}
+
+// ---------------- Live Header Clock Synchronization ----------------
+function updateLiveClock() {
+  const clockEl = $("#live-clock-text");
+  if (!clockEl) return;
+  const now = new Date();
+  const jsDay = now.getDay();
+  const dayName = DAY_NAMES[jsDay === 0 ? 6 : jsDay - 1];
+  const monthName = SHORT_MONTHS[now.getMonth()];
+  const dayNum = now.getDate();
+  const hh = pad2(now.getHours());
+  const mm = pad2(now.getMinutes());
+  clockEl.textContent = `${dayName}, ${monthName} ${dayNum} • ${hh}:${mm}`;
+}
+
+// ---------------- Smooth Light / Dark Theme Switcher ----------------
+function applyTheme(theme, animate = false) {
+  const nextTheme = theme === "dark" ? "dark" : "light";
+  state.theme = nextTheme;
+
+  const commitDomTheme = () => {
+    document.documentElement.dataset.theme = nextTheme;
+    const labelEl = $("#theme-toggle-label");
+    if (labelEl) {
+      labelEl.textContent = nextTheme === "dark" ? "Light" : "Dark";
+    }
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, nextTheme);
+    } catch (_) {
+      // ignore storage errors in restricted contexts
+    }
+  };
+
+  if (animate && typeof document.startViewTransition === "function") {
+    document.startViewTransition(() => {
+      commitDomTheme();
+    });
+  } else {
+    commitDomTheme();
+  }
+}
+
+function initTheme() {
+  let saved = null;
+  try {
+    saved = localStorage.getItem(THEME_STORAGE_KEY);
+  } catch (_) {
+    saved = null;
+  }
+  if (!saved && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
+    saved = "dark";
+  }
+  applyTheme(saved || "light", false);
 }
 
 async function fetchJson(url, options = {}) {
@@ -89,7 +165,7 @@ async function fetchJson(url, options = {}) {
   return data;
 }
 
-// ---------------- PART 2.5: Floating Toast Notification Stack ----------------
+// ---------------- Floating Toast Notification Stack ----------------
 function showToast(message) {
   const stack = $("#toast-stack");
   if (!stack) return;
@@ -160,7 +236,26 @@ function renderContextualCallout(resp) {
   }
 }
 
-// ---------------- PART 3.1: Weekly Study Overview Strip (3 Notion Metric Cards) ----------------
+// ---------------- Smooth Animated Number Counter on Weekly Overview Cards ----------------
+function animateHoursCounter(node, fromVal, toVal, durationMs = 340) {
+  if (!node) return;
+  if (Math.abs(toVal - fromVal) < 0.05 || typeof window.requestAnimationFrame !== "function") {
+    node.textContent = `${toVal.toFixed(1)} hrs`;
+    return;
+  }
+  const startTime = performance.now();
+  function step(now) {
+    const progress = Math.min(1, (now - startTime) / durationMs);
+    const eased = 1 - Math.pow(1 - progress, 3);
+    const current = fromVal + (toVal - fromVal) * eased;
+    node.textContent = `${current.toFixed(1)} hrs`;
+    if (progress < 1) {
+      window.requestAnimationFrame(step);
+    }
+  }
+  window.requestAnimationFrame(step);
+}
+
 function updateOverviewStrip(days) {
   let totalScheduledMins = 0;
   let busiestDayLabel = "None yet";
@@ -184,16 +279,25 @@ function updateOverviewStrip(days) {
   const maxWeekHours = 7 * DAILY_LIMIT_HOURS;
   const openFreeHours = Math.max(0, maxWeekHours - scheduledHours);
 
-  $("#metric-scheduled-study").textContent = `${scheduledHours.toFixed(1)} hrs`;
-  $("#metric-open-free").textContent = `${openFreeHours.toFixed(1)} hrs`;
+  animateHoursCounter($("#metric-scheduled-study"), state.metricValues.scheduledHours, scheduledHours);
+  animateHoursCounter($("#metric-open-free"), state.metricValues.openFreeHours, openFreeHours);
+  state.metricValues.scheduledHours = scheduledHours;
+  state.metricValues.openFreeHours = openFreeHours;
   $("#metric-busiest-day").textContent = busiestDayLabel;
 }
 
 // ---------------- Timetable Data & Rendering ----------------
 function buildDayItems(weekData) {
+  const todayIso = toLocalDateIso(new Date());
   const days = Array.from({ length: 7 }, (_, i) => {
     const dateKey = addDaysIso(weekData.week_start, i);
-    return { index: i, dayName: DAY_NAMES[i], dateKey, items: [] };
+    return {
+      index: i,
+      dayName: DAY_NAMES[i],
+      dateKey,
+      isToday: dateKey === todayIso,
+      items: [],
+    };
   });
   const byDate = new Map(days.map((d) => [d.dateKey, d]));
   const tasksById = new Map((weekData.tasks || []).map((t) => [t.task_id, t]));
@@ -250,7 +354,15 @@ function buildDayItems(weekData) {
   return days;
 }
 
-// ---------------- PART 3.2: Click-to-Pin & Mark-Done Block Popover ----------------
+function attachCardHoverGlow(cardNode) {
+  cardNode.addEventListener("mousemove", (e) => {
+    const rect = cardNode.getBoundingClientRect();
+    cardNode.style.setProperty("--mouse-x", `${e.clientX - rect.left}px`);
+    cardNode.style.setProperty("--mouse-y", `${e.clientY - rect.top}px`);
+  });
+}
+
+// ---------------- Click-to-Pin & Mark-Done Block Popover ----------------
 function openBlockPopover(item, event) {
   state.selectedBlock = item;
   const pop = $("#block-popover");
@@ -280,7 +392,7 @@ function renderTimetable() {
   const weekEnd = addDaysIso(state.weekData.week_start, 6);
   $("#week-range-label").textContent = `${state.weekData.week_start} – ${weekEnd}`;
 
-  // 1. Agenda List View (with 35ms staggered cascade)
+  // 1. Agenda List View (with 30ms staggered spring cascade)
   const agendaEl = clearNode($("#agenda-view"));
   const activeDays = days.filter((d) => d.items.length > 0);
   let staggerIndex = 0;
@@ -289,13 +401,17 @@ function renderTimetable() {
     agendaEl.append(el("p", { class: "empty-state" }, "No study sessions or classes scheduled for this week."));
   } else {
     for (const day of activeDays) {
+      const dayTitleChildren = [el("span", {}, `${day.dayName} · ${day.dateKey}`)];
+      if (day.isToday) {
+        dayTitleChildren.push(el("span", { class: "today-pill" }, "Today"));
+      }
       const group = el(
         "div",
-        { class: "agenda-day-group" },
+        { class: `agenda-day-group${day.isToday ? " is-today" : ""}` },
         el(
           "div",
           { class: "agenda-day-header" },
-          el("span", {}, `${day.dayName} · ${day.dateKey}`),
+          el("span", {}, dayTitleChildren),
           el("span", {}, `${day.items.length} item(s)`),
         ),
       );
@@ -316,7 +432,7 @@ function renderTimetable() {
           tags.push(el("span", { class: "priority-tag tag-fixed" }, label));
         }
 
-        const delayMs = staggerIndex * 35;
+        const delayMs = staggerIndex * 30;
         staggerIndex += 1;
 
         const cardNode = el(
@@ -342,24 +458,26 @@ function renderTimetable() {
           el("div", { class: "card-right-tags" }, tags),
         );
 
+        attachCardHoverGlow(cardNode);
         group.append(cardNode);
       }
       agendaEl.append(group);
     }
   }
 
-  // 2. 7-Day Board View
+  // 2. 7-Day Board View (with Notion-style circular badge around Today's date)
   const gridEl = clearNode($("#grid-view"));
   let boardStagger = 0;
   for (const day of days) {
+    const dayDateLabel = day.dateKey.slice(5);
     const col = el(
       "div",
-      { class: "board-column" },
+      { class: `board-column${day.isToday ? " is-today" : ""}` },
       el(
         "div",
         { class: "board-col-header" },
-        el("span", {}, day.dayName),
-        el("span", {}, day.dateKey.slice(5)),
+        el("span", {}, day.isToday ? `${day.dayName} · Today` : day.dayName),
+        el("span", { class: day.isToday ? "today-date-badge" : "" }, dayDateLabel),
       ),
     );
     for (const item of day.items) {
@@ -377,12 +495,13 @@ function renderTimetable() {
           ]
             .filter(Boolean)
             .join(" "),
-          style: `animation-delay: ${boardStagger * 25}ms`,
+          style: `animation-delay: ${boardStagger * 30}ms`,
           onclick: isScheduled ? (e) => openBlockPopover(item, e) : null,
         },
         el("span", { class: "card-time-mono" }, `${formatTimeRange(item.start_time, item.end_time)} (${item.duration_minutes}m)`),
         el("span", { class: "card-title-text" }, `${isPinned ? "📌 " : ""}${item.title}`),
       );
+      attachCardHoverGlow(cardNode);
       boardStagger += 1;
       col.append(cardNode);
     }
@@ -394,8 +513,9 @@ function renderTimetable() {
 }
 
 async function loadWeekSchedule() {
+  const refNow = effectiveReferenceNow();
   const data = await fetchJson(
-    `/api/schedule/week?week_start=${encodeURIComponent(state.weekStart)}&reference_now=${encodeURIComponent(state.referenceNow)}`,
+    `/api/schedule/week?week_start=${encodeURIComponent(state.weekStart)}&reference_now=${encodeURIComponent(refNow)}`,
   );
   state.weekData = data;
   renderTimetable();
@@ -415,7 +535,7 @@ async function submitScheduleRequest(text, draftId = null) {
       method: "POST",
       body: JSON.stringify({
         user_input: clean,
-        reference_now: state.referenceNow,
+        reference_now: effectiveReferenceNow(),
         draft_id: draftId,
       }),
     });
@@ -467,6 +587,24 @@ function exportIcsFile() {
 
 // ---------------- Initialize Event Listeners ----------------
 async function initPlanner() {
+  initTheme();
+  updateLiveClock();
+  setInterval(updateLiveClock, 15000);
+
+  // Pre-fill busy modal date & manual deadline with real current dates
+  const todayIso = toLocalDateIso(new Date());
+  const tomorrowIso = addDaysIso(todayIso, 1);
+  if ($("#busy-date")) {
+    $("#busy-date").value = todayIso;
+  }
+  if ($("#manual-deadline")) {
+    $("#manual-deadline").value = `${tomorrowIso}T21:00`;
+  }
+
+  $("#theme-toggle-btn").addEventListener("click", () => {
+    applyTheme(state.theme === "dark" ? "light" : "dark", true);
+  });
+
   $("#schedule-form").addEventListener("submit", (e) => {
     e.preventDefault();
     submitScheduleRequest($("#nl-input").value, state.activeDraftId);
@@ -498,7 +636,7 @@ async function initPlanner() {
     if (!state.activeProposalId) return;
     const resp = await fetchJson(`/api/proposals/${encodeURIComponent(state.activeProposalId)}/approve`, {
       method: "POST",
-      body: JSON.stringify({ reference_now: state.referenceNow }),
+      body: JSON.stringify({ reference_now: effectiveReferenceNow() }),
     });
     state.activeProposalId = null;
     renderContextualCallout(resp);
@@ -522,7 +660,7 @@ async function initPlanner() {
         body: JSON.stringify({
           action: btn.dataset.overloadAction,
           proposal_id: state.activeProposalId,
-          reference_now: state.referenceNow,
+          reference_now: effectiveReferenceNow(),
         }),
       });
       state.activeProposalId = null;
@@ -534,14 +672,15 @@ async function initPlanner() {
   $("#manual-submit-btn").addEventListener("click", async () => {
     const title = $("#manual-title").value.trim();
     if (!title) return;
+    const fallbackDeadline = `${addDaysIso(toLocalDateIso(new Date()), 1)}T21:00`;
     const resp = await fetchJson("/api/manual", {
       method: "POST",
       body: JSON.stringify({
         title,
         estimated_minutes: Number($("#manual-minutes").value || 60),
         importance: Number($("#manual-importance").value || 3),
-        deadline: $("#manual-deadline").value || "2026-10-28T21:00",
-        reference_now: state.referenceNow,
+        deadline: $("#manual-deadline").value || fallbackDeadline,
+        reference_now: effectiveReferenceNow(),
       }),
     });
     renderContextualCallout(resp);
@@ -565,7 +704,7 @@ async function initPlanner() {
         start_time: blk.start_time,
         end_time: blk.end_time,
         title: blk.title,
-        reference_now: state.referenceNow,
+        reference_now: effectiveReferenceNow(),
       }),
     });
     state.pinnedBlockIds.add(blk.block_id);
@@ -582,7 +721,7 @@ async function initPlanner() {
       body: JSON.stringify({
         block_id: blk.block_id,
         task_id: blk.task_id,
-        reference_now: state.referenceNow,
+        reference_now: effectiveReferenceNow(),
       }),
     });
     state.completedBlockIds.add(blk.block_id);
@@ -593,6 +732,9 @@ async function initPlanner() {
   // "+ Block Busy Time" Modal (POST /api/disrupt)
   const busyModal = $("#busy-modal-backdrop");
   $("#block-busy-btn").addEventListener("click", () => {
+    if ($("#busy-date") && !$("#busy-date").value) {
+      $("#busy-date").value = toLocalDateIso(new Date());
+    }
     busyModal.hidden = false;
     $("#busy-title").focus();
   });
@@ -609,7 +751,7 @@ async function initPlanner() {
   $("#busy-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const title = $("#busy-title").value.trim() || "Busy Commitment";
-    const date = $("#busy-date").value || state.weekStart;
+    const date = $("#busy-date").value || toLocalDateIso(new Date());
     const startTime = $("#busy-start").value || "14:00";
     const endTime = $("#busy-end").value || "16:00";
     busyModal.hidden = true;
@@ -620,7 +762,7 @@ async function initPlanner() {
         date,
         start_time: startTime,
         end_time: endTime,
-        reference_now: state.referenceNow,
+        reference_now: effectiveReferenceNow(),
       }),
     });
     await loadWeekSchedule();
@@ -658,7 +800,7 @@ async function initPlanner() {
     loadWeekSchedule();
   });
   $("#today-week-btn").addEventListener("click", () => {
-    state.weekStart = "2026-10-26";
+    state.weekStart = getCurrentWeekMondayIso(new Date());
     loadWeekSchedule();
   });
 

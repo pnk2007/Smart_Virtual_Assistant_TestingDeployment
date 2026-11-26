@@ -105,7 +105,9 @@ def _resolve_ref_now(request: Request, raw_iso: Optional[str]) -> datetime:
             return deps.resolve_reference_now(dt, cfg)
         except ValueError:
             pass
-    return deps.resolve_reference_now(None, cfg)
+    if cfg.demo_now is not None:
+        return cfg.demo_now
+    return datetime.now().replace(microsecond=0)
 
 
 def _parse_busy_datetime(date_str: Optional[str], time_or_iso: str, fallback_date: str) -> datetime:

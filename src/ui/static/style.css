@@ -1,39 +1,36 @@
 /*
- * Smart Study Planner — V4 Notion Consumer Product Design System
+ * Smart Study Planner — V5 Notion Light & Dark Design System + Micro-Animations
  *
- * Palette:
- *   Main Canvas:     #FFFFFF
- *   Sidebar Surface: #FBFBFA
- *   Hairline Border: #E9E9E7
- *   Hover Wash:      rgba(55, 53, 47, 0.04)
- *   Primary Ink:     #37352F
- *   Muted Ink:       #787774
- *   Notion Blue:     #2383E2
- *   Study Block:     #E7F3F8 bg, #1D6F9A text, 3px solid #2383E2 left accent
- *   Fixed Class:     #F1F1EF bg, #5A5955 text
- *   Priority Tags:   High (#FDEBEC), Medium (#FAEBDD), Low (#EDF3EC)
+ * Light Mode (:root) & Notion Dark Mode ([data-theme="dark"]) CSS Custom Properties
  */
 
 :root {
-  --canvas-bg: #FFFFFF;
-  --sidebar-bg: #FBFBFA;
+  --bg-canvas: #FFFFFF;
+  --bg-sidebar: #FBFBFA;
+  --bg-card: #FFFFFF;
+  --bg-hover: rgba(55, 53, 47, 0.04);
   --border-hairline: #E9E9E7;
   --border-hover: #D3D3CF;
-  --hover-wash: rgba(55, 53, 47, 0.04);
-
-  --ink-primary: #37352F;
-  --ink-muted: #787774;
-  --ink-faint: #9B9A97;
-
-  --notion-blue: #2383E2;
-  --notion-blue-hover: #1B6EC2;
+  --text-primary: #37352F;
+  --text-secondary: #787774;
+  --text-faint: #9B9A97;
+  --accent-blue: #2383E2;
+  --accent-blue-hover: #1B6EC2;
 
   --block-study-bg: #E7F3F8;
-  --block-study-fg: #1D6F9A;
+  --block-study-text: #1D6F9A;
   --block-study-accent: #2383E2;
 
   --block-fixed-bg: #F1F1EF;
-  --block-fixed-fg: #5A5955;
+  --block-fixed-text: #5A5955;
+  --block-fixed-accent: #C7C6C2;
+
+  --topbar-glass-bg: rgba(255, 255, 255, 0.86);
+  --popover-glass-bg: rgba(255, 255, 255, 0.94);
+  --duration-pill-bg: rgba(255, 255, 255, 0.72);
+  --card-hover-glow: rgba(35, 131, 226, 0.07);
+  --shadow-elevated: 0 4px 14px rgba(15, 15, 15, 0.07);
+  --shadow-popover: 0 12px 32px rgba(15, 15, 15, 0.16);
 
   --tag-high-bg: #FDEBEC;
   --tag-high-fg: #C4423D;
@@ -46,13 +43,66 @@
   --tag-grey-bg: #F1F1EF;
   --tag-grey-fg: #5A5955;
 
+  /* Aliases for backward compatibility */
+  --canvas-bg: var(--bg-canvas);
+  --sidebar-bg: var(--bg-sidebar);
+  --hover-wash: var(--bg-hover);
+  --ink-primary: var(--text-primary);
+  --ink-muted: var(--text-secondary);
+  --ink-faint: var(--text-faint);
+  --notion-blue: var(--accent-blue);
+  --notion-blue-hover: var(--accent-blue-hover);
+  --block-study-fg: var(--block-study-text);
+  --block-fixed-fg: var(--block-fixed-text);
+
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
   --ease-snappy: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-theme: cubic-bezier(0.22, 1, 0.36, 1);
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 10px;
+}
+
+[data-theme="dark"] {
+  --bg-canvas: #191919;
+  --bg-sidebar: #202020;
+  --bg-card: #252525;
+  --bg-hover: rgba(255, 255, 255, 0.055);
+  --border-hairline: #2F2F2F;
+  --border-hover: #3F3F3F;
+  --text-primary: #EBEBEB;
+  --text-secondary: #9B9A97;
+  --text-faint: #6E6D6A;
+  --accent-blue: #529CCA;
+  --accent-blue-hover: #64ACE0;
+
+  --block-study-bg: rgba(45, 136, 216, 0.16);
+  --block-study-text: #79C0FF;
+  --block-study-accent: #529CCA;
+
+  --block-fixed-bg: #262626;
+  --block-fixed-text: #9B9A97;
+  --block-fixed-accent: #454545;
+
+  --topbar-glass-bg: rgba(25, 25, 25, 0.84);
+  --popover-glass-bg: rgba(37, 37, 37, 0.92);
+  --duration-pill-bg: rgba(255, 255, 255, 0.08);
+  --card-hover-glow: rgba(82, 156, 202, 0.13);
+  --shadow-elevated: 0 6px 18px rgba(0, 0, 0, 0.38);
+  --shadow-popover: 0 14px 36px rgba(0, 0, 0, 0.55);
+
+  --tag-high-bg: rgba(235, 87, 87, 0.18);
+  --tag-high-fg: #FF8B8B;
+  --tag-medium-bg: rgba(217, 115, 13, 0.2);
+  --tag-medium-fg: #FFA344;
+  --tag-low-bg: rgba(46, 170, 220, 0.16);
+  --tag-low-fg: #66D19E;
+  --tag-blue-bg: rgba(45, 136, 216, 0.2);
+  --tag-blue-fg: #79C0FF;
+  --tag-grey-bg: #2D2D2D;
+  --tag-grey-fg: #B4B4B0;
 }
 
 *,
@@ -65,10 +115,35 @@
   display: none !important;
 }
 
+/* Smooth 350ms theme transition across surfaces, borders, cards, and text */
+body,
+.notion-topbar,
+.command-sidebar,
+.main-canvas,
+.callout-input-box,
+.notion-callout-card,
+.overview-card,
+.board-column,
+.timetable-card,
+.board-card,
+.notion-btn,
+.notion-input,
+.segmented-switcher,
+.segmented-slider,
+.notion-popover,
+.notion-modal,
+.live-clock-pill {
+  transition:
+    background-color 350ms var(--ease-theme),
+    color 350ms var(--ease-theme),
+    border-color 350ms var(--ease-theme),
+    box-shadow 350ms ease;
+}
+
 body {
   margin: 0;
-  background-color: var(--canvas-bg);
-  color: var(--ink-primary);
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
   font-family: var(--font-sans);
   font-size: 14px;
   line-height: 1.5;
@@ -90,15 +165,16 @@ h1, h2, h3, p {
   border: 0;
 }
 
-/* ---------------- Top Utility Bar (48px height, sticky) ---------------- */
+/* ---------------- Top Utility Bar (48px height, sticky, glassy backdrop blur) ---------------- */
 .notion-topbar {
   position: sticky;
   top: 0;
   z-index: 40;
   height: 48px;
   padding: 0 20px;
-  background: rgba(255, 255, 255, 0.95);
-  backdrop-filter: blur(8px);
+  background: var(--topbar-glass-bg);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--border-hairline);
   display: flex;
   align-items: center;
@@ -118,7 +194,7 @@ h1, h2, h3, p {
   width: 16px;
   height: 16px;
   fill: none;
-  stroke: var(--ink-muted);
+  stroke: var(--text-secondary);
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -126,18 +202,18 @@ h1, h2, h3, p {
 }
 
 .breadcrumb-root {
-  color: var(--ink-muted);
+  color: var(--text-secondary);
   font-weight: 500;
 }
 
 .breadcrumb-sep {
-  color: var(--ink-faint);
+  color: var(--text-faint);
 }
 
 .breadcrumb-page {
   font-size: 13.5px;
   font-weight: 600;
-  color: var(--ink-primary);
+  color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -147,6 +223,88 @@ h1, h2, h3, p {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+/* ---------------- Live-Updating Real-Time Clock Pill ---------------- */
+.live-clock-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--bg-sidebar);
+  border: 1px solid var(--border-hairline);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+@keyframes livePulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.88); }
+}
+
+.clock-dot {
+  width: 6.5px;
+  height: 6.5px;
+  border-radius: 50%;
+  background: #2EAADC;
+  box-shadow: 0 0 6px rgba(46, 170, 220, 0.55);
+  animation: livePulse 2.4s infinite ease-in-out;
+}
+
+.clock-mono {
+  letter-spacing: -0.01em;
+}
+
+/* ---------------- Theme Toggle Button & Animated Sun/Moon Rotation ---------------- */
+.theme-toggle-btn {
+  position: relative;
+  overflow: hidden;
+  gap: 6px;
+}
+
+.theme-icon-stage {
+  position: relative;
+  width: 15px;
+  height: 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 420ms var(--ease-snappy);
+}
+
+[data-theme="dark"] .theme-icon-stage {
+  transform: rotate(180deg);
+}
+
+.theme-icon {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: opacity 240ms var(--ease-snappy), transform 320ms var(--ease-snappy);
+}
+
+.icon-moon {
+  position: absolute;
+  opacity: 0;
+  transform: scale(0.6) rotate(-90deg);
+}
+
+[data-theme="dark"] .icon-sun {
+  opacity: 0;
+  transform: scale(0.6) rotate(90deg);
+}
+
+[data-theme="dark"] .icon-moon {
+  opacity: 1;
+  transform: scale(1) rotate(180deg);
 }
 
 /* ---------------- Buttons & Tactile Active Press ---------------- */
@@ -162,7 +320,11 @@ h1, h2, h3, p {
   font-weight: 500;
   border: 1px solid transparent;
   cursor: pointer;
-  transition: background-color 180ms var(--ease-snappy), border-color 180ms var(--ease-snappy), transform 140ms var(--ease-snappy);
+  transition:
+    background-color 180ms var(--ease-snappy),
+    border-color 180ms var(--ease-snappy),
+    color 180ms var(--ease-snappy),
+    transform 140ms var(--ease-snappy);
 }
 
 .notion-btn:active:not(:disabled) {
@@ -175,37 +337,37 @@ h1, h2, h3, p {
 }
 
 .notion-btn-primary {
-  background: var(--notion-blue);
+  background: var(--accent-blue);
   color: #FFFFFF;
   font-weight: 600;
 }
 
 .notion-btn-primary:hover:not(:disabled) {
-  background: var(--notion-blue-hover);
+  background: var(--accent-blue-hover);
 }
 
 .notion-btn-subtle {
-  background: #FFFFFF;
+  background: var(--bg-card);
   border-color: var(--border-hairline);
-  color: var(--ink-primary);
+  color: var(--text-primary);
 }
 
 .notion-btn-subtle:hover:not(:disabled) {
-  background: var(--hover-wash);
+  background: var(--bg-hover);
   border-color: var(--border-hover);
 }
 
 .notion-btn-ghost {
   background: transparent;
-  color: var(--ink-muted);
+  color: var(--text-secondary);
 }
 
 .notion-btn-ghost:hover:not(:disabled) {
-  background: var(--hover-wash);
-  color: var(--ink-primary);
+  background: var(--bg-hover);
+  color: var(--text-primary);
 }
 
-/* ---------------- Workspace Grid (360px Left Sidebar + White Main Canvas) ---------------- */
+/* ---------------- Workspace Grid (360px Left Sidebar + Main Canvas) ---------------- */
 .notion-workspace {
   display: grid;
   grid-template-columns: 360px minmax(0, 1fr);
@@ -219,7 +381,7 @@ h1, h2, h3, p {
 }
 
 .command-sidebar {
-  background: var(--sidebar-bg);
+  background: var(--bg-sidebar);
   border-right: 1px solid var(--border-hairline);
   padding: 22px 18px;
   display: flex;
@@ -236,37 +398,36 @@ h1, h2, h3, p {
 .sidebar-heading {
   font-size: 14px;
   font-weight: 600;
-  color: var(--ink-primary);
+  color: var(--text-primary);
 }
 
 .sidebar-caption {
   font-size: 12.5px;
-  color: var(--ink-muted);
+  color: var(--text-secondary);
   line-height: 1.45;
 }
 
 /* ---------------- Notion Callout-Style Input Box ---------------- */
 .callout-input-box {
-  background: #FFFFFF;
+  background: var(--bg-card);
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-md);
   padding: 10px 12px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  transition: border-color 180ms var(--ease-snappy), box-shadow 180ms var(--ease-snappy);
 }
 
 .callout-input-box:focus-within {
-  border-color: var(--notion-blue);
-  box-shadow: 0 0 0 2px rgba(35, 131, 226, 0.14);
+  border-color: var(--accent-blue);
+  box-shadow: 0 0 0 2px rgba(82, 156, 202, 0.2);
 }
 
 .notion-textarea {
   width: 100%;
   border: none;
   background: transparent;
-  color: var(--ink-primary);
+  color: var(--text-primary);
   font-family: inherit;
   font-size: 13.5px;
   line-height: 1.45;
@@ -275,7 +436,7 @@ h1, h2, h3, p {
 }
 
 .notion-textarea::placeholder {
-  color: var(--ink-faint);
+  color: var(--text-faint);
 }
 
 .prompt-actions {
@@ -305,7 +466,7 @@ h1, h2, h3, p {
 }
 
 .notion-chip:hover {
-  filter: brightness(0.96);
+  filter: brightness(0.95);
 }
 
 .notion-chip:active {
@@ -336,18 +497,18 @@ h1, h2, h3, p {
 @keyframes slideDownCallout {
   from {
     opacity: 0;
-    transform: translateY(-6px);
+    transform: translateY(-6px) scale(0.985);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translateY(0) scale(1);
   }
 }
 
 .notion-callout-card {
-  background: #FFFFFF;
+  background: var(--bg-card);
   border: 1px solid var(--border-hairline);
-  border-left: 3px solid var(--notion-blue);
+  border-left: 3px solid var(--accent-blue);
   border-radius: var(--radius-md);
   padding: 12px 14px;
   animation: slideDownCallout 220ms var(--ease-snappy);
@@ -376,7 +537,7 @@ h1, h2, h3, p {
 
 .callout-message {
   font-size: 12.5px;
-  color: var(--ink-muted);
+  color: var(--text-secondary);
   margin-bottom: 10px;
   white-space: pre-wrap;
 }
@@ -411,19 +572,19 @@ h1, h2, h3, p {
   border-radius: var(--radius-sm);
   font-family: inherit;
   font-size: 12.5px;
-  color: var(--ink-primary);
-  background: #FFFFFF;
+  color: var(--text-primary);
+  background: var(--bg-card);
 }
 
 .notion-input:focus {
   outline: none;
-  border-color: var(--notion-blue);
+  border-color: var(--accent-blue);
 }
 
 .icon-close-btn {
   border: none;
   background: transparent;
-  color: var(--ink-muted);
+  color: var(--text-secondary);
   font-size: 17px;
   cursor: pointer;
   line-height: 1;
@@ -432,13 +593,13 @@ h1, h2, h3, p {
 }
 
 .icon-close-btn:hover {
-  background: var(--hover-wash);
-  color: var(--ink-primary);
+  background: var(--bg-hover);
+  color: var(--text-primary);
 }
 
-/* ---------------- Right Main Canvas (#FFFFFF) ---------------- */
+/* ---------------- Right Main Canvas ---------------- */
 .main-canvas {
-  background: var(--canvas-bg);
+  background: var(--bg-canvas);
   padding: 24px 32px;
   display: flex;
   flex-direction: column;
@@ -446,7 +607,7 @@ h1, h2, h3, p {
   min-width: 0;
 }
 
-/* ---------------- PART 3.1: Weekly Study Overview Strip (3 Clean Notion Metric Cards) ---------------- */
+/* ---------------- Weekly Study Overview Strip (3 Clean Notion Metric Cards) ---------------- */
 .overview-strip {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -460,31 +621,38 @@ h1, h2, h3, p {
 }
 
 .overview-card {
-  background: var(--sidebar-bg);
+  background: var(--bg-sidebar);
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-md);
   padding: 13px 16px;
   display: flex;
   flex-direction: column;
   gap: 2px;
+  transition: transform 200ms var(--ease-snappy), border-color 200ms var(--ease-snappy), background-color 350ms var(--ease-theme);
+}
+
+.overview-card:hover {
+  transform: translateY(-1px);
+  border-color: var(--border-hover);
 }
 
 .overview-label {
   font-size: 11.5px;
   font-weight: 500;
-  color: var(--ink-muted);
+  color: var(--text-secondary);
 }
 
 .overview-value {
   font-family: var(--font-mono);
   font-size: 19px;
   font-weight: 700;
-  color: var(--ink-primary);
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
 }
 
 .overview-sub {
   font-size: 11px;
-  color: var(--ink-faint);
+  color: var(--text-faint);
 }
 
 /* ---------------- Canvas Header & Animated Segmented View Switcher ---------------- */
@@ -506,7 +674,7 @@ h1, h2, h3, p {
 
 .canvas-subtitle {
   font-size: 12.5px;
-  color: var(--ink-muted);
+  color: var(--text-secondary);
 }
 
 .canvas-controls {
@@ -536,10 +704,10 @@ h1, h2, h3, p {
   bottom: 2px;
   left: 2px;
   width: calc(50% - 2px);
-  background: #FFFFFF;
+  background: var(--bg-card);
   border-radius: 4px;
-  box-shadow: 0 1px 2px rgba(15, 15, 15, 0.08);
-  transition: transform 220ms var(--ease-snappy);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+  transition: transform 240ms var(--ease-snappy), background-color 350ms var(--ease-theme);
 }
 
 .segmented-switcher[data-active="grid"] .segmented-slider {
@@ -555,17 +723,17 @@ h1, h2, h3, p {
   font-family: inherit;
   font-size: 12px;
   font-weight: 500;
-  color: var(--ink-muted);
+  color: var(--text-secondary);
   cursor: pointer;
   transition: color 180ms var(--ease-snappy);
 }
 
 .seg-tab.is-active {
-  color: var(--ink-primary);
+  color: var(--text-primary);
   font-weight: 600;
 }
 
-/* ---------------- PART 2.3: Shimmer Skeleton Loader ---------------- */
+/* ---------------- Shimmer Skeleton Loader ---------------- */
 @keyframes shimmerPulse {
   0% { opacity: 0.45; }
   50% { opacity: 0.9; }
@@ -581,20 +749,20 @@ h1, h2, h3, p {
 .skeleton-bar {
   height: 54px;
   border-radius: var(--radius-md);
-  background: linear-gradient(90deg, #F1F1EF 0%, #FBFBFA 50%, #F1F1EF 100%);
+  background: linear-gradient(90deg, var(--block-fixed-bg) 0%, var(--bg-sidebar) 50%, var(--block-fixed-bg) 100%);
   border: 1px solid var(--border-hairline);
   animation: shimmerPulse 1.1s infinite ease-in-out;
 }
 
-/* ---------------- PART 2.1 & 2.2: Staggered Card Cascade & Tactile Lift ---------------- */
+/* ---------------- Staggered Spring Card Entrance & Interactive Hover Glow ---------------- */
 @keyframes cardCascadeIn {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(7px) scale(0.97);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translateY(0) scale(1);
   }
 }
 
@@ -616,12 +784,32 @@ h1, h2, h3, p {
   justify-content: space-between;
   font-size: 12.5px;
   font-weight: 600;
-  color: var(--ink-muted);
+  color: var(--text-secondary);
   padding-bottom: 4px;
   border-bottom: 1px solid var(--border-hairline);
 }
 
+.agenda-day-group.is-today .agenda-day-header {
+  color: var(--accent-blue);
+  border-bottom-color: var(--accent-blue);
+}
+
+.today-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  margin-left: 7px;
+  border-radius: 999px;
+  background: var(--accent-blue);
+  color: #FFFFFF;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
 .timetable-card {
+  position: relative;
+  overflow: hidden;
   padding: 10px 14px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-hairline);
@@ -630,38 +818,62 @@ h1, h2, h3, p {
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
-  animation: cardCascadeIn 240ms var(--ease-snappy) both;
-  transition: transform 180ms var(--ease-snappy), box-shadow 180ms var(--ease-snappy), border-color 180ms var(--ease-snappy);
+  animation: cardCascadeIn 280ms var(--ease-snappy) both;
+  transition:
+    transform 200ms var(--ease-snappy),
+    box-shadow 200ms var(--ease-snappy),
+    border-color 200ms var(--ease-snappy),
+    background-color 350ms var(--ease-theme);
+}
+
+.timetable-card::before,
+.board-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    260px circle at var(--mouse-x, 30%) var(--mouse-y, 30%),
+    var(--card-hover-glow),
+    transparent 70%
+  );
+  transition: opacity 220ms ease;
+}
+
+.timetable-card:hover::before,
+.board-card:hover::before {
+  opacity: 1;
 }
 
 .timetable-card:hover {
-  transform: translateY(-1px);
+  transform: translateY(-1.5px);
   border-color: var(--border-hover);
-  box-shadow: 0 2px 8px rgba(15, 15, 15, 0.06);
+  box-shadow: var(--shadow-elevated);
 }
 
-/* Scheduled Study Block: Soft Blue (#E7F3F8 bg, #1D6F9A text, 3px solid #2383E2 left accent) */
+/* Scheduled Study Block */
 .card-study-block {
   background: var(--block-study-bg);
-  color: var(--block-study-fg);
+  color: var(--block-study-text);
   border-left: 3px solid var(--block-study-accent);
   cursor: pointer;
 }
 
 .card-study-block.is-completed {
-  opacity: 0.6;
+  opacity: 0.58;
   text-decoration: line-through;
 }
 
 .card-study-block.is-pinned {
-  box-shadow: inset 0 0 0 1px var(--notion-blue);
+  box-shadow: inset 0 0 0 1px var(--accent-blue);
 }
 
-/* Fixed University Class / Busy Slot: Warm Grey (#F1F1EF bg, #5A5955 text) */
+/* Fixed University Class / Busy Slot */
 .card-fixed-slot {
   background: var(--block-fixed-bg);
-  color: var(--block-fixed-fg);
-  border-left: 3px solid #C7C6C2;
+  color: var(--block-fixed-text);
+  border-left: 3px solid var(--block-fixed-accent);
 }
 
 .card-left-info {
@@ -680,7 +892,7 @@ h1, h2, h3, p {
 .card-title-text {
   font-size: 13.5px;
   font-weight: 600;
-  color: var(--ink-primary);
+  color: var(--text-primary);
 }
 
 .card-right-tags {
@@ -695,11 +907,11 @@ h1, h2, h3, p {
   font-size: 11px;
   padding: 2px 7px;
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.72);
-  color: var(--ink-muted);
+  background: var(--duration-pill-bg);
+  color: var(--text-secondary);
 }
 
-/* ---------------- 7-Day Board View ---------------- */
+/* ---------------- 7-Day Board View & Today Circular Badge ---------------- */
 .board-view {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -713,7 +925,7 @@ h1, h2, h3, p {
 }
 
 .board-column {
-  background: var(--sidebar-bg);
+  background: var(--bg-sidebar);
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-md);
   padding: 8px;
@@ -723,17 +935,42 @@ h1, h2, h3, p {
   min-height: 260px;
 }
 
+.board-column.is-today {
+  border-color: var(--accent-blue);
+  box-shadow: inset 0 2px 0 0 var(--accent-blue);
+}
+
 .board-col-header {
   font-size: 11.5px;
   font-weight: 600;
-  color: var(--ink-muted);
+  color: var(--text-secondary);
   padding-bottom: 6px;
   border-bottom: 1px solid var(--border-hairline);
   display: flex;
+  align-items: center;
   justify-content: space-between;
 }
 
+.board-column.is-today .board-col-header {
+  color: var(--accent-blue);
+}
+
+.today-date-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--accent-blue);
+  color: #FFFFFF;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
 .board-card {
+  position: relative;
+  overflow: hidden;
   padding: 7px 8px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-hairline);
@@ -741,24 +978,31 @@ h1, h2, h3, p {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  animation: cardCascadeIn 220ms var(--ease-snappy) both;
-  transition: transform 180ms var(--ease-snappy), box-shadow 180ms var(--ease-snappy);
+  animation: cardCascadeIn 260ms var(--ease-snappy) both;
+  transition:
+    transform 180ms var(--ease-snappy),
+    box-shadow 180ms var(--ease-snappy),
+    border-color 180ms var(--ease-snappy),
+    background-color 350ms var(--ease-theme);
 }
 
 .board-card:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 2px 8px rgba(15, 15, 15, 0.06);
+  transform: translateY(-1.5px);
+  border-color: var(--border-hover);
+  box-shadow: var(--shadow-elevated);
 }
 
-/* ---------------- PART 3.2: Click-to-Pin & Mark-Done Floating Popover ---------------- */
+/* ---------------- Click-to-Pin & Mark-Done Floating Glassy Popover ---------------- */
 .notion-popover {
   position: fixed;
   z-index: 60;
   width: 295px;
-  background: #FFFFFF;
+  background: var(--popover-glass-bg);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-lg);
-  box-shadow: 0 8px 28px rgba(15, 15, 15, 0.14);
+  box-shadow: var(--shadow-popover);
   padding: 12px 14px;
   animation: slideDownCallout 180ms var(--ease-snappy);
 }
@@ -775,13 +1019,13 @@ h1, h2, h3, p {
 .popover-time {
   font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--ink-muted);
+  color: var(--text-secondary);
 }
 
 .popover-title {
   font-size: 13.5px;
   font-weight: 600;
-  color: var(--ink-primary);
+  color: var(--text-primary);
 }
 
 .popover-details {
@@ -800,12 +1044,12 @@ h1, h2, h3, p {
 }
 
 .detail-label {
-  color: var(--ink-muted);
+  color: var(--text-secondary);
 }
 
 .detail-value {
   font-weight: 500;
-  color: var(--ink-primary);
+  color: var(--text-primary);
 }
 
 .popover-actions {
@@ -830,27 +1074,28 @@ h1, h2, h3, p {
 }
 
 .popover-action-btn:hover {
-  background: var(--hover-wash);
+  background: var(--bg-hover);
 }
 
 .action-main {
   font-size: 12.5px;
   font-weight: 500;
-  color: var(--ink-primary);
+  color: var(--text-primary);
 }
 
 .action-sub {
   font-size: 11px;
-  color: var(--ink-muted);
+  color: var(--text-secondary);
 }
 
-/* ---------------- PART 3.3: "+ Block Busy Time" Modal ---------------- */
+/* ---------------- "+ Block Busy Time" Modal ---------------- */
 .notion-modal-backdrop {
   position: fixed;
   inset: 0;
   z-index: 80;
-  background: rgba(15, 15, 15, 0.32);
-  backdrop-filter: blur(3px);
+  background: rgba(10, 10, 10, 0.44);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -860,10 +1105,10 @@ h1, h2, h3, p {
 .notion-modal {
   width: 100%;
   max-width: 440px;
-  background: #FFFFFF;
+  background: var(--bg-card);
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-lg);
-  box-shadow: 0 16px 40px rgba(15, 15, 15, 0.16);
+  box-shadow: var(--shadow-popover);
   padding: 20px 22px;
   animation: cardCascadeIn 200ms var(--ease-snappy);
 }
@@ -884,7 +1129,7 @@ h1, h2, h3, p {
 
 .modal-subtitle {
   font-size: 12px;
-  color: var(--ink-muted);
+  color: var(--text-secondary);
 }
 
 .field-group {
@@ -896,7 +1141,7 @@ h1, h2, h3, p {
 .field-label {
   font-size: 11.5px;
   font-weight: 600;
-  color: var(--ink-muted);
+  color: var(--text-secondary);
 }
 
 .modal-footer {
@@ -906,7 +1151,7 @@ h1, h2, h3, p {
   margin-top: 8px;
 }
 
-/* ---------------- PART 2.5: Floating Toast Notification Stack ---------------- */
+/* ---------------- Floating Toast Notification Stack ---------------- */
 .toast-stack {
   position: fixed;
   right: 18px;
@@ -920,19 +1165,19 @@ h1, h2, h3, p {
 
 .notion-toast {
   pointer-events: auto;
-  background: var(--ink-primary);
-  color: #FFFFFF;
+  background: var(--text-primary);
+  color: var(--bg-canvas);
   padding: 8px 14px;
   border-radius: var(--radius-sm);
   font-size: 12.5px;
   font-weight: 500;
-  box-shadow: 0 4px 14px rgba(15, 15, 15, 0.18);
+  box-shadow: var(--shadow-popover);
   animation: cardCascadeIn 200ms var(--ease-snappy);
 }
 
 .empty-state {
   text-align: center;
   padding: 36px 16px;
-  color: var(--ink-muted);
+  color: var(--text-secondary);
   font-size: 13px;
 }
