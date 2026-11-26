@@ -339,6 +339,14 @@ def process_request(
                 task.duration_provenance = match.source_provenance
                 template_matches.append(match)
                 suggestions[task.task_id] = match.estimated_minutes
+            elif task.deadline is not None:
+                # Smart Heuristic Fallback (V3 Issue 2): if the user gave a concrete task and a valid
+                # deadline, infer a sensible duration from bilingual keyword heuristics instead of
+                # bouncing to ASK_CLARIFICATION.
+                heuristic_mins = retrieval_engine.estimate_heuristic_duration(task.title)
+                if heuristic_mins is not None:
+                    task.estimated_minutes = heuristic_mins
+                    task.duration_provenance = "smart_heuristic_estimate"
     except (OSError, ValueError) as exc:
         return manual_mode(
             f"Không đọc được kho mẫu công việc ({exc}). Bạn hãy nhập thời lượng bằng tay.",

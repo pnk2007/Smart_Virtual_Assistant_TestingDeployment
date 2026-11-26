@@ -324,3 +324,69 @@ def test_urgent_insertion_never_overlaps_existing_blocks():
 
     assert any(b.task_id == "URG" for b in blocks)
     assert verify_zero_conflict(blocks, fixed_slots)
+
+
+# ---------------------------------------------------------------------------
+# V3 Bilingual NLU, Smart Duration Inference & Clean UI Server Tests
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize(
+    ("prompt", "expected_min_duration", "expected_deadline_hour"),
+    [
+        ("di cho ngay mai", 45, 21),
+        ("go grocery shopping tomorrow", 45, 21),
+        ("Prepare for my DSA presentation tomorrow afternoon", 90, 17),
+        ("review DSA slides tomorrow at 8pm", 90, 20),
+    ],
+)
+def test_v3_bilingual_smart_duration_and_deadline_inference(
+    prompt: str, expected_min_duration: int, expected_deadline_hour: int
+):
+    res = run(prompt)
+    assert res.status == "OK", res.message
+    assert res.route in ("SCHEDULE_EXECUTION", "RETRIEVE_TEMPLATE_AND_SCHEDULE")
+    assert len(res.extracted_tasks) == 1
+    task = res.extracted_tasks[0]
+    assert task.estimated_minutes == expected_min_duration
+    assert task.deadline is not None
+    assert task.deadline.hour == expected_deadline_hour
+    assert res.schedule_result is not None
+    assert res.schedule_result.total_scheduled_minutes == expected_min_duration
+    assert_no_overlap_with_calendar(res)
+
+
+def test_v3_ui_server_renders_clean_dashboard(tmp_path):
+    from fastapi.testclient import TestClient
+    from src.api.settings import Settings
+    from src.ui.server import create_ui_app
+
+    client = TestClient(
+        create_ui_app(
+            Settings(
+                db_path=tmp_path / "ui.db",
+                calendar_path=Path(CALENDAR_PATH),
+                templates_path=Path(TEMPLATES_PATH),
+            )
+        )
+    )
+    html_res = client.get("/")
+    assert html_res.status_code == 200
+    assert "Smart Study &amp; Productivity Assistant" in html_res.text
+    assert "Advanced Controls &amp; Demo Tools" in html_res.text
+    assert "Export .ics" in html_res.text
+
+    css_res = client.get("/static/style.css")
+    assert css_res.status_code == 200
+    assert "#F8FAFC" in css_res.text and "#4F46E5" in css_res.text
+
+    js_res = client.get("/static/app.js")
+    assert js_res.status_code == 200
+
+    sched_res = client.post(
+        "/api/schedule",
+        json={"user_input": "di cho ngay mai", "reference_now": "2026-10-26T08:00:00"},
+    )
+    assert sched_res.status_code == 200
+    body = sched_res.json()
+    assert body["status"] == "OK"
+    assert body["extracted_tasks"][0]["estimated_minutes"] == 45

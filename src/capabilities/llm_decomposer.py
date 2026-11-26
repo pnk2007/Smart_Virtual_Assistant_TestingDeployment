@@ -138,15 +138,20 @@ _DURATION_TOKEN_PATTERN = rf"-?\d+(?:\.\d+)?\s*(?:{_MINUTE_UNITS}|{_HOUR_UNITS})
 _CLOCK_PATTERN = r"\d{1,2}(?::\d{2})?\s*(?:am|pm)?"
 _WEEKDAY_FULL = r"(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)"
 _WEEKDAY_ANY = r"(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)"
-_REL_DAY = r"(?:today|tonight|tomorrow|yesterday)"
+_REL_DAY = r"(?:today|tonight|tomorrow|yesterday|this\s+weekend|weekend|hom\s+nay|ngay\s+mai|toi\s+nay|cuoi\s+tuan)"
+_PERIOD_WORDS = r"(?:morning|afternoon|evening|night)"
+_IN_HOURS_PATTERN = r"\bin\s+(\d+(?:\.\d+)?)\s*(?:hours?|hrs?|h\b)"
 
 # Deadline / duration fragments removed from fallback task titles (order matters).
 _TITLE_NOISE_PATTERNS: list[str] = [
-    # "by Friday at 09:00", "due next Monday", "before tomorrow 5pm", "on Wed"
+    # "in 3 hours"
+    _IN_HOURS_PATTERN,
+    # "by Friday at 09:00", "due next Monday", "before tomorrow 5pm", "on Wed", "by tomorrow afternoon"
     rf"\b(?:by|due|before|on|until)\s+(?:the\s+)?(?:{_REL_DAY}|(?:this\s+|next\s+|coming\s+)?{_WEEKDAY_ANY})\b"
+    rf"(?:\s+{_PERIOD_WORDS})?(?:\s+(?:at|by|before)?\s*{_CLOCK_PATTERN})?",
+    # bare "tonight", "tomorrow afternoon", "tomorrow at 17:00", "next Friday", "this weekend", "ngay mai"
+    rf"\b(?:{_REL_DAY}|(?:this\s+|next\s+|coming\s+)?{_WEEKDAY_FULL})\b(?:\s+{_PERIOD_WORDS})?"
     rf"(?:\s+(?:at|by|before)?\s*{_CLOCK_PATTERN})?",
-    # bare "tonight", "tomorrow at 17:00", "next Friday"
-    rf"\b(?:{_REL_DAY}|(?:this\s+|next\s+|coming\s+)?{_WEEKDAY_FULL})\b(?:\s+(?:at|by|before)\s+{_CLOCK_PATTERN})?",
     # "at 17:00", "by 5pm"
     rf"\b(?:at|by|before)\s+{_CLOCK_PATTERN}(?![\w/\-])",
     # "for 2 hours", "90 mins"
@@ -233,19 +238,34 @@ def _regex_fallback_parse(user_input: str, reference_now: datetime) -> list[Task
 
     for idx, clause in enumerate(clauses, start=1):
         # 1. Extract duration in minutes or hours (including negative numbers for R7 validation)
+        #    Ignore "in X hours" relative deadline phrases when scanning for duration.
+        clause_without_in_hours = re.sub(_IN_HOURS_PATTERN, " ", clause, flags=re.IGNORECASE)
         est_minutes: Optional[int] = None
-        min_match = re.search(rf"(-?\d+(?:\.\d+)?)\s*{_MINUTE_UNITS}", clause, re.IGNORECASE)
-        hr_match = re.search(rf"(-?\d+(?:\.\d+)?)\s*{_HOUR_UNITS}", clause, re.IGNORECASE)
+        min_match = re.search(rf"(-?\d+(?:\.\d+)?)\s*{_MINUTE_UNITS}", clause_without_in_hours, re.IGNORECASE)
+        hr_match = re.search(rf"(-?\d+(?:\.\d+)?)\s*{_HOUR_UNITS}", clause_without_in_hours, re.IGNORECASE)
         if min_match:
             est_minutes = int(float(min_match.group(1)))
         elif hr_match:
             est_minutes = int(round(float(hr_match.group(1)) * 60))
 
-        # 2. Extract relative deadline ("tomorrow", "today", "tonight", "yesterday")
+        # 2. Extract relative deadline ("tomorrow", "today", "tonight", "yesterday", "this weekend", "in X hours")
         deadline: Optional[datetime] = None
         lower_clause = clause.lower()
+        folded_clause = re.sub(r"\s+", " ", lower_clause)
 
-        hour, minute = 22 if "tonight" in lower_clause else 17, 0
+        # Smart Default Time-of-Day: 21:00 (9:00 PM) when a date is specified without a clock time,
+        # or period-specific defaults (morning=12:00, afternoon=17:00, evening=21:00, tonight=22:00).
+        if "tonight" in lower_clause or "toi nay" in folded_clause:
+            hour, minute = 22, 0
+        elif "morning" in lower_clause:
+            hour, minute = 12, 0
+        elif "afternoon" in lower_clause:
+            hour, minute = 17, 0
+        elif "evening" in lower_clause or "night" in lower_clause:
+            hour, minute = 21, 0
+        else:
+            hour, minute = 21, 0
+
         # Remove duration / importance numbers first so "(4 hours) by Friday at 09:00"
         # resolves to 09:00 rather than picking up the "4" from the duration.
         time_source = re.sub(_DURATION_TOKEN_PATTERN, " ", lower_clause, flags=re.IGNORECASE)
@@ -254,21 +274,35 @@ def _regex_fallback_parse(user_input: str, reference_now: datetime) -> list[Task
         if explicit_time is not None:
             hour, minute = explicit_time
 
-        if "yesterday" in lower_clause:
+        in_hours_match = re.search(_IN_HOURS_PATTERN, lower_clause)
+        if in_hours_match:
+            delta_hours = float(in_hours_match.group(1))
+            deadline = (reference_now + timedelta(hours=delta_hours)).replace(second=0, microsecond=0)
+        elif "yesterday" in lower_clause or "hom qua" in folded_clause:
             base_date = reference_now - timedelta(days=1)
             deadline = base_date.replace(hour=hour, minute=minute, second=0, microsecond=0)
-        elif "tomorrow" in lower_clause:
+        elif "tomorrow" in lower_clause or "ngay mai" in folded_clause:
             base_date = reference_now + timedelta(days=1)
             deadline = base_date.replace(hour=hour, minute=minute, second=0, microsecond=0)
-        elif "today" in lower_clause or "tonight" in lower_clause:
+        elif any(k in folded_clause for k in ("today", "tonight", "hom nay", "toi nay")):
             deadline = reference_now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        elif "weekend" in lower_clause or "cuoi tuan" in folded_clause:
+            # This coming Sunday at 21:00 (or explicit time)
+            days_to_sunday = (6 - reference_now.weekday()) % 7 or 7
+            target_date = reference_now + timedelta(days=days_to_sunday)
+            deadline = target_date.replace(hour=hour, minute=minute, second=0, microsecond=0)
         else:
-            weekdays = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
-            for day_idx, day_name in enumerate(weekdays):
-                if day_name in lower_clause:
+            weekdays = [
+                ("monday", 0), ("tuesday", 1), ("wednesday", 2), ("thursday", 3),
+                ("friday", 4), ("saturday", 5), ("sunday", 6),
+                ("mon", 0), ("tue", 1), ("tues", 1), ("wed", 2),
+                ("thu", 3), ("thur", 3), ("thurs", 3), ("fri", 4), ("sat", 5), ("sun", 6),
+            ]
+            for day_name, day_idx in weekdays:
+                if re.search(rf"\b{day_name}\b", lower_clause):
                     days_ahead = (day_idx - reference_now.weekday()) % 7
-                    if days_ahead == 0:
-                        days_ahead = 7
+                    if days_ahead == 0 or re.search(rf"\bnext\s+{day_name}\b", lower_clause):
+                        days_ahead = days_ahead + 7 if days_ahead == 0 else days_ahead
                     target_date = reference_now + timedelta(days=days_ahead)
                     deadline = target_date.replace(hour=hour, minute=minute, second=0, microsecond=0)
                     break
@@ -304,6 +338,7 @@ def _regex_fallback_parse(user_input: str, reference_now: datetime) -> list[Task
             title_source,
             flags=re.IGNORECASE,
         )
+        cleaned_title = re.sub(r"^\s*(?:my|the|a|an)\s+", "", cleaned_title, flags=re.IGNORECASE)
         cleaned_title = re.sub(r"\s{2,}", " ", cleaned_title).strip(" ,.-:")
         if not cleaned_title:
             cleaned_title = f"Task {idx}"

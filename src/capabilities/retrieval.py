@@ -215,6 +215,43 @@ class RetrievalEngine:
             matched_keywords=matched,
         )
 
+    @staticmethod
+    def estimate_heuristic_duration(task_title: str) -> Optional[int]:
+        """
+        Smart Heuristic Fallback (V3 Issue 2):
+        Estimates a sensible default duration (in minutes) from lightweight bilingual keyword
+        heuristics when a concrete everyday/academic task with a deadline misses exact R3 templates:
+          - 45 mins: errands / grocery / shopping / đi chợ / siêu thị
+          - 90 mins: coding / lab / report / presentation / thuyết trình / báo cáo / đồ án
+          - 60 mins: standard study / review / reading / meeting / workout / gym
+        Returns None for unknown/custom tasks (e.g., club videos, buying birthday gifts) so FM06
+        clarification behavior remains intact where required.
+        """
+        norm = normalize_text(task_title)
+        if not norm:
+            return None
+        tokens = set(tokenize(task_title))
+
+        # Media recording / custom gift purchases have unbounded durations -> keep FM06 clarification
+        if "quay video" in norm or "record" in tokens or "tiktok" in tokens or "birthday" in tokens:
+            return None
+
+        errand_phrases = ("di cho", "sieu thi", "mua do", "mua sam", "grocery", "shopping", "errand", "errands", "laundry", "giat do")
+        if any(p in norm for p in errand_phrases) or tokens & {"grocery", "shopping", "errand", "errands", "laundry"}:
+            return 45
+
+        heavy_phrases = ("thuyet trinh", "bao cao", "do an", "thuc hanh", "lap trinh")
+        heavy_tokens = {"presentation", "slide", "slides", "deck", "coding", "lab", "report", "assignment", "dsa", "ctdl", "oop", "c++", "python", "debug", "debugging"}
+        if any(p in norm for p in heavy_phrases) or (tokens & heavy_tokens):
+            return 90
+
+        study_phrases = ("on tap", "on thi", "doc sach", "doc tai lieu", "tap gym", "tap the duc", "hop nhom")
+        study_tokens = {"study", "review", "read", "reading", "notes", "chapter", "lecture", "workout", "gym", "exercise", "meeting", "prepare"}
+        if any(p in norm for p in study_phrases) or (tokens & study_tokens):
+            return 60
+
+        return None
+
 
 if __name__ == "__main__":
     engine = RetrievalEngine()

@@ -1,11 +1,11 @@
 {
   "metadata": {
-    "dataset_version": "2.0",
-    "description": "Task duration templates for CS undergraduate coursework (English + Vietnamese). Used when the user omits a duration (UC03).",
-    "provenance": "v1.0 English templates (TPL_01-TPL_05) carried over from the Week 3-4 implementation; v2.0 Vietnamese templates added from the team's Week 2 design (task_templates in the project specification).",
+    "dataset_version": "3.0",
+    "description": "Task duration templates for CS undergraduate coursework and daily student life (English + Vietnamese). Used when the user omits a duration (UC03).",
+    "provenance": "v1.0 English templates (TPL_01-TPL_05) carried over from Week 3-4; v2.0 Vietnamese templates added from Week 2 design; v3.0 added bilingual daily-life templates (grocery/errands, workout/gym).",
     "matching_rule": "A keyword phrase matches when all its words appear consecutively in the task title (case- and diacritic-insensitive). Hit if matched_count >= 2, or matched_count >= 1 and matched_count / len(keywords) >= 0.5. Best template = highest matched_count, then highest ratio.",
-    "last_updated": "2026-11-24",
-    "changelog": "v2.0 + keywords merged from teammates' v1.1 (programming, algorithm(s), assignment, dsa, textbook, flashcards, slide, thuyết trình)"
+    "last_updated": "2026-11-26",
+    "changelog": "v3.0: added TPL_GROCERY_ERRAND and TPL_WORKOUT_GYM bilingual daily-life templates"
   },
   "templates": [
     {
@@ -254,6 +254,37 @@
       "source_provenance": "Ước lượng của nhóm (thiết kế Tuần 2) - chưa đối chiếu với số liệu đo thực tế",
       "sample_size": null,
       "last_updated": "2026-11-24"
+    },
+    {
+      "template_id": "TPL_GROCERY_ERRAND",
+      "matched_title": "Grocery Shopping & Daily Errands / Đi chợ & Mua sắm",
+      "category": "personal",
+      "keywords": [
+        "đi chợ",
+        "grocery shopping",
+        "go grocery"
+      ],
+      "estimated_minutes": 45,
+      "default_importance": 2,
+      "session_split": "1 session x 45 minutes",
+      "source_provenance": "student_daily_life_prior_v3 (avg of 20 errands)",
+      "sample_size": 20,
+      "last_updated": "2026-11-26"
+    },
+    {
+      "template_id": "TPL_WORKOUT_GYM",
+      "matched_title": "Gym Workout & Exercise / Tập thể dục",
+      "category": "personal",
+      "keywords": [
+        "tập thể dục",
+        "gym workout"
+      ],
+      "estimated_minutes": 60,
+      "default_importance": 3,
+      "session_split": "1 session x 1 hour",
+      "source_provenance": "student_daily_life_prior_v3 (avg of 15 workouts)",
+      "sample_size": 15,
+      "last_updated": "2026-11-26"
     }
   ]
 }

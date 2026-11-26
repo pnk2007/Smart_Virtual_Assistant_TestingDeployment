@@ -353,8 +353,10 @@ button,
   }
 
   .layout {
-    grid-template-columns: 400px minmax(0, 1fr);
+    grid-template-columns: 38fr 62fr;
     align-items: start;
+    gap: var(--space-5);
+    padding: var(--space-5);
   }
 
   .chat-panel {

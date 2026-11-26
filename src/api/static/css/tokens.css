@@ -28,12 +28,12 @@
 }
 
 :root {
-  /* ---- primitive palette ---- */
-  --blue-50: #eff6ff;
-  --blue-100: #dbeafe;
-  --blue-600: #2563eb;
-  --blue-700: #1d4ed8;
-  --blue-900: #1e3a8a;
+  /* ---- primitive palette (V3 Indigo #4F46E5 & Slate #F8FAFC / #E2E8F0) ---- */
+  --blue-50: #eef2ff;
+  --blue-100: #e0e7ff;
+  --blue-600: #4f46e5;
+  --blue-700: #4338ca;
+  --blue-900: #312e81;
   --slate-50: #f8fafc;
   --slate-100: #f1f5f9;
   --slate-200: #e2e8f0;
@@ -64,7 +64,7 @@
   --color-fg: var(--slate-900);
   --color-muted: var(--slate-100);
   --color-muted-fg: var(--slate-600);
-  --color-border: #e4ecfc;
+  --color-border: #e2e8f0;
   --color-border-strong: var(--slate-500);
   --color-ring: var(--blue-600);
 

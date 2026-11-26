@@ -87,7 +87,7 @@ LEADING_FILLERS: list[str] = [
     "vui long", "lam on", "nho", "hay", "minh", "toi", "em", "tuan nay", "hom nay", "can", "muon",
     "phai", "se", "dinh", "moi co", "vua co", "co", "xep lich", "xep", "len lich", "lap lich",
     "dat lich", "them viec", "them", "giup minh", "giup", "cho minh", "ho minh", "dum minh",
-    "gium minh", "danh", "trong", "mat", "khoang", "cay", "va", "viec", "di",
+    "gium minh", "danh", "trong", "mat", "khoang", "cay", "va", "viec",
 ]
 TRAILING_FILLERS: list[str] = [
     "nhe ban", "nhe a", "nhe", "nha", "di", "thoi", "giup minh", "giup", "ho minh", "dum minh",
@@ -209,7 +209,9 @@ _WEEKDAY_RE = re.compile(
     r"(?<!theo )\bthu\s*(hai|ba|tu|nam|sau|bay|[2-7](?!\s*(?:tieng|gio|h|phut|lan|cau|bai|\d)))\b"
     r"|\b(chu\s*nhat|cn)\b"
 )
-_RELATIVE_RE = re.compile(r"\b(?:(sang|trua|chieu|toi|dem)\s+(nay|mai|qua)|(?:hom|ngay)\s+(nay|mai|qua|kia))\b")
+_RELATIVE_RE = re.compile(
+    r"\b(?:(sang|trua|chieu|toi|dem)\s+(nay|mai|qua)|(?:hom|ngay)\s+(nay|mai|qua|kia)|(cuoi\s+tuan(?:\s+nay)?))\b"
+)
 _BARE_TOMORROW_RE = re.compile(r"\b(?:truoc|vao|han|den|cho|het)\s+(mai)\b")
 _QUALIFIER_RE = re.compile(r"\btuan\s+(nay|sau|toi)\b")
 _PERIOD_RE = re.compile(r"\b(sang|trua|chieu|toi|dem)\b")
@@ -310,8 +312,12 @@ def _find_day_tokens(folded: str, start: int, end: int, now: datetime) -> list[_
                 target = date(year + 1, month, day_num)   # "05/01" said in November -> next January
             tokens.append(_Token("date", m.start(), m.end(), target))
     for m in _RELATIVE_RE.finditer(window, start):
-        word = m.group(2) or m.group(3)
-        tokens.append(_Token("rel", m.start(), m.end(), RELATIVE_DAY_OFFSET[word], period=m.group(1)))
+        if m.group(4):  # "cuối tuần" -> Sunday of the current week
+            days_to_sunday = (6 - now.weekday()) % 7
+            tokens.append(_Token("rel", m.start(), m.end(), days_to_sunday))
+        else:
+            word = m.group(2) or m.group(3)
+            tokens.append(_Token("rel", m.start(), m.end(), RELATIVE_DAY_OFFSET[word], period=m.group(1)))
     for m in _BARE_TOMORROW_RE.finditer(window, start):
         if not any(t.start <= m.start(1) < t.end for t in tokens):
             tokens.append(_Token("rel", m.start(1), m.end(1), 1))
