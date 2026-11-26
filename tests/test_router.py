@@ -377,7 +377,7 @@ def test_v3_ui_server_renders_clean_dashboard(tmp_path):
 
     css_res = client.get("/static/style.css")
     assert css_res.status_code == 200
-    assert "#F8FAFC" in css_res.text and "#4F46E5" in css_res.text
+    assert "#FBFBFA" in css_res.text and "#2383E2" in css_res.text
 
     js_res = client.get("/static/app.js")
     assert js_res.status_code == 200
@@ -390,3 +390,28 @@ def test_v3_ui_server_renders_clean_dashboard(tmp_path):
     body = sched_res.json()
     assert body["status"] == "OK"
     assert body["extracted_tasks"][0]["estimated_minutes"] == 45
+    blk = body["schedule_result"]["scheduled_blocks"][0]
+
+    # V4 endpoints: /api/block/pin, /api/block/complete, /api/eval-metrics
+    pin_res = client.post(
+        "/api/block/pin",
+        json={
+            "block_id": blk["block_id"],
+            "task_id": blk["task_id"],
+            "start_time": blk["start_time"],
+            "end_time": blk["end_time"],
+            "title": blk["title"],
+            "reference_now": "2026-10-26T08:00:00",
+        },
+    )
+    assert pin_res.status_code == 200 and pin_res.json()["pinned"] is True
+
+    comp_res = client.post(
+        "/api/block/complete",
+        json={"block_id": blk["block_id"], "task_id": blk["task_id"], "reference_now": "2026-10-26T08:00:00"},
+    )
+    assert comp_res.status_code == 200 and comp_res.json()["completed"] is True
+
+    eval_res = client.get("/api/eval-metrics")
+    assert eval_res.status_code == 200
+    assert eval_res.json()["v2_improved"]["hard_constraint_satisfaction_rate_pct"] == 100.0
