@@ -371,9 +371,13 @@ def test_v3_ui_server_renders_clean_dashboard(tmp_path):
     )
     html_res = client.get("/")
     assert html_res.status_code == 200
-    assert "Smart Study &amp; Productivity Assistant" in html_res.text
-    assert "Advanced Controls &amp; Demo Tools" in html_res.text
+    assert "Smart Study Planner" in html_res.text
+    assert "+ Block Busy Time" in html_res.text
     assert "Export .ics" in html_res.text
+    # Ensure zero developer telemetry, eval scorecards, or red-team panels appear in the product UI
+    assert "Eval Scorecard" not in html_res.text
+    assert "Red-Team" not in html_res.text
+    assert "telemetry-latency" not in html_res.text
 
     css_res = client.get("/static/style.css")
     assert css_res.status_code == 200
@@ -392,7 +396,7 @@ def test_v3_ui_server_renders_clean_dashboard(tmp_path):
     assert body["extracted_tasks"][0]["estimated_minutes"] == 45
     blk = body["schedule_result"]["scheduled_blocks"][0]
 
-    # V4 endpoints: /api/block/pin, /api/block/complete, /api/eval-metrics
+    # V4 user-facing endpoints: /api/block/pin, /api/block/complete, /api/disrupt
     pin_res = client.post(
         "/api/block/pin",
         json={
@@ -412,6 +416,14 @@ def test_v3_ui_server_renders_clean_dashboard(tmp_path):
     )
     assert comp_res.status_code == 200 and comp_res.json()["completed"] is True
 
-    eval_res = client.get("/api/eval-metrics")
-    assert eval_res.status_code == 200
-    assert eval_res.json()["v2_improved"]["hard_constraint_satisfaction_rate_pct"] == 100.0
+    disrupt_res = client.post(
+        "/api/disrupt",
+        json={
+            "title": "Personal Doctor Appointment",
+            "date": "2026-10-27",
+            "start_time": "14:00",
+            "end_time": "16:00",
+            "reference_now": "2026-10-26T08:00:00",
+        },
+    )
+    assert disrupt_res.status_code == 200 and disrupt_res.json()["blocked"] is True

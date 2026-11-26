@@ -1,9 +1,9 @@
 """
-Module: src/ui/server.py  (V4 Notion-Style Workspace & Live Demo Server)
+Module: src/ui/server.py  (V4 Notion-Style Consumer Productivity Server)
 
-Serves the Notion-inspired productivity workspace (`src/ui/static/index.html`,
+Serves the clean Notion-inspired workspace (`src/ui/static/index.html`,
 `src/ui/static/style.css`, `src/ui/static/app.js`) while mounting all backend
-`/api/*` orchestration routes from `src/api/routes.py` plus V4 interactive
+`/api/*` orchestration routes from `src/api/routes.py` plus user-facing
 endpoints:
     POST /api/schedule
     POST /api/clarify
@@ -11,7 +11,7 @@ endpoints:
     POST /api/overload/resolve
     POST /api/block/pin
     POST /api/block/complete
-    GET  /api/eval-metrics
+    POST /api/disrupt
 
 Run:
     uvicorn src.ui.server:app --reload
@@ -19,10 +19,8 @@ Run:
 
 from __future__ import annotations
 
-import json
 import logging
 import mimetypes
-import time
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Optional
@@ -36,7 +34,8 @@ from src.api import deps
 from src.api.manual_entry import submit_manual_tasks
 from src.api.models import ManualTaskIn, ManualTasksRequest
 from src.api.routes import router as api_router
-from src.api.settings import REPO_ROOT, Settings
+from src.api.settings import Settings
+from src.capabilities.reoptimizer import block_out
 from src.capabilities.retrieval import RetrievalEngine
 from src.capabilities.scheduler import schedule_tasks
 from src.orchestration.router import PLANNING_HORIZON_DAYS, approve_proposal, process_request
@@ -86,6 +85,14 @@ class BlockCompleteRequest(BaseModel):
     reference_now: Optional[str] = None
 
 
+class DisruptBusyRequest(BaseModel):
+    title: str = Field(default="Busy Commitment")
+    date: Optional[str] = None
+    start_time: str
+    end_time: str
+    reference_now: Optional[str] = None
+
+
 def _get_cfg(request: Request) -> Settings:
     return request.app.state.settings
 
@@ -101,10 +108,20 @@ def _resolve_ref_now(request: Request, raw_iso: Optional[str]) -> datetime:
     return deps.resolve_reference_now(None, cfg)
 
 
+def _parse_busy_datetime(date_str: Optional[str], time_or_iso: str, fallback_date: str) -> datetime:
+    cleaned = time_or_iso.strip().replace("Z", "")
+    if "T" in cleaned:
+        return datetime.fromisoformat(cleaned).replace(tzinfo=None, microsecond=0)
+    day_part = (date_str or fallback_date).strip()
+    if len(cleaned) == 5:
+        cleaned = f"{cleaned}:00"
+    return datetime.fromisoformat(f"{day_part}T{cleaned}")
+
+
 def create_ui_app(settings: Optional[Settings] = None) -> FastAPI:
     app = FastAPI(
-        title="Smart Personal Productivity Assistant (V4 Notion Workspace)",
-        description="Notion-style bilingual NLU & deterministic scheduling workspace.",
+        title="Smart Study Planner",
+        description="Clean Notion-style personal study and productivity planner.",
         version="4.0.0",
     )
     app.state.settings = settings or Settings.from_env()
@@ -132,7 +149,6 @@ def create_ui_app(settings: Optional[Settings] = None) -> FastAPI:
         cfg = _get_cfg(request)
         now = _resolve_ref_now(request, body.reference_now)
         text = (body.user_input or body.message or "").strip()
-        t0 = time.perf_counter()
         with deps.open_store(cfg) as store:
             resp: OrchestratorResponse = process_request(
                 text,
@@ -142,18 +158,14 @@ def create_ui_app(settings: Optional[Settings] = None) -> FastAPI:
                 store=store,
                 draft_id=body.draft_id,
             )
-        elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
         SESSION_MANAGER.get().last_response = resp
-        payload = resp.model_dump(mode="json")
-        payload["latency_ms"] = elapsed_ms
-        return payload
+        return resp.model_dump(mode="json")
 
     @app.post("/api/clarify")
     def api_clarify(request: Request, body: ClarifyPromptRequest = Body(...)) -> dict[str, Any]:
         cfg = _get_cfg(request)
         now = _resolve_ref_now(request, body.reference_now)
         text = (body.reply or body.message or "").strip()
-        t0 = time.perf_counter()
         with deps.open_store(cfg) as store:
             resp = process_request(
                 text,
@@ -163,9 +175,7 @@ def create_ui_app(settings: Optional[Settings] = None) -> FastAPI:
                 store=store,
                 draft_id=body.draft_id,
             )
-        payload = resp.model_dump(mode="json")
-        payload["latency_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
-        return payload
+        return resp.model_dump(mode="json")
 
     @app.post("/api/manual")
     def api_manual(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
@@ -185,7 +195,6 @@ def create_ui_app(settings: Optional[Settings] = None) -> FastAPI:
             for t in (raw_tasks or [])
         ]
         req = ManualTasksRequest(tasks=task_models, reference_now=now)
-        t0 = time.perf_counter()
         with deps.open_store(cfg) as store:
             resp = submit_manual_tasks(
                 req.tasks,
@@ -194,15 +203,12 @@ def create_ui_app(settings: Optional[Settings] = None) -> FastAPI:
                 calendar_path=cfg.calendar_path,
                 templates_path=cfg.templates_path,
             )
-        payload = resp.model_dump(mode="json")
-        payload["latency_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
-        return payload
+        return resp.model_dump(mode="json")
 
     @app.post("/api/overload/resolve")
     def api_overload_resolve(request: Request, body: OverloadResolveRequest = Body(...)) -> dict[str, Any]:
         cfg = _get_cfg(request)
         now = _resolve_ref_now(request, body.reference_now)
-        t0 = time.perf_counter()
         with deps.open_store(cfg) as store:
             if body.proposal_id and body.action in ("partial_fit", "approve", "PARTIAL"):
                 resp = approve_proposal(body.proposal_id, now, store)
@@ -212,23 +218,20 @@ def create_ui_app(settings: Optional[Settings] = None) -> FastAPI:
                 resp = OrchestratorResponse(
                     route="SCHEDULE_EXECUTION",
                     status="OK",
-                    message=f"Overload resolution '{body.action}' applied.",
+                    message=f"Overload option '{body.action}' applied.",
                     committed=False,
                 )
-        payload = resp.model_dump(mode="json")
-        payload["latency_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
-        return payload
+        return resp.model_dump(mode="json")
 
     @app.post("/api/block/pin")
     def api_block_pin(request: Request, body: BlockPinRequest = Body(...)) -> dict[str, Any]:
         """
-        Locks a ScheduledBlock as a pinned fixed commitment and re-runs the Max-Heap solver
-        on remaining active tasks so other unpinned blocks shift around it without calling the LLM.
+        Locks a ScheduledBlock into its current time slot and automatically shifts
+        other unpinned study tasks around it.
         """
         cfg = _get_cfg(request)
         now = _resolve_ref_now(request, body.reference_now)
         window_end = now + timedelta(days=PLANNING_HORIZON_DAYS)
-        t0 = time.perf_counter()
 
         with deps.open_store(cfg) as store:
             all_blocks = store.blocks()
@@ -249,10 +252,9 @@ def create_ui_app(settings: Optional[Settings] = None) -> FastAPI:
             session = SESSION_MANAGER.get()
             session.pinned_block_ids.add(target_blk.block_id)
 
-            # Lock the pinned block interval as a busy/fixed commitment and re-solve other open tasks
             pinned_slot = FixedSlot(
                 event_id=f"PIN_{target_blk.block_id}",
-                title=f"📌 {target_blk.title}",
+                title=target_blk.title,
                 category="personal",
                 start_time=target_blk.start_time,
                 end_time=target_blk.end_time,
@@ -270,7 +272,10 @@ def create_ui_app(settings: Optional[Settings] = None) -> FastAPI:
 
             shifted_count = 0
             if open_tasks:
-                pinned_keep = [b for b in all_blocks if b.block_id == target_blk.block_id or b.block_id in session.pinned_block_ids]
+                pinned_keep = [
+                    b for b in all_blocks
+                    if b.block_id == target_blk.block_id or b.block_id in session.pinned_block_ids
+                ]
                 solved = schedule_tasks(
                     open_tasks,
                     fixed_slots,
@@ -283,22 +288,17 @@ def create_ui_app(settings: Optional[Settings] = None) -> FastAPI:
                     store.replace_blocks([b.block_id for b in other_blocks], solved.scheduled_blocks)
                     shifted_count = len(solved.scheduled_blocks)
 
-        elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
         return {
             "pinned": True,
             "block_id": body.block_id,
             "shifted_blocks": shifted_count,
             "pinned_block_ids": sorted(SESSION_MANAGER.get().pinned_block_ids),
-            "latency_ms": elapsed_ms,
-            "message": f"Block pinned to timetable ({shifted_count} block(s) re-verified around it).",
+            "message": "Time slot pinned",
         }
 
     @app.post("/api/block/complete")
     def api_block_complete(request: Request, body: BlockCompleteRequest = Body(...)) -> dict[str, Any]:
-        """
-        Marks a block/task as completed and records its ID for strikethrough UI rendering
-        and dynamic capacity recalculation.
-        """
+        """Marks a study block/task as completed."""
         cfg = _get_cfg(request)
         now = _resolve_ref_now(request, body.reference_now)
         session = SESSION_MANAGER.get()
@@ -320,61 +320,46 @@ def create_ui_app(settings: Optional[Settings] = None) -> FastAPI:
             "task_id": body.task_id,
             "completed_block_ids": sorted(session.completed_block_ids),
             "reference_now": now.isoformat(),
-            "message": "Block marked completed.",
+            "message": "Task completed",
         }
 
-    @app.get("/api/eval-metrics")
-    def api_eval_metrics() -> dict[str, Any]:
+    @app.post("/api/disrupt")
+    def api_disrupt(request: Request, body: DisruptBusyRequest = Body(...)) -> dict[str, Any]:
         """
-        Serves V1 Baseline vs. V2 Improved benchmark evaluation metrics from
-        evaluation/results/v2_improved.json and evaluation/results/v1_baseline.json.
+        Blocks off a busy commitment interval (title, date, start/end time) and automatically
+        shifts overlapping unpinned study blocks to open slots.
         """
-        results_dir = REPO_ROOT / "evaluation" / "results"
-        v2_path = results_dir / "v2_improved.json"
-        v1_path = results_dir / "v1_baseline.json"
+        cfg = _get_cfg(request)
+        now = _resolve_ref_now(request, body.reference_now)
+        window_end = now + timedelta(days=PLANNING_HORIZON_DAYS)
+        fallback_date = now.strftime("%Y-%m-%d")
 
-        v2_data: dict[str, Any] = {}
-        v1_data: dict[str, Any] = {}
-        if v2_path.exists():
-            v2_data = json.loads(v2_path.read_text(encoding="utf-8"))
-        if v1_path.exists():
-            v1_data = json.loads(v1_path.read_text(encoding="utf-8"))
+        try:
+            busy_start = _parse_busy_datetime(body.date, body.start_time, fallback_date)
+            busy_end = _parse_busy_datetime(body.date, body.end_time, fallback_date)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=f"Invalid busy time format: {exc}") from exc
 
-        v1_m = v1_data.get("metrics", {})
-        v2_m = v2_data.get("metrics", {})
+        if busy_end <= busy_start:
+            raise HTTPException(status_code=422, detail="End time must be after start time.")
+
+        note = (body.title or "Busy Commitment").strip() or "Busy Commitment"
+        engine = RetrievalEngine(calendar_path=str(cfg.calendar_path), templates_path=str(cfg.templates_path))
+
+        with deps.open_store(cfg) as store:
+            busy_slot = store.add_busy_slot(busy_start, busy_end, note)
+            fixed = engine.load_fixed_calendar(now, window_end) + store.busy_slots(now, window_end)
+            existing_blocks = [b for b in store.blocks(now, window_end) if b.end_time > now]
+            existing_tasks = {t.task_id: t for t in store.tasks()}
+            plan = block_out(busy_start, busy_end, fixed, existing_blocks, existing_tasks, now, window_end)
+            if plan.ok and (plan.removed_block_ids or plan.new_blocks):
+                store.replace_blocks(plan.removed_block_ids, plan.new_blocks)
 
         return {
-            "total_cases": v2_data.get("total_cases", 30),
-            "v1_passed_cases": v1_data.get("passed_cases", 27),
-            "v2_passed_cases": v2_data.get("passed_cases", 30),
-            "v1_baseline": {
-                "entity_extraction_accuracy_pct": v1_m.get("entity_extraction_accuracy_pct", 96.09),
-                "routing_accuracy_pct": v1_m.get("routing_accuracy_pct", 93.33),
-                "hard_constraint_satisfaction_rate_pct": v1_m.get("hard_constraint_satisfaction_rate_pct", 100.0),
-                "safeguard_reliability_rate_pct": v1_m.get("safeguard_reliability_rate_pct", 100.0),
-                "mean_latency_seconds": v1_m.get("mean_latency_seconds", 0.0004),
-                "p95_latency_seconds": v1_m.get("p95_latency_seconds", 0.0009),
-            },
-            "v2_improved": {
-                "entity_extraction_accuracy_pct": v2_m.get("entity_extraction_accuracy_pct", 100.0),
-                "routing_accuracy_pct": v2_m.get("routing_accuracy_pct", 100.0),
-                "hard_constraint_satisfaction_rate_pct": v2_m.get("hard_constraint_satisfaction_rate_pct", 100.0),
-                "safeguard_reliability_rate_pct": v2_m.get("safeguard_reliability_rate_pct", 100.0),
-                "mean_latency_seconds": v2_m.get("mean_latency_seconds", 0.0004),
-                "p95_latency_seconds": v2_m.get("p95_latency_seconds", 0.0009),
-            },
-            "targets": v2_m.get(
-                "targets",
-                {
-                    "entity_extraction_accuracy_pct": 85.0,
-                    "routing_accuracy_pct": 90.0,
-                    "hard_constraint_satisfaction_rate_pct": 100.0,
-                    "safeguard_reliability_rate_pct": 100.0,
-                    "mean_latency_seconds_max": 5.0,
-                },
-            ),
-            "error_taxonomy_v1": v1_data.get("error_taxonomy_summary", {}),
-            "error_taxonomy_v2": v2_data.get("error_taxonomy_summary", {}),
+            "blocked": True,
+            "busy_slot": busy_slot.model_dump(mode="json"),
+            "moved_task_ids": list(plan.moved_task_ids),
+            "message": f"Blocked '{note}' ({busy_start:%H:%M}–{busy_end:%H:%M})",
         }
 
     @app.exception_handler(Exception)

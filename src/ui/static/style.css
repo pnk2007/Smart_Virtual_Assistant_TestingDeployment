@@ -1,5 +1,5 @@
 /*
- * Smart Personal Productivity Assistant — V4 Notion Design System & Micro-Interactions
+ * Smart Study Planner — V4 Notion Consumer Product Design System
  *
  * Palette:
  *   Main Canvas:     #FFFFFF
@@ -11,8 +11,7 @@
  *   Notion Blue:     #2383E2
  *   Study Block:     #E7F3F8 bg, #1D6F9A text, 3px solid #2383E2 left accent
  *   Fixed Class:     #F1F1EF bg, #5A5955 text
- *   Urgent Tag:      #FDEBEC / #FAEBDD
- *   R3/Heuristic:    #F4DFEB / #EDF3EC
+ *   Priority Tags:   High (#FDEBEC), Medium (#FAEBDD), Low (#EDF3EC)
  */
 
 :root {
@@ -21,7 +20,6 @@
   --border-hairline: #E9E9E7;
   --border-hover: #D3D3CF;
   --hover-wash: rgba(55, 53, 47, 0.04);
-  --active-wash: rgba(55, 53, 47, 0.08);
 
   --ink-primary: #37352F;
   --ink-muted: #787774;
@@ -37,14 +35,12 @@
   --block-fixed-bg: #F1F1EF;
   --block-fixed-fg: #5A5955;
 
-  --tag-red-bg: #FDEBEC;
-  --tag-red-fg: #D44C47;
-  --tag-orange-bg: #FAEBDD;
-  --tag-orange-fg: #D9730D;
-  --tag-purple-bg: #F4DFEB;
-  --tag-purple-fg: #9065B0;
-  --tag-green-bg: #EDF3EC;
-  --tag-green-fg: #448361;
+  --tag-high-bg: #FDEBEC;
+  --tag-high-fg: #C4423D;
+  --tag-medium-bg: #FAEBDD;
+  --tag-medium-fg: #C76A15;
+  --tag-low-bg: #EDF3EC;
+  --tag-low-fg: #3B7A57;
   --tag-blue-bg: #E7F3F8;
   --tag-blue-fg: #1D6F9A;
   --tag-grey-bg: #F1F1EF;
@@ -94,14 +90,14 @@ h1, h2, h3, p {
   border: 0;
 }
 
-/* ---------------- Top Utility Bar (44px height) ---------------- */
+/* ---------------- Top Utility Bar (48px height, sticky) ---------------- */
 .notion-topbar {
   position: sticky;
   top: 0;
   z-index: 40;
-  height: 44px;
-  padding: 0 18px;
-  background: rgba(255, 255, 255, 0.94);
+  height: 48px;
+  padding: 0 20px;
+  background: rgba(255, 255, 255, 0.95);
   backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--border-hairline);
   display: flex;
@@ -113,13 +109,20 @@ h1, h2, h3, p {
 .breadcrumb {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   font-size: 13.5px;
   min-width: 0;
 }
 
-.workspace-icon {
-  font-size: 15px;
+.breadcrumb-icon {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: var(--ink-muted);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
 }
 
 .breadcrumb-root {
@@ -144,53 +147,6 @@ h1, h2, h3, p {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-
-.status-pills {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.notion-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 8px;
-  border-radius: 4px;
-  font-size: 11.5px;
-  font-weight: 500;
-  background: var(--tag-grey-bg);
-  color: var(--tag-grey-fg);
-}
-
-.pill-mono {
-  font-family: var(--font-mono);
-  font-size: 11px;
-}
-
-.pill-green {
-  background: var(--tag-green-bg);
-  color: var(--tag-green-fg);
-}
-
-.pill-blue {
-  background: var(--tag-blue-bg);
-  color: var(--tag-blue-fg);
-}
-
-.pill-orange {
-  background: var(--tag-orange-bg);
-  color: var(--tag-orange-fg);
-}
-
-.pill-red {
-  background: var(--tag-red-bg);
-  color: var(--tag-red-fg);
-}
-
-.pill-purple {
-  background: var(--tag-purple-bg);
-  color: var(--tag-purple-fg);
 }
 
 /* ---------------- Buttons & Tactile Active Press ---------------- */
@@ -249,11 +205,11 @@ h1, h2, h3, p {
   color: var(--ink-primary);
 }
 
-/* ---------------- Main Workspace Layout ---------------- */
+/* ---------------- Workspace Grid (360px Left Sidebar + White Main Canvas) ---------------- */
 .notion-workspace {
   display: grid;
   grid-template-columns: 360px minmax(0, 1fr);
-  min-height: calc(100vh - 44px);
+  min-height: calc(100vh - 48px);
 }
 
 @media (max-width: 960px) {
@@ -265,34 +221,32 @@ h1, h2, h3, p {
 .command-sidebar {
   background: var(--sidebar-bg);
   border-right: 1px solid var(--border-hairline);
-  padding: 18px 16px;
+  padding: 22px 18px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
 
-.sidebar-section {
+.sidebar-block {
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
-.sidebar-header-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.sidebar-kicker {
-  font-size: 11px;
+.sidebar-heading {
+  font-size: 14px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  color: var(--ink-muted);
-  text-transform: uppercase;
+  color: var(--ink-primary);
 }
 
-/* ---------------- Notion Callout Prompt Box ---------------- */
-.callout-prompt-box {
+.sidebar-caption {
+  font-size: 12.5px;
+  color: var(--ink-muted);
+  line-height: 1.45;
+}
+
+/* ---------------- Notion Callout-Style Input Box ---------------- */
+.callout-input-box {
   background: #FFFFFF;
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-md);
@@ -303,7 +257,7 @@ h1, h2, h3, p {
   transition: border-color 180ms var(--ease-snappy), box-shadow 180ms var(--ease-snappy);
 }
 
-.callout-prompt-box:focus-within {
+.callout-input-box:focus-within {
   border-color: var(--notion-blue);
   box-shadow: 0 0 0 2px rgba(35, 131, 226, 0.14);
 }
@@ -324,7 +278,7 @@ h1, h2, h3, p {
   color: var(--ink-faint);
 }
 
-.prompt-toolbar {
+.prompt-actions {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -332,17 +286,17 @@ h1, h2, h3, p {
   border-top: 1px solid var(--border-hairline);
 }
 
-/* ---------------- Property Tags / Quick Prompt Chips ---------------- */
-.property-tags-wrap {
+/* ---------------- Quick Suggestion Chips ---------------- */
+.suggestion-chips {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
 
-.notion-tag {
+.notion-chip {
   border: 1px solid transparent;
   border-radius: 4px;
-  padding: 3px 8px;
+  padding: 4px 9px;
   font-family: inherit;
   font-size: 11.5px;
   font-weight: 500;
@@ -350,84 +304,35 @@ h1, h2, h3, p {
   transition: transform 140ms var(--ease-snappy), filter 140ms var(--ease-snappy);
 }
 
-.notion-tag:hover {
+.notion-chip:hover {
   filter: brightness(0.96);
 }
 
-.notion-tag:active {
+.notion-chip:active {
   transform: scale(0.985);
 }
 
-.tag-blue { background: var(--tag-blue-bg); color: var(--tag-blue-fg); }
-.tag-purple { background: var(--tag-purple-bg); color: var(--tag-purple-fg); }
-.tag-orange { background: var(--tag-orange-bg); color: var(--tag-orange-fg); }
-.tag-green { background: var(--tag-green-bg); color: var(--tag-green-fg); }
-.tag-red { background: var(--tag-red-bg); color: var(--tag-red-fg); }
-.tag-grey { background: var(--tag-grey-bg); color: var(--tag-grey-fg); }
+.chip-blue { background: var(--tag-blue-bg); color: var(--tag-blue-fg); }
+.chip-orange { background: var(--tag-medium-bg); color: var(--tag-medium-fg); }
+.chip-green { background: var(--tag-low-bg); color: var(--tag-low-fg); }
+.chip-grey { background: var(--tag-grey-bg); color: var(--tag-grey-fg); }
 
-/* ---------------- PART 3.1: Live 5-Stage Pipeline Stepper ---------------- */
-.pipeline-stepper {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 3px;
-  padding: 8px 10px;
-  background: #FFFFFF;
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-md);
-  overflow-x: auto;
-}
-
-.stepper-step {
+/* ---------------- Priority & Property Tags ---------------- */
+.priority-tag {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: 10.5px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 11px;
   font-weight: 500;
-  color: var(--ink-muted);
-  white-space: nowrap;
-  transition: color 200ms var(--ease-snappy);
 }
 
-.step-icon {
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: var(--block-fixed-bg);
-  color: var(--ink-muted);
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 600;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  transition: all 200ms var(--ease-snappy);
-}
+.tag-high { background: var(--tag-high-bg); color: var(--tag-high-fg); }
+.tag-medium { background: var(--tag-medium-bg); color: var(--tag-medium-fg); }
+.tag-low { background: var(--tag-low-bg); color: var(--tag-low-fg); }
+.tag-fixed { background: var(--tag-grey-bg); color: var(--tag-grey-fg); }
 
-.stepper-step.is-done {
-  color: var(--tag-green-fg);
-}
-
-.stepper-step.is-done .step-icon {
-  background: var(--tag-green-bg);
-  color: var(--tag-green-fg);
-}
-
-.stepper-step.is-blocked {
-  color: var(--tag-red-fg);
-}
-
-.stepper-step.is-blocked .step-icon {
-  background: var(--tag-red-bg);
-  color: var(--tag-red-fg);
-}
-
-.step-arrow {
-  font-size: 10px;
-  color: var(--ink-faint);
-}
-
-/* ---------------- Contextual Action Callout (Slide-Down) ---------------- */
+/* ---------------- Contextual Action Callout (Animated Slide-Down) ---------------- */
 @keyframes slideDownCallout {
   from {
     opacity: 0;
@@ -439,7 +344,7 @@ h1, h2, h3, p {
   }
 }
 
-.notion-callout-action {
+.notion-callout-card {
   background: #FFFFFF;
   border: 1px solid var(--border-hairline);
   border-left: 3px solid var(--notion-blue);
@@ -448,17 +353,15 @@ h1, h2, h3, p {
   animation: slideDownCallout 220ms var(--ease-snappy);
 }
 
-.notion-callout-action[data-status="OVERLOAD"] {
-  border-left-color: var(--tag-orange-fg);
-  background: #FFFDFB;
+.notion-callout-card[data-status="OVERLOAD"] {
+  border-left-color: var(--tag-medium-fg);
 }
 
-.notion-callout-action[data-status="REJECTED"] {
-  border-left-color: var(--tag-red-fg);
-  background: #FFFBFB;
+.notion-callout-card[data-status="REJECTED"] {
+  border-left-color: var(--tag-high-fg);
 }
 
-.callout-top {
+.callout-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -482,16 +385,28 @@ h1, h2, h3, p {
   margin-top: 8px;
 }
 
-.inline-reply-row,
-.btn-group-row {
+.inline-form-row,
+.btn-row {
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
 }
 
+.form-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.split-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
 .notion-input {
   width: 100%;
-  padding: 6px 10px;
+  padding: 7px 10px;
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-sm);
   font-family: inherit;
@@ -505,18 +420,6 @@ h1, h2, h3, p {
   border-color: var(--notion-blue);
 }
 
-.manual-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.manual-split-2 {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
-}
-
 .icon-close-btn {
   border: none;
   background: transparent;
@@ -524,7 +427,7 @@ h1, h2, h3, p {
   font-size: 17px;
   cursor: pointer;
   line-height: 1;
-  padding: 2px 4px;
+  padding: 2px 5px;
   border-radius: 4px;
 }
 
@@ -533,164 +436,76 @@ h1, h2, h3, p {
   color: var(--ink-primary);
 }
 
-/* ---------------- Collapsible Toggle List ---------------- */
-.notion-toggle-block {
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-md);
-  background: #FFFFFF;
-}
-
-.notion-toggle-summary {
-  list-style: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 10px 12px;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--ink-primary);
-  cursor: pointer;
-  user-select: none;
-}
-
-.notion-toggle-summary::-webkit-details-marker {
-  display: none;
-}
-
-.notion-toggle-summary:hover {
-  background: var(--hover-wash);
-}
-
-.toggle-triangle {
-  display: inline-block;
-  transition: transform 180ms var(--ease-snappy);
-  color: var(--ink-muted);
-}
-
-.notion-toggle-block[open] .toggle-triangle {
-  transform: rotate(90deg);
-}
-
-.notion-toggle-content {
-  padding: 8px 12px 12px;
-  border-top: 1px solid var(--border-hairline);
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.control-block {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.control-row-between {
-  display: flex;
-  justify-content: space-between;
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.control-subtitle {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--ink-muted);
-}
-
-.slider-grid-row {
-  display: grid;
-  grid-template-columns: 92px 1fr 38px;
-  align-items: center;
-  gap: 6px;
-  font-size: 11.5px;
-  color: var(--ink-muted);
-}
-
-.mono-val {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--notion-blue);
-  text-align: right;
-}
-
 /* ---------------- Right Main Canvas (#FFFFFF) ---------------- */
 .main-canvas {
   background: var(--canvas-bg);
-  padding: 22px 28px;
+  padding: 24px 32px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 20px;
   min-width: 0;
 }
 
-/* ---------------- PART 3.2: Weekly Capacity & Cognitive Load Strip ---------------- */
-.capacity-strip {
+/* ---------------- PART 3.1: Weekly Study Overview Strip (3 Clean Notion Metric Cards) ---------------- */
+.overview-strip {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
 }
 
-@media (max-width: 820px) {
-  .capacity-strip {
-    grid-template-columns: repeat(2, 1fr);
+@media (max-width: 720px) {
+  .overview-strip {
+    grid-template-columns: 1fr;
   }
 }
 
-.metric-callout {
+.overview-card {
   background: var(--sidebar-bg);
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-md);
-  padding: 12px 14px;
+  padding: 13px 16px;
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 
-.metric-label {
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
+.overview-label {
+  font-size: 11.5px;
+  font-weight: 500;
   color: var(--ink-muted);
 }
 
-.metric-value {
+.overview-value {
   font-family: var(--font-mono);
-  font-size: 18px;
+  font-size: 19px;
   font-weight: 700;
   color: var(--ink-primary);
 }
 
-.metric-value.text-green {
-  color: var(--tag-green-fg);
-  font-size: 15px;
-}
-
-.metric-sub {
+.overview-sub {
   font-size: 11px;
   color: var(--ink-faint);
 }
 
-/* ---------------- Canvas Toolbar & Animated Segmented Switcher ---------------- */
+/* ---------------- Canvas Header & Animated Segmented View Switcher ---------------- */
 .canvas-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px;
-  padding-bottom: 10px;
+  padding-bottom: 12px;
   border-bottom: 1px solid var(--border-hairline);
 }
 
-.canvas-heading {
+.canvas-title {
   font-size: 17px;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
 
-.canvas-subheading {
-  font-size: 12px;
+.canvas-subtitle {
+  font-size: 12.5px;
   color: var(--ink-muted);
 }
 
@@ -700,7 +515,7 @@ h1, h2, h3, p {
   gap: 10px;
 }
 
-.week-nav-group {
+.week-stepper {
   display: inline-flex;
   gap: 4px;
 }
@@ -834,7 +649,7 @@ h1, h2, h3, p {
 }
 
 .card-study-block.is-completed {
-  opacity: 0.62;
+  opacity: 0.6;
   text-decoration: line-through;
 }
 
@@ -842,7 +657,7 @@ h1, h2, h3, p {
   box-shadow: inset 0 0 0 1px var(--notion-blue);
 }
 
-/* Fixed University Class: Warm Grey (#F1F1EF bg, #5A5955 text) */
+/* Fixed University Class / Busy Slot: Warm Grey (#F1F1EF bg, #5A5955 text) */
 .card-fixed-slot {
   background: var(--block-fixed-bg);
   color: var(--block-fixed-fg);
@@ -873,6 +688,15 @@ h1, h2, h3, p {
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
+}
+
+.duration-pill {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--ink-muted);
 }
 
 /* ---------------- 7-Day Board View ---------------- */
@@ -926,11 +750,11 @@ h1, h2, h3, p {
   box-shadow: 0 2px 8px rgba(15, 15, 15, 0.06);
 }
 
-/* ---------------- PART 3.3: Click-to-Pin & Mark-Done Floating Popover ---------------- */
+/* ---------------- PART 3.2: Click-to-Pin & Mark-Done Floating Popover ---------------- */
 .notion-popover {
   position: fixed;
   z-index: 60;
-  width: 310px;
+  width: 295px;
   background: #FFFFFF;
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-lg);
@@ -960,12 +784,35 @@ h1, h2, h3, p {
   color: var(--ink-primary);
 }
 
+.popover-details {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.detail-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+}
+
+.detail-label {
+  color: var(--ink-muted);
+}
+
+.detail-value {
+  font-weight: 500;
+  color: var(--ink-primary);
+}
+
 .popover-actions {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--border-hairline);
+  padding-top: 8px;
 }
 
 .popover-action-btn {
@@ -980,57 +827,30 @@ h1, h2, h3, p {
   flex-direction: column;
   gap: 1px;
   font-family: inherit;
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--ink-primary);
 }
 
 .popover-action-btn:hover {
   background: var(--hover-wash);
 }
 
-.popover-hint {
-  font-size: 11px;
-  color: var(--ink-muted);
-  font-weight: 400;
-}
-
-.popover-breakdown {
-  padding-top: 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.breakdown-label {
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  color: var(--ink-muted);
-}
-
-.breakdown-code {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  background: var(--sidebar-bg);
-  padding: 6px 8px;
-  border-radius: 4px;
-  border: 1px solid var(--border-hairline);
+.action-main {
+  font-size: 12.5px;
+  font-weight: 500;
   color: var(--ink-primary);
 }
 
-.breakdown-prov {
-  font-size: 11.5px;
+.action-sub {
+  font-size: 11px;
   color: var(--ink-muted);
 }
 
-/* ---------------- PART 3.4: In-App Eval Scorecard Modal ---------------- */
+/* ---------------- PART 3.3: "+ Block Busy Time" Modal ---------------- */
 .notion-modal-backdrop {
   position: fixed;
   inset: 0;
   z-index: 80;
-  background: rgba(15, 15, 15, 0.35);
-  backdrop-filter: blur(4px);
+  background: rgba(15, 15, 15, 0.32);
+  backdrop-filter: blur(3px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1039,12 +859,12 @@ h1, h2, h3, p {
 
 .notion-modal {
   width: 100%;
-  max-width: 720px;
+  max-width: 440px;
   background: #FFFFFF;
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-lg);
-  box-shadow: 0 16px 40px rgba(15, 15, 15, 0.18);
-  padding: 22px 24px;
+  box-shadow: 0 16px 40px rgba(15, 15, 15, 0.16);
+  padding: 20px 22px;
   animation: cardCascadeIn 200ms var(--ease-snappy);
 }
 
@@ -1052,47 +872,41 @@ h1, h2, h3, p {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  margin-bottom: 6px;
-}
-
-.modal-title {
-  font-size: 16px;
-  font-weight: 700;
-}
-
-.modal-subtitle {
-  font-size: 12.5px;
-  color: var(--ink-muted);
+  gap: 10px;
   margin-bottom: 14px;
 }
 
-.notion-table-wrap {
-  overflow-x: auto;
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-md);
+.modal-title {
+  font-size: 15px;
+  font-weight: 700;
+  margin-bottom: 3px;
 }
 
-.notion-db-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 12.5px;
+.modal-subtitle {
+  font-size: 12px;
+  color: var(--ink-muted);
 }
 
-.notion-db-table th,
-.notion-db-table td {
-  padding: 9px 12px;
-  border-bottom: 1px solid var(--border-hairline);
-  text-align: left;
+.field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
-.notion-db-table th {
-  background: var(--sidebar-bg);
+.field-label {
   font-size: 11.5px;
   font-weight: 600;
   color: var(--ink-muted);
 }
 
-/* ---------------- PART 2.5: Floating Toast Stack ---------------- */
+.modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+/* ---------------- PART 2.5: Floating Toast Notification Stack ---------------- */
 .toast-stack {
   position: fixed;
   right: 18px;

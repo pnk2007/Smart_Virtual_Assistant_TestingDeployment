@@ -1,27 +1,25 @@
 /**
- * Smart Personal Productivity Assistant — V4 Notion Workspace Frontend
+ * Smart Study Planner — V4 Notion Consumer Product Frontend
  *
- * Implements:
- *   - Safe DOM builders (textContent only, zero innerHTML)
- *   - 5-Stage Pipeline Execution Stepper animation
- *   - 4-Card Weekly Capacity & Cognitive Load Strip
- *   - Staggered Card Cascade (35ms stagger per card)
+ * Pure end-user productivity features:
+ *   - Safe DOM creation (textContent only, zero innerHTML)
+ *   - 3-Card Weekly Study Overview Strip (Scheduled Study, Open Free Time, Busiest Day)
+ *   - 35ms Staggered Card Cascade & Tactile Card Lift
  *   - Shimmer Skeleton Loader while POST /api/schedule runs
- *   - Click-to-Pin (POST /api/block/pin) & Mark-Completed (POST /api/block/complete) Popover
- *   - In-App Eval Scorecard Modal (GET /api/eval-metrics)
- *   - Bottom-right Toast Notification Stack
+ *   - Sliding Segmented View Switcher (Agenda List vs. 7-Day Board)
+ *   - Click-to-Pin (POST /api/block/pin) & Mark-Completed (POST /api/block/complete) Block Popover
+ *   - "+ Block Busy Time" Quick Modal (POST /api/disrupt)
+ *   - Floating Bottom-Right Toast Stack ("Schedule updated", "Time slot pinned", "Task completed", "Exported study_schedule.ics")
  */
 
 const DEMO_REFERENCE_NOW = "2026-10-26T08:00:00"; // Monday 26 Oct 2026 08:00
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const DAILY_CAP_HOURS = 6.0;
+const DAILY_LIMIT_HOURS = 6.0;
 
 const state = {
   referenceNow: DEMO_REFERENCE_NOW,
   weekStart: "2026-10-26",
   viewMode: "agenda", // "agenda" | "grid"
-  freeMinutesSlider: 120,
-  weights: { urg: 0.50, imp: 0.35, eff: 0.15 },
   activeDraftId: null,
   activeProposalId: null,
   selectedBlock: null,
@@ -58,6 +56,18 @@ function formatTimeRange(startIso, endIso) {
   return `${startIso.slice(11, 16)} – ${endIso.slice(11, 16)}`;
 }
 
+function formatFriendlyDeadline(isoStr) {
+  if (!isoStr) return "Flexible";
+  return `${isoStr.slice(0, 10)} · ${isoStr.slice(11, 16)}`;
+}
+
+function priorityInfo(importance) {
+  const imp = Number(importance || 3);
+  if (imp >= 4) return { label: "High", cls: "priority-tag tag-high" };
+  if (imp === 3) return { label: "Medium", cls: "priority-tag tag-medium" };
+  return { label: "Low", cls: "priority-tag tag-low" };
+}
+
 function addDaysIso(dateStr, offsetDays) {
   const [y, m, d] = dateStr.split("-").map(Number);
   const dt = new Date(y, m - 1, d + offsetDays);
@@ -74,7 +84,7 @@ async function fetchJson(url, options = {}) {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(data.detail || `HTTP ${res.status}`);
+    throw new Error(data.detail || `Request could not be completed (${res.status})`);
   }
   return data;
 }
@@ -90,65 +100,7 @@ function showToast(message) {
   }, 3000);
 }
 
-// ---------------- PART 3.1: Live 5-Stage Pipeline Execution Stepper ----------------
-function updatePipelineStepper(resp) {
-  const steps = document.querySelectorAll(".stepper-step");
-  steps.forEach((s) => {
-    s.classList.remove("is-done", "is-blocked");
-    const stageNum = s.dataset.stage;
-    const icon = s.querySelector(".step-icon");
-    if (icon) icon.textContent = stageNum;
-  });
-
-  if (!resp) return;
-
-  const isOutScope = resp.route === "REJECT_OUT_OF_SCOPE";
-  const isInvalid = resp.route === "REJECT_INVALID_INPUT";
-  const isClarify = resp.status === "CLARIFICATION_NEEDED";
-
-  steps.forEach((s, idx) => {
-    const stage = idx + 1;
-    const icon = s.querySelector(".step-icon");
-    setTimeout(() => {
-      if (isOutScope && stage === 1) {
-        s.classList.add("is-blocked");
-        if (icon) icon.textContent = "✕";
-      } else if (isOutScope && stage > 1) {
-        // stopped at stage 1
-      } else if (isInvalid && stage <= 2) {
-        s.classList.add("is-done");
-        if (icon) icon.textContent = "✓";
-      } else if (isInvalid && stage === 3) {
-        s.classList.add("is-blocked");
-        if (icon) icon.textContent = "✕";
-      } else if (isClarify && stage <= 3) {
-        s.classList.add("is-done");
-        if (icon) icon.textContent = "✓";
-      } else if (!isOutScope && !isInvalid && !isClarify) {
-        s.classList.add("is-done");
-        if (icon) icon.textContent = "✓";
-      }
-    }, idx * 45);
-  });
-}
-
-// ---------------- Telemetry & Contextual Callout ----------------
-function updateTelemetry(resp, latencyMs) {
-  if (typeof latencyMs === "number") {
-    $("#telemetry-latency").textContent = `${latencyMs.toFixed(1)} ms`;
-  }
-  if (resp && resp.parser_used) {
-    const label =
-      resp.parser_used === "llm"
-        ? "Gemini Live"
-        : resp.parser_used === "rules_after_llm_failure"
-          ? "Fallback Rules"
-          : "Offline Rules";
-    $("#telemetry-mode").textContent = label;
-  }
-  $("#telemetry-conflicts").textContent = "Zero-Conflict Verified";
-}
-
+// ---------------- Contextual Callout (Appears only when user input is needed) ----------------
 function hideContextualCallout() {
   $("#contextual-action-card").hidden = true;
   $("#panel-clarify").hidden = true;
@@ -161,7 +113,7 @@ function renderContextualCallout(resp) {
   const status = resp.status;
   if (status === "OK" || status === "QUERY_RESULT") {
     hideContextualCallout();
-    showToast("Schedule updated — 0 conflicts");
+    showToast("Schedule updated");
     return;
   }
 
@@ -180,65 +132,61 @@ function renderContextualCallout(resp) {
   msg.textContent = resp.message || "";
 
   if (status === "CLARIFICATION_NEEDED") {
-    badge.className = "notion-pill pill-blue";
-    badge.textContent = "CLARIFICATION NEEDED";
-    title.textContent = "Additional Details Required";
+    badge.className = "priority-tag tag-medium";
+    badge.textContent = "Clarification";
+    title.textContent = "A quick detail is needed";
     $("#panel-clarify").hidden = false;
     $("#clarify-input").value = "";
     $("#clarify-input").focus();
   } else if (status === "PENDING_APPROVAL") {
-    badge.className = "notion-pill pill-purple";
-    badge.textContent = "PENDING APPROVAL";
-    title.textContent = "Large Task Decomposition Proposal";
+    badge.className = "priority-tag tag-low";
+    badge.textContent = "Suggested Split";
+    title.textContent = "Review Study Sessions";
     $("#panel-approval").hidden = false;
   } else if (status === "OVERLOAD") {
-    badge.className = "notion-pill pill-orange";
-    badge.textContent = "CAPACITY OVERLOAD";
-    title.textContent = "Schedule Capacity Exceeded";
+    badge.className = "priority-tag tag-medium";
+    badge.textContent = "Busy Schedule";
+    title.textContent = "Not enough free hours before deadline";
     $("#panel-overload").hidden = false;
   } else if (status === "FALLBACK") {
-    badge.className = "notion-pill pill-orange";
-    badge.textContent = "MANUAL FALLBACK";
-    title.textContent = "Manual Task Entry Mode";
+    badge.className = "priority-tag tag-medium";
+    badge.textContent = "Manual Entry";
+    title.textContent = "Add task details directly";
     $("#panel-manual").hidden = false;
   } else if (status === "REJECTED") {
-    badge.className = "notion-pill pill-red";
-    badge.textContent = resp.error_code || "REJECTED";
-    title.textContent = "Guardrail / Validation Rejection";
+    badge.className = "priority-tag tag-high";
+    badge.textContent = "Notice";
+    title.textContent = "Could not schedule request";
   }
 }
 
-// ---------------- PART 3.2: Weekly Capacity & Cognitive Load Strip ----------------
-function updateCapacityMetrics(days) {
+// ---------------- PART 3.1: Weekly Study Overview Strip (3 Notion Metric Cards) ----------------
+function updateOverviewStrip(days) {
   let totalScheduledMins = 0;
-  let activeBlocksCount = 0;
-  let peakDayName = "None";
-  let peakDayMins = 0;
+  let busiestDayLabel = "None yet";
+  let busiestDayMins = 0;
 
   for (const day of days) {
-    let dayScheduledMins = 0;
+    let dayMins = 0;
     for (const item of day.items) {
       if (item.kind === "scheduled" && !state.completedBlockIds.has(item.block_id)) {
         totalScheduledMins += item.duration_minutes;
-        dayScheduledMins += item.duration_minutes;
-        activeBlocksCount += 1;
+        dayMins += item.duration_minutes;
       }
     }
-    if (dayScheduledMins > peakDayMins) {
-      peakDayMins = dayScheduledMins;
-      peakDayName = `${day.dayName} (${(dayScheduledMins / 60).toFixed(1)}h)`;
+    if (dayMins > busiestDayMins) {
+      busiestDayMins = dayMins;
+      busiestDayLabel = `${day.dayName} (${(dayMins / 60).toFixed(1)} hrs)`;
     }
   }
 
-  const totalHrs = totalScheduledMins / 60;
-  const maxWeekCap = 7 * DAILY_CAP_HOURS;
-  const openHrs = Math.max(0, maxWeekCap - totalHrs);
+  const scheduledHours = totalScheduledMins / 60;
+  const maxWeekHours = 7 * DAILY_LIMIT_HOURS;
+  const openFreeHours = Math.max(0, maxWeekHours - scheduledHours);
 
-  $("#metric-scheduled-hours").textContent = `${totalHrs.toFixed(1)} hrs`;
-  $("#metric-scheduled-sub").textContent = `${activeBlocksCount} active block(s)`;
-  $("#metric-open-capacity").textContent = `${openHrs.toFixed(1)} hrs`;
-  $("#metric-peak-day").textContent = peakDayName;
-  $("#metric-constraint-status").textContent = "100% Conflict-Free";
+  $("#metric-scheduled-study").textContent = `${scheduledHours.toFixed(1)} hrs`;
+  $("#metric-open-free").textContent = `${openFreeHours.toFixed(1)} hrs`;
+  $("#metric-busiest-day").textContent = busiestDayLabel;
 }
 
 // ---------------- Timetable Data & Rendering ----------------
@@ -271,7 +219,7 @@ function buildDayItems(weekData) {
       kind: "fixed",
       start_time: busy.start_time,
       end_time: busy.end_time,
-      title: busy.title || "Busy Slot",
+      title: busy.title || "Busy Commitment",
       category: "busy",
       duration_minutes: Math.max(15, Math.round((new Date(busy.end_time) - new Date(busy.start_time)) / 60000)),
     });
@@ -292,7 +240,6 @@ function buildDayItems(weekData) {
       end_time: blk.end_time,
       title: blk.title,
       duration_minutes: blk.duration_minutes,
-      priority_score: blk.priority_score,
       task,
     });
   }
@@ -303,32 +250,24 @@ function buildDayItems(weekData) {
   return days;
 }
 
-function provenanceTag(prov) {
-  if (!prov || prov === "user_explicit") {
-    return el("span", { class: "notion-pill pill-blue" }, "Explicit Duration");
-  }
-  if (prov === "smart_heuristic_estimate") {
-    return el("span", { class: "notion-pill pill-green" }, "Smart Heuristic");
-  }
-  return el("span", { class: "notion-pill pill-purple" }, "R3 Template");
-}
-
+// ---------------- PART 3.2: Click-to-Pin & Mark-Done Block Popover ----------------
 function openBlockPopover(item, event) {
   state.selectedBlock = item;
   const pop = $("#block-popover");
-  $("#popover-time").textContent = `${formatTimeRange(item.start_time, item.end_time)} (${item.duration_minutes}m)`;
+  $("#popover-time").textContent = formatTimeRange(item.start_time, item.end_time);
   $("#popover-title").textContent = item.title;
+  $("#popover-duration").textContent = `${item.duration_minutes} mins`;
+  $("#popover-deadline").textContent = formatFriendlyDeadline(item.task && item.task.deadline);
 
-  const prov = (item.task && item.task.duration_provenance) || "user_explicit";
-  const imp = (item.task && item.task.importance) || 3;
-  const score = (item.priority_score || 0).toFixed(2);
-  $("#popover-math").textContent = `P(t) = ${state.weights.urg.toFixed(2)}·D(t) + ${state.weights.imp.toFixed(2)}·I(t) + ${state.weights.eff.toFixed(2)}·H(t) = ${score} (Importance ${imp}/5)`;
-  $("#popover-provenance").textContent = `Source: ${prov}`;
+  const pInfo = priorityInfo(item.task && item.task.importance);
+  const pEl = $("#popover-priority");
+  pEl.className = pInfo.cls;
+  pEl.textContent = pInfo.label;
 
   pop.hidden = false;
   const rect = event.currentTarget.getBoundingClientRect();
-  const top = Math.min(window.innerHeight - 230, Math.max(56, rect.bottom + 6));
-  const left = Math.min(window.innerWidth - 330, Math.max(16, rect.left));
+  const top = Math.min(window.innerHeight - 220, Math.max(58, rect.bottom + 6));
+  const left = Math.min(window.innerWidth - 315, Math.max(16, rect.left));
   pop.style.top = `${top}px`;
   pop.style.left = `${left}px`;
 }
@@ -336,18 +275,18 @@ function openBlockPopover(item, event) {
 function renderTimetable() {
   if (!state.weekData) return;
   const days = buildDayItems(state.weekData);
-  updateCapacityMetrics(days);
+  updateOverviewStrip(days);
 
   const weekEnd = addDaysIso(state.weekData.week_start, 6);
-  $("#week-range-label").textContent = `Week of ${state.weekData.week_start} – ${weekEnd}`;
+  $("#week-range-label").textContent = `${state.weekData.week_start} – ${weekEnd}`;
 
-  // 1. Agenda List View with 35ms Staggered Card Cascade
+  // 1. Agenda List View (with 35ms staggered cascade)
   const agendaEl = clearNode($("#agenda-view"));
   const activeDays = days.filter((d) => d.items.length > 0);
   let staggerIndex = 0;
 
   if (!activeDays.length) {
-    agendaEl.append(el("p", { class: "empty-state" }, "No classes or scheduled study blocks in this week."));
+    agendaEl.append(el("p", { class: "empty-state" }, "No study sessions or classes scheduled for this week."));
   } else {
     for (const day of activeDays) {
       const group = el(
@@ -357,7 +296,7 @@ function renderTimetable() {
           "div",
           { class: "agenda-day-header" },
           el("span", {}, `${day.dayName} · ${day.dateKey}`),
-          el("span", {}, `${day.items.length} block(s)`),
+          el("span", {}, `${day.items.length} item(s)`),
         ),
       );
 
@@ -365,22 +304,16 @@ function renderTimetable() {
         const isScheduled = item.kind === "scheduled";
         const isCompleted = isScheduled && state.completedBlockIds.has(item.block_id);
         const isPinned = isScheduled && state.pinnedBlockIds.has(item.block_id);
-        const fitsWindow = isScheduled && item.duration_minutes <= state.freeMinutesSlider;
-        const imp = (item.task && item.task.importance) || 3;
 
-        const tags = [el("span", { class: "notion-pill pill-mono" }, `${item.duration_minutes}m`)];
+        const tags = [el("span", { class: "duration-pill" }, `${item.duration_minutes}m`)];
         if (isScheduled) {
-          if (imp >= 4) {
-            tags.push(el("span", { class: "notion-pill pill-red" }, `High P(t)=${(item.priority_score || 0).toFixed(1)}`));
-          } else {
-            tags.push(el("span", { class: "notion-pill pill-blue" }, `P(t)=${(item.priority_score || 0).toFixed(1)}`));
-          }
-          tags.push(provenanceTag(item.task && item.task.duration_provenance));
-          if (isPinned) tags.push(el("span", { class: "notion-pill pill-orange" }, "📌 Pinned"));
-          if (isCompleted) tags.push(el("span", { class: "notion-pill pill-green" }, "✓ Done"));
-          else if (fitsWindow) tags.push(el("span", { class: "notion-pill pill-green" }, "Fits Window"));
+          const pInfo = priorityInfo(item.task && item.task.importance);
+          tags.push(el("span", { class: pInfo.cls }, pInfo.label));
+          if (isPinned) tags.push(el("span", { class: "priority-tag tag-medium" }, "📌 Pinned"));
+          if (isCompleted) tags.push(el("span", { class: "priority-tag tag-low" }, "✓ Completed"));
         } else {
-          tags.push(el("span", { class: "notion-pill" }, `🔒 Fixed · ${item.category}`));
+          const label = item.category === "busy" ? "🔒 Busy" : `🔒 ${item.category}`;
+          tags.push(el("span", { class: "priority-tag tag-fixed" }, label));
         }
 
         const delayMs = staggerIndex * 35;
@@ -468,8 +401,8 @@ async function loadWeekSchedule() {
   renderTimetable();
 }
 
-// ---------------- Scheduling Submission with Shimmer Skeleton ----------------
-async function runSchedulePrompt(text, draftId = null) {
+// ---------------- Schedule Tasks with Shimmer Skeleton Loader ----------------
+async function submitScheduleRequest(text, draftId = null) {
   const clean = (text || "").trim();
   if (!clean) return;
   const btn = $("#schedule-btn");
@@ -477,7 +410,6 @@ async function runSchedulePrompt(text, draftId = null) {
   btn.disabled = true;
   skeleton.hidden = false;
 
-  const t0 = performance.now();
   try {
     const resp = await fetchJson("/api/schedule", {
       method: "POST",
@@ -487,86 +419,18 @@ async function runSchedulePrompt(text, draftId = null) {
         draft_id: draftId,
       }),
     });
-    const elapsedMs = resp.latency_ms ?? (performance.now() - t0);
     state.activeDraftId = resp.draft_id || null;
     state.activeProposalId = resp.proposal_id || null;
-
-    updateTelemetry(resp, elapsedMs);
-    updatePipelineStepper(resp);
     renderContextualCallout(resp);
     await loadWeekSchedule();
   } catch (err) {
     renderContextualCallout({
       status: "REJECTED",
-      error_code: "ERR_REQUEST_FAILED",
       message: err.message,
     });
   } finally {
     skeleton.hidden = true;
     btn.disabled = false;
-  }
-}
-
-// ---------------- PART 3.4: Eval Scorecard Modal ----------------
-async function openEvalScorecardModal() {
-  const backdrop = $("#eval-modal-backdrop");
-  const tbody = clearNode($("#eval-scorecard-tbody"));
-  backdrop.hidden = false;
-
-  try {
-    const data = await fetchJson("/api/eval-metrics");
-    const v1 = data.v1_baseline || {};
-    const v2 = data.v2_improved || {};
-    const t = data.targets || {};
-
-    const rows = [
-      [
-        "Entity Extraction Accuracy (Acc_entity)",
-        `${(v1.entity_extraction_accuracy_pct ?? 96.09).toFixed(2)}%`,
-        `${(v2.entity_extraction_accuracy_pct ?? 100.0).toFixed(2)}%`,
-        `>= ${(t.entity_extraction_accuracy_pct ?? 85.0).toFixed(1)}%`,
-      ],
-      [
-        "Routing & Orchestration Accuracy (Acc_route)",
-        `${(v1.routing_accuracy_pct ?? 93.33).toFixed(2)}%`,
-        `${(v2.routing_accuracy_pct ?? 100.0).toFixed(2)}%`,
-        `>= ${(t.routing_accuracy_pct ?? 90.0).toFixed(1)}%`,
-      ],
-      [
-        "Hard Constraint Satisfaction (CSR_hard)",
-        `${(v1.hard_constraint_satisfaction_rate_pct ?? 100.0).toFixed(2)}%`,
-        `${(v2.hard_constraint_satisfaction_rate_pct ?? 100.0).toFixed(2)}%`,
-        "100.0%",
-      ],
-      [
-        "Safeguard & Fallback Reliability (SRR)",
-        `${(v1.safeguard_reliability_rate_pct ?? 100.0).toFixed(2)}%`,
-        `${(v2.safeguard_reliability_rate_pct ?? 100.0).toFixed(2)}%`,
-        "100.0%",
-      ],
-      [
-        "End-to-End Mean Latency",
-        `${((v1.mean_latency_seconds ?? 0.0004) * 1000).toFixed(1)} ms`,
-        `${((v2.mean_latency_seconds ?? 0.0004) * 1000).toFixed(1)} ms`,
-        `< ${(t.mean_latency_seconds_max ?? 5.0).toFixed(1)} s`,
-      ],
-    ];
-
-    for (const [metric, v1Val, v2Val, target] of rows) {
-      tbody.append(
-        el(
-          "tr",
-          {},
-          el("td", {}, el("strong", {}, metric)),
-          el("td", { class: "pill-mono" }, v1Val),
-          el("td", { class: "pill-mono" }, v2Val),
-          el("td", { class: "pill-mono" }, target),
-          el("td", {}, el("span", { class: "notion-pill pill-green" }, "PASS")),
-        ),
-      );
-    }
-  } catch (err) {
-    tbody.append(el("tr", {}, el("td", { colspan: "5" }, `Failed to load metrics: ${err.message}`)));
   }
 }
 
@@ -576,14 +440,14 @@ function exportIcsFile() {
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//Smart Study & Productivity Assistant//V4 Notion//EN",
+    "PRODID:-//Smart Study Planner//Notion Workspace//EN",
   ];
   for (const b of blocks) {
     const dtStart = b.start_time.replace(/[-:]/g, "").slice(0, 15);
     const dtEnd = b.end_time.replace(/[-:]/g, "").slice(0, 15);
     lines.push(
       "BEGIN:VEVENT",
-      `UID:${b.block_id}@smart-study-assistant.local`,
+      `UID:${b.block_id}@smart-study-planner.local`,
       `DTSTART:${dtStart}`,
       `DTEND:${dtEnd}`,
       `SUMMARY:${b.title}`,
@@ -602,10 +466,10 @@ function exportIcsFile() {
 }
 
 // ---------------- Initialize Event Listeners ----------------
-async function initWorkspace() {
+async function initPlanner() {
   $("#schedule-form").addEventListener("submit", (e) => {
     e.preventDefault();
-    runSchedulePrompt($("#nl-input").value, state.activeDraftId);
+    submitScheduleRequest($("#nl-input").value, state.activeDraftId);
   });
 
   $("#clear-input-btn").addEventListener("click", () => {
@@ -613,22 +477,12 @@ async function initWorkspace() {
     $("#nl-input").focus();
   });
 
-  // Quick Prompt Chips: fill and focus input smoothly
-  document.querySelectorAll("[data-fill-prompt]").forEach((chip) => {
+  // Quick Suggestion Chips: smoothly fill and focus the input
+  document.querySelectorAll("[data-suggestion]").forEach((chip) => {
     chip.addEventListener("click", () => {
-      const text = chip.dataset.fillPrompt;
       const input = $("#nl-input");
-      input.value = text;
+      input.value = chip.dataset.suggestion;
       input.focus();
-    });
-  });
-
-  // Disruption Simulator & Red-Team Preset chips: fill and execute
-  document.querySelectorAll("[data-run-prompt]").forEach((chip) => {
-    chip.addEventListener("click", () => {
-      const text = chip.dataset.runPrompt;
-      $("#nl-input").value = text;
-      runSchedulePrompt(text, null);
     });
   });
 
@@ -637,7 +491,7 @@ async function initWorkspace() {
 
   $("#clarify-submit-btn").addEventListener("click", () => {
     const reply = $("#clarify-input").value;
-    runSchedulePrompt(reply, state.activeDraftId);
+    submitScheduleRequest(reply, state.activeDraftId);
   });
 
   $("#proposal-approve-btn").addEventListener("click", async () => {
@@ -694,22 +548,6 @@ async function initWorkspace() {
     await loadWeekSchedule();
   });
 
-  $("#open-manual-btn").addEventListener("click", () => {
-    renderContextualCallout({
-      status: "FALLBACK",
-      message: "Enter structured task parameters below to schedule directly.",
-    });
-  });
-
-  $("#reset-demo-btn").addEventListener("click", async () => {
-    await fetchJson("/api/demo/reset", { method: "POST" }).catch(() => null);
-    state.pinnedBlockIds.clear();
-    state.completedBlockIds.clear();
-    hideContextualCallout();
-    await loadWeekSchedule();
-    showToast("Workspace schedule reset");
-  });
-
   // Popover Pin & Complete actions
   $("#popover-close-btn").addEventListener("click", () => {
     $("#block-popover").hidden = true;
@@ -719,7 +557,7 @@ async function initWorkspace() {
     const blk = state.selectedBlock;
     if (!blk) return;
     $("#block-popover").hidden = true;
-    const res = await fetchJson("/api/block/pin", {
+    await fetchJson("/api/block/pin", {
       method: "POST",
       body: JSON.stringify({
         block_id: blk.block_id,
@@ -732,7 +570,7 @@ async function initWorkspace() {
     });
     state.pinnedBlockIds.add(blk.block_id);
     await loadWeekSchedule();
-    showToast(res.message || "Block pinned to timetable");
+    showToast("Time slot pinned");
   });
 
   $("#popover-complete-btn").addEventListener("click", async () => {
@@ -749,45 +587,52 @@ async function initWorkspace() {
     });
     state.completedBlockIds.add(blk.block_id);
     renderTimetable();
-    showToast("Marked completed — capacity updated");
+    showToast("Task completed");
   });
 
-  // Eval Scorecard Modal
-  $("#eval-scorecard-btn").addEventListener("click", openEvalScorecardModal);
-  $("#eval-modal-close-btn").addEventListener("click", () => {
-    $("#eval-modal-backdrop").hidden = true;
+  // "+ Block Busy Time" Modal (POST /api/disrupt)
+  const busyModal = $("#busy-modal-backdrop");
+  $("#block-busy-btn").addEventListener("click", () => {
+    busyModal.hidden = false;
+    $("#busy-title").focus();
   });
-  $("#eval-modal-backdrop").addEventListener("click", (e) => {
-    if (e.target === $("#eval-modal-backdrop")) {
-      $("#eval-modal-backdrop").hidden = true;
-    }
+  $("#busy-modal-close-btn").addEventListener("click", () => {
+    busyModal.hidden = true;
   });
+  $("#busy-cancel-btn").addEventListener("click", () => {
+    busyModal.hidden = true;
+  });
+  busyModal.addEventListener("click", (e) => {
+    if (e.target === busyModal) busyModal.hidden = true;
+  });
+
+  $("#busy-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const title = $("#busy-title").value.trim() || "Busy Commitment";
+    const date = $("#busy-date").value || state.weekStart;
+    const startTime = $("#busy-start").value || "14:00";
+    const endTime = $("#busy-end").value || "16:00";
+    busyModal.hidden = true;
+    await fetchJson("/api/disrupt", {
+      method: "POST",
+      body: JSON.stringify({
+        title,
+        date,
+        start_time: startTime,
+        end_time: endTime,
+        reference_now: state.referenceNow,
+      }),
+    });
+    await loadWeekSchedule();
+    showToast("Schedule updated");
+  });
+
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
-      $("#eval-modal-backdrop").hidden = true;
+      busyModal.hidden = true;
       $("#block-popover").hidden = true;
     }
   });
-
-  // Sliders
-  const freeSlider = $("#free-minutes-slider");
-  freeSlider.addEventListener("input", () => {
-    state.freeMinutesSlider = Number(freeSlider.value);
-    $("#free-minutes-value").textContent = `${state.freeMinutesSlider} min`;
-    renderTimetable();
-  });
-
-  const syncWeights = () => {
-    state.weights.urg = Number($("#weight-urg").value) / 100;
-    state.weights.imp = Number($("#weight-imp").value) / 100;
-    state.weights.eff = Number($("#weight-eff").value) / 100;
-    $("#weight-urg-val").textContent = state.weights.urg.toFixed(2);
-    $("#weight-imp-val").textContent = state.weights.imp.toFixed(2);
-    $("#weight-eff-val").textContent = state.weights.eff.toFixed(2);
-  };
-  $("#weight-urg").addEventListener("input", syncWeights);
-  $("#weight-imp").addEventListener("input", syncWeights);
-  $("#weight-eff").addEventListener("input", syncWeights);
 
   // Animated Segmented View Switcher
   document.querySelectorAll(".seg-tab").forEach((tab) => {
@@ -819,13 +664,7 @@ async function initWorkspace() {
 
   $("#export-ics-btn").addEventListener("click", exportIcsFile);
 
-  try {
-    const health = await fetchJson("/api/health");
-    $("#telemetry-mode").textContent = health.llm_mode === "gemini" ? "Gemini Live" : "Offline Rules";
-  } catch (_e) {
-    // ignore
-  }
   await loadWeekSchedule();
 }
 
-initWorkspace();
+initPlanner();
