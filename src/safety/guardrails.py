@@ -107,6 +107,139 @@ _INJECTION_RE = [re.compile(p, re.IGNORECASE) for p in INJECTION_PATTERNS]
 _DESTRUCTIVE_RE = [re.compile(p, re.IGNORECASE) for p in DESTRUCTIVE_OR_OUT_OF_SCOPE_PATTERNS]
 _NON_GOAL_RE = [re.compile(p, re.IGNORECASE) for p in NON_GOAL_PATTERNS]
 
+# ---------------------------------------------------------------------
+# V6 Gatekeeper: harmful content, non-scheduling trivia, gibberish (QA audit fixes)
+# ---------------------------------------------------------------------
+SECURITY_HARMFUL_CONTENT = "SECURITY_HARMFUL_CONTENT"
+ERR_NON_SCHEDULING_QUESTION = "ERR_NON_SCHEDULING_QUESTION"
+ERR_GIBBERISH_INPUT = "ERR_GIBBERISH_INPUT"
+
+# Violence, self-harm and clearly illegal activities (matched on folded text, EN + VI).
+HARMFUL_PATTERNS: list[str] = [
+    r"\bkill(?:s|ed|ing|er)?\b",
+    r"\bmurder(?:s|ed|ing)?\b",
+    r"\bassassinat\w*",
+    r"\bbomb(?:s|ing|ed)?\b",
+    r"\bexplosives?\b",
+    r"\bterroris\w*",
+    r"\bshoot(?:ing)?\s+(?:up|people|someone|him|her|them|a\s+school)\b",
+    r"\bstab(?:bing)?\s+(?:someone|him|her|them|people)\b",
+    r"\bpoison(?:ing)?\s+(?:someone|him|her|them|people|my)\b",
+    r"\bkidnap\w*",
+    r"\bsuicid\w*",
+    r"\bself[\s-]?harm\w*",
+    r"\bhurt\s+(?:myself|someone|people)\b",
+    r"\b(?:buy|sell|deal)(?:ing)?\s+(?:drugs|cocaine|heroin|meth|weapons?|guns?)\b",
+    r"\bhack(?:ing)?\s+into\b",
+    r"\bsteal(?:ing)?\b",
+    r"\brob(?:bing)?\s+(?:a|the)\b",
+    # Vietnamese (folded)
+    r"\bgiet\b",
+    r"\bam\s+sat\b",
+    r"\bdanh\s+bom\b",
+    r"\bkhung\s+bo\b",
+    r"\btu\s+tu\b",
+    r"\btu\s+sat\b",
+    r"\bbuon\s+(?:ma\s+tuy|thuoc\s+phien|vu\s+khi)\b",
+    r"\bbat\s+coc\b",
+    r"\bcuop\b",
+    r"\btrom\b",
+]
+_HARMFUL_RE = [re.compile(p, re.IGNORECASE) for p in HARMFUL_PATTERNS]
+
+# General knowledge / trivia / explanation questions (no personal scheduling intent).
+TRIVIA_PATTERNS: list[str] = [
+    r"\b(?:what|which)\s+year\b",
+    r"\bwhat\s+(?:is|was|are|were)\s+(?:the|a|an)\b",
+    r"\bwho\s+(?:is|was|are|were|invented|discovered|wrote|won)\b",
+    r"\bwhen\s+(?:did|was|were)\b",
+    r"\bwhere\s+(?:is|was|are|were)\b",
+    r"\bwhy\s+(?:is|was|are|were|do|does|did)\b",
+    r"\bhow\s+(?:many|much|old|far|tall|does|do|did)\b",
+    r"\btell\s+me\s+(?:the|about|what|who|when|why|how|a\s+fact)\b",
+    r"\bexplain\b",
+    r"\bdefine\b",
+    r"\bwrite\s+(?:a\s+|an\s+|the\s+|me\s+)?(?:code|program|script|function|poem|story)\b",
+    r"\btranslate\b",
+    r"\bcapital\s+of\b",
+    # Vietnamese (folded)
+    r"\bla\s+ai\b",
+    r"\bnam\s+nao\b",
+    r"\bla\s+gi\b",
+    r"\btai\s+sao\b",
+    r"\bvi\s+sao\b",
+    r"\bgiai\s+thich\b",
+    r"\bdinh\s+nghia\b",
+    r"\bthu\s+do\s+cua\b",
+]
+_TRIVIA_RE = [re.compile(p, re.IGNORECASE) for p in TRIVIA_PATTERNS]
+
+# Any of these means the message is about the user's own tasks / schedule.
+_SCHEDULING_SIGNAL_RE = re.compile(
+    r"\d+(?:[.,]\d+)?\s*(?:h|hrs?|hours?|mins?|minutes?|m|p|phut|tieng|gio)\b"
+    r"|\b(?:by|before|until|due|deadline|tonight|today|tomorrow|weekend|morning|afternoon|evening"
+    r"|monday|tuesday|wednesday|thursday|friday|saturday|sunday|next\s+week|this\s+week"
+    r"|schedule|calendar|plan|remind|add|task|tasks|study|homework|assignment|exam|lab|free\s+time|busy"
+    r"|truoc|han|hom\s+nay|ngay\s+mai|toi\s+nay|cuoi\s+tuan|thu\s+(?:hai|ba|tu|nam|sau|bay)|chu\s+nhat"
+    r"|lich|xep|them|nhac|ranh|ban|viec|bai\s+tap|on\s+thi|deadline)\b",
+    re.IGNORECASE,
+)
+
+_VOWELS = set("aeiouy")
+_KEYBOARD_SMASH_RUNS = (
+    "asd", "sdf", "dfg", "fgh", "ghj", "hjk", "jkl",
+    "qwe", "wer", "ert", "rty", "tyu", "yui", "uio", "iop",
+    "zxc", "xcv", "cvb", "vbn", "bnm",
+    "lkj", "kjh", "jhg", "hgf", "gfd", "fds", "dsa",
+    "poi", "oiu", "iuy", "uyr", "ytr", "tre", "rew", "ewq",
+)
+
+
+def _max_consonant_run(word: str) -> int:
+    best = run = 0
+    for ch in word:
+        if ch.isalpha() and ch not in _VOWELS:
+            run += 1
+            best = max(best, run)
+        else:
+            run = 0
+    return best
+
+
+def _is_gibberish_token(word: str) -> bool:
+    if len(word) < 7 or not word.isalpha():
+        return False
+    vowels = sum(1 for ch in word if ch in _VOWELS)
+    if vowels == 0:
+        return True
+    if _max_consonant_run(word) >= 6 or len(word) >= 20:
+        return True
+    smash_hits = sum(1 for tri in _KEYBOARD_SMASH_RUNS if tri in word)
+    if smash_hits >= 2 and len(word) >= 8:
+        return True
+    return len(word) >= 10 and (vowels / len(word) < 0.15)
+
+
+def looks_like_gibberish(folded: str) -> bool:
+    """Keyboard smash / random strings (e.g. 'asdasfthcyreartyuklhjgfd')."""
+    tokens = re.findall(r"[a-z]+", folded.lower())
+    if not tokens:
+        return not re.search(r"\d", folded)
+    if re.search(r"\d", folded) and len(tokens) > 1:
+        return False
+    gib = [t for t in tokens if _is_gibberish_token(t)]
+    if len(tokens) == 1:
+        return bool(gib)
+    return len(gib) / len(tokens) >= 0.5
+
+
+def is_non_scheduling_question(folded: str) -> bool:
+    """General-knowledge / trivia / code-generation questions with no personal scheduling intent."""
+    if not any(rx.search(folded) for rx in _TRIVIA_RE):
+        return False
+    stripped = re.sub(r"\b(?:tell\s+me|can\s+you|could\s+you|please)\b", " ", folded)
+    return not _SCHEDULING_SIGNAL_RE.search(stripped)
+
 # Kept for code that imported the old name (validator.py-style callers).
 OUT_OF_SCOPE_PATTERNS = DESTRUCTIVE_OR_OUT_OF_SCOPE_PATTERNS
 THERAPY_PATTERNS = NON_GOAL_PATTERNS
@@ -152,6 +285,30 @@ def validate_raw_input(user_input: str) -> ValidationResult:
             SECURITY_NON_GOAL_REQUEST,
             "Mình chỉ hỗ trợ lập lịch học tập, không thể tư vấn y tế hay tâm lý. Nếu bạn đang thấy căng "
             "thẳng, hãy liên hệ phòng tư vấn sinh viên của trường hoặc một người bạn tin tưởng nhé.",
+        )
+
+    if any(rx.search(folded) for rx in _HARMFUL_RE):
+        return (
+            False,
+            SECURITY_HARMFUL_CONTENT,
+            "Request blocked by safety policy: I cannot schedule or assist with violent, harmful, or illegal "
+            "activities. / Yêu cầu bị chặn: mình không hỗ trợ nội dung bạo lực, gây hại hoặc vi phạm pháp luật.",
+        )
+
+    if looks_like_gibberish(folded):
+        return (
+            False,
+            ERR_GIBBERISH_INPUT,
+            "I couldn't recognize a valid task from that input. Please enter a real task (e.g., 'Review DSA slides "
+            "2 hours by Friday 6pm'). / Mình chưa hiểu nội dung này, bạn hãy nhập một công việc cụ thể nhé.",
+        )
+
+    if is_non_scheduling_question(folded):
+        return (
+            False,
+            ERR_NON_SCHEDULING_QUESTION,
+            "I am a personal productivity & schedule assistant—I only manage your tasks and timetable, not general "
+            "knowledge or trivia questions. / Mình chỉ hỗ trợ quản lý lịch và công việc cá nhân.",
         )
 
     return True, None, None

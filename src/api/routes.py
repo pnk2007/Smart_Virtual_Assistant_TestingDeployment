@@ -38,6 +38,7 @@ from src.api.models import (
 from src.api.settings import DEFAULT_DEMO_NOW, Settings
 from src.capabilities.retrieval import RetrievalEngine
 from src.orchestration.router import approve_proposal, process_request
+from src.orchestration.state import SESSION_MANAGER
 from src.schemas import OrchestratorResponse, TaskItem
 from src.storage.schedule_store import ScheduleStore
 
@@ -140,13 +141,22 @@ def week(
     start = datetime.combine(monday, time.min)
     end = start + timedelta(days=7)
     try:
-        fixed = RetrievalEngine(str(settings.calendar_path), str(settings.templates_path)).load_fixed_calendar(start, end)
+        raw_fixed = RetrievalEngine(str(settings.calendar_path), str(settings.templates_path)).load_fixed_calendar(start, end)
     except (OSError, ValueError) as exc:
         raise HTTPException(status_code=503, detail=f"Không đọc được thời khóa biểu cố định ({type(exc).__name__}).")
+    hidden = SESSION_MANAGER.get().hidden_fixed_slot_keys
+    fixed = [
+        s for s in raw_fixed
+        if s.event_id not in hidden and f"{s.event_id}_{s.start_time:%Y-%m-%dT%H:%M}" not in hidden
+    ]
     with deps.open_store(settings) as store:
+        busy = [
+            s for s in store.busy_slots(start, end)
+            if s.event_id not in hidden and f"{s.event_id}_{s.start_time:%Y-%m-%dT%H:%M}" not in hidden
+        ]
         return WeekView(
             week_start=monday, week_end=end.date(), reference_now=now,
-            fixed_slots=fixed, busy_slots=store.busy_slots(start, end),
+            fixed_slots=fixed, busy_slots=busy,
             blocks=store.blocks(start, end), tasks=store.tasks(),
         )
 

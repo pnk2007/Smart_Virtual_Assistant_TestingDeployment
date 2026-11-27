@@ -259,6 +259,94 @@ class ScheduleStore:
             self.conn.execute("DELETE FROM pending WHERE pending_id = ?", (pending_id,))
         return json.loads(row["payload_json"])
 
+    def clear_pending(self, kind: Optional[str] = None) -> int:
+        """Clears pending clarification drafts or proposals so stale drafts cannot leak."""
+        with self.conn:
+            if kind:
+                cur = self.conn.execute("DELETE FROM pending WHERE kind = ?", (kind,))
+            else:
+                cur = self.conn.execute("DELETE FROM pending")
+            return cur.rowcount
+
+    def delete_block(self, block_id: str) -> Optional[str]:
+        """
+        Deletes a single scheduled block by block_id. If the owning task has no remaining
+        scheduled blocks, marks that task CANCELLED. Returns the owning task_id if found.
+        """
+        row = self.conn.execute(
+            "SELECT task_id FROM scheduled_blocks WHERE block_id = ?", (block_id,)
+        ).fetchone()
+        if row is None:
+            return None
+        task_id = str(row["task_id"])
+        with self.conn:
+            self.conn.execute("DELETE FROM scheduled_blocks WHERE block_id = ?", (block_id,))
+            rem = self.conn.execute(
+                "SELECT COUNT(*) AS c FROM scheduled_blocks WHERE task_id = ?", (task_id,)
+            ).fetchone()
+            if rem and int(rem["c"]) == 0:
+                self.conn.execute("UPDATE tasks SET status = 'CANCELLED' WHERE task_id = ?", (task_id,))
+        return task_id
+
+    def update_block(
+        self,
+        block_id: str,
+        title: str,
+        start_time: datetime,
+        end_time: datetime,
+        duration_minutes: int,
+    ) -> Optional[ScheduledBlock]:
+        """Updates a scheduled block's title, time window, and duration in place."""
+        row = self.conn.execute(
+            "SELECT task_id, priority_score FROM scheduled_blocks WHERE block_id = ?", (block_id,)
+        ).fetchone()
+        if row is None:
+            return None
+        task_id = str(row["task_id"])
+        prio = float(row["priority_score"])
+        with self.conn:
+            self.conn.execute(
+                "UPDATE scheduled_blocks SET title = ?, start_time = ?, end_time = ?, duration_minutes = ? "
+                "WHERE block_id = ?",
+                (title, _iso(start_time), _iso(end_time), int(duration_minutes), block_id),
+            )
+            total_row = self.conn.execute(
+                "SELECT COALESCE(SUM(duration_minutes), 0) AS total FROM scheduled_blocks WHERE task_id = ?",
+                (task_id,),
+            ).fetchone()
+            total_mins = int(total_row["total"]) if total_row else int(duration_minutes)
+            base_title = title.split(" (Part ")[0].split(" (Buổi ")[0].strip() or title
+            self.conn.execute(
+                "UPDATE tasks SET title = ?, estimated_minutes = ? WHERE task_id = ?",
+                (base_title, total_mins, task_id),
+            )
+        return ScheduledBlock(
+            block_id=block_id,
+            task_id=task_id,
+            title=title,
+            start_time=start_time,
+            end_time=end_time,
+            duration_minutes=int(duration_minutes),
+            priority_score=prio,
+        )
+
+    def clear_completed_blocks(self, completed_block_ids: Optional[Iterable[str]] = None) -> list[str]:
+        """Removes all blocks belonging to COMPLETED tasks or explicitly completed block_ids."""
+        extra_ids = [b for b in (completed_block_ids or []) if b]
+        with self.conn:
+            rows = self.conn.execute(
+                "SELECT b.block_id FROM scheduled_blocks b "
+                "LEFT JOIN tasks t ON b.task_id = t.task_id "
+                "WHERE t.status = 'COMPLETED'"
+            ).fetchall()
+            to_delete = list(dict.fromkeys([str(r["block_id"]) for r in rows] + extra_ids))
+            if to_delete:
+                self.conn.executemany(
+                    "DELETE FROM scheduled_blocks WHERE block_id = ?",
+                    [(bid,) for bid in to_delete],
+                )
+        return to_delete
+
     # ------------------------------------------------------------------ closing tasks (Step 6, ADR-007)
     # Added in Step 6 for "mark as done" / "cancel" (decision E6). Existing methods are unchanged.
     CLOSED_STATUSES = ("COMPLETED", "CANCELLED")

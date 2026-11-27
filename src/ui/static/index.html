@@ -44,12 +44,10 @@
         title="Toggle Notion Light / Dark theme"
       >
         <span class="theme-icon-stage" aria-hidden="true">
-          <!-- Sun Icon (shown in light mode) -->
           <svg class="theme-icon icon-sun" viewBox="0 0 24 24">
             <circle cx="12" cy="12" r="4.5"/>
             <path d="M12 2v2.5M12 19.5V22M4.93 4.93l1.77 1.77M17.3 17.3l1.77 1.77M2 12h2.5M19.5 12H22M4.93 19.07l1.77-1.77M17.3 6.7l1.77-1.77"/>
           </svg>
-          <!-- Moon Icon (shown in dark mode) -->
           <svg class="theme-icon icon-moon" viewBox="0 0 24 24">
             <path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.8 6.8 0 0 0 9.8 9.8Z"/>
           </svg>
@@ -75,7 +73,7 @@
             class="notion-textarea"
             rows="3"
             maxlength="2000"
-            placeholder="What do you need to get done? e.g., Đi chợ ngày mai, and I need 4 hours for Calculus midterm prep before Friday at 6pm..."
+            placeholder="What do you need to get done? e.g., Finish OOP Homework tonight at 8pm, 90 minutes..."
           ></textarea>
 
           <div class="prompt-actions">
@@ -93,8 +91,8 @@
           <button type="button" class="notion-chip chip-blue" data-suggestion="Đi chợ ngày mai">
             Đi chợ ngày mai
           </button>
-          <button type="button" class="notion-chip chip-orange" data-suggestion="Finish C++ lab 90m by tomorrow 5pm">
-            Finish C++ lab 90m by tomorrow 5pm
+          <button type="button" class="notion-chip chip-orange" data-suggestion="Finish OOP Homework tonight at 8pm, 90 minutes">
+            OOP Homework tonight 8pm (90m)
           </button>
           <button type="button" class="notion-chip chip-green" data-suggestion="Prepare for my DSA presentation tomorrow afternoon">
             DSA presentation tomorrow afternoon
@@ -135,7 +133,7 @@
           <div class="btn-row">
             <button type="button" class="notion-btn notion-btn-primary" data-overload-action="partial_fit">Fit Available Hours</button>
             <button type="button" class="notion-btn notion-btn-subtle" data-overload-action="defer_lowest">Defer Lower-Priority</button>
-            <button type="button" class="notion-btn notion-btn-subtle" data-overload-action="extend_horizon">Extend Deadline</button>
+            <button type="button" class="notion-btn notion-btn-subtle" data-overload-action="extend_horizon">Extend Deadline (+3d)</button>
           </div>
         </div>
 
@@ -188,6 +186,13 @@
         </div>
 
         <div class="canvas-controls">
+          <button type="button" id="clear-completed-btn" class="notion-btn notion-btn-subtle" hidden>
+            Clear Completed
+          </button>
+          <button type="button" id="restore-fixed-btn" class="notion-btn notion-btn-subtle" hidden>
+            Restore Hidden Slots
+          </button>
+
           <div class="week-stepper">
             <button type="button" id="prev-week-btn" class="notion-btn notion-btn-subtle" aria-label="Previous week">&larr;</button>
             <button type="button" id="today-week-btn" class="notion-btn notion-btn-subtle">This Week</button>
@@ -222,8 +227,8 @@
     </main>
   </div>
 
-  <!-- Click-to-Pin & Mark-Done Floating Block Popover -->
-  <div id="block-popover" class="notion-popover" role="dialog" aria-label="Study Session Options" hidden>
+  <!-- Full CRUD Task & Routine Slot Floating Popover -->
+  <div id="block-popover" class="notion-popover" role="dialog" aria-label="Session Options" hidden>
     <div class="popover-header">
       <div>
         <span id="popover-time" class="popover-time">09:00 – 10:30</span>
@@ -232,30 +237,74 @@
       <button type="button" id="popover-close-btn" class="icon-close-btn" aria-label="Close">&times;</button>
     </div>
 
-    <div class="popover-details">
-      <div class="detail-row">
-        <span class="detail-label">Duration</span>
-        <span id="popover-duration" class="detail-value">90 mins</span>
+    <!-- Scheduled Study Task Panel (Details + Quick Edit + Pin / Complete / Delete) -->
+    <div id="popover-task-section">
+      <div class="popover-details">
+        <div class="detail-row">
+          <span class="detail-label">Duration</span>
+          <span id="popover-duration" class="detail-value">90 mins</span>
+        </div>
+        <div class="detail-row">
+          <span class="detail-label">Deadline</span>
+          <span id="popover-deadline" class="detail-value">Thu · 21:00</span>
+        </div>
+        <div class="detail-row">
+          <span class="detail-label">Priority</span>
+          <span id="popover-priority" class="priority-tag tag-medium">Medium</span>
+        </div>
       </div>
-      <div class="detail-row">
-        <span class="detail-label">Deadline</span>
-        <span id="popover-deadline" class="detail-value">Thu · 21:00</span>
-      </div>
-      <div class="detail-row">
-        <span class="detail-label">Priority</span>
-        <span id="popover-priority" class="priority-tag tag-medium">Medium</span>
+
+      <!-- Quick Edit Section -->
+      <form id="popover-edit-form" class="popover-edit-form" novalidate>
+        <div class="field-group">
+          <label for="popover-edit-title" class="field-label">Edit Title</label>
+          <input type="text" id="popover-edit-title" class="notion-input" placeholder="Task title">
+        </div>
+        <div class="split-2">
+          <div class="field-group">
+            <label for="popover-edit-start" class="field-label">Start Time</label>
+            <input type="time" id="popover-edit-start" class="notion-input">
+          </div>
+          <div class="field-group">
+            <label for="popover-edit-duration" class="field-label">Mins</label>
+            <input type="number" id="popover-edit-duration" class="notion-input" min="15" max="720" step="15" value="60">
+          </div>
+        </div>
+        <button type="submit" id="popover-save-btn" class="notion-btn notion-btn-primary popover-save-btn">
+          Save Changes
+        </button>
+      </form>
+
+      <div class="popover-actions">
+        <button type="button" id="popover-pin-btn" class="popover-action-btn">
+          <span class="action-main">Pin Time Slot</span>
+          <span class="action-sub">Keep this time fixed when schedule updates</span>
+        </button>
+        <button type="button" id="popover-complete-btn" class="popover-action-btn">
+          <span class="action-main">Mark Completed</span>
+          <span class="action-sub">Cross off task and free up active capacity</span>
+        </button>
+        <button type="button" id="popover-delete-btn" class="popover-action-btn popover-action-danger">
+          <span class="action-main">Delete Task</span>
+          <span class="action-sub">Remove from schedule and free this time slot</span>
+        </button>
       </div>
     </div>
 
-    <div class="popover-actions">
-      <button type="button" id="popover-pin-btn" class="popover-action-btn">
-        <span class="action-main">Pin Time Slot</span>
-        <span class="action-sub">Keep this time fixed when schedule updates</span>
-      </button>
-      <button type="button" id="popover-complete-btn" class="popover-action-btn">
-        <span class="action-main">Mark Completed</span>
-        <span class="action-sub">Cross off task and free up remaining capacity</span>
-      </button>
+    <!-- Fixed Class / Routine Slot Panel ("Remove for This Week") -->
+    <div id="popover-fixed-section" hidden>
+      <div class="popover-details">
+        <div class="detail-row">
+          <span class="detail-label">Type</span>
+          <span id="popover-fixed-category" class="priority-tag tag-fixed">Routine / Class</span>
+        </div>
+      </div>
+      <div class="popover-actions">
+        <button type="button" id="popover-hide-fixed-btn" class="popover-action-btn popover-action-danger">
+          <span class="action-main">Remove for This Week</span>
+          <span class="action-sub">Skip this class or break slot to open free study time</span>
+        </button>
+      </div>
     </div>
   </div>
 

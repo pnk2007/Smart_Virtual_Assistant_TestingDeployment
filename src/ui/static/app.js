@@ -1,11 +1,12 @@
 /**
- * Smart Study Planner — V5 Notion Consumer Product Frontend
+ * Smart Study Planner — V6 Notion Consumer Product Frontend + Full Task CRUD
  *
- * Upgrades in V5:
- *   - Real-Time System Clock Synchronization (live header clock pill, current week auto-anchor, Today badge)
- *   - Smooth Notion Dark / Light Theme Switcher with View Transitions API & localStorage persistence
- *   - Smooth animated number count-up on the 3 Weekly Overview metric cards
- *   - 30ms spring cascade entrance with scale(0.97 -> 1) and radial hover glow
+ * Upgrades in V6 (QA Audit Fixes):
+ *   - Strict status handling: never show "Schedule updated" toast on REJECTED / CLARIFICATION_NEEDED / OVERLOAD / FALLBACK
+ *   - Strict clarification buffer lifecycle: new top-level prompts reset draft_id; dismissing "X" cancels backend draft
+ *   - Working 3-button Overload ("Busy Schedule") resolution
+ *   - Full Task CRUD inside viewport-clamped popover: Quick Edit, Pin, Mark Completed (frees capacity), Delete Task, Clear Completed
+ *   - Toggle/remove FixedSlot routine or class cards for the week ("Remove for This Week" + "Restore Hidden Slots")
  */
 
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -42,6 +43,7 @@ const state = {
   selectedBlock: null,
   pinnedBlockIds: new Set(),
   completedBlockIds: new Set(),
+  hiddenFixedCount: 0,
   weekData: null,
   metricValues: {
     scheduledHours: 0,
@@ -176,7 +178,7 @@ function showToast(message) {
   }, 3000);
 }
 
-// ---------------- Contextual Callout (Appears only when user input is needed) ----------------
+// ---------------- Contextual Callout (Never toasts "Schedule updated" on non-OK status) ----------------
 function hideContextualCallout() {
   $("#contextual-action-card").hidden = true;
   $("#panel-clarify").hidden = true;
@@ -185,14 +187,43 @@ function hideContextualCallout() {
   $("#panel-manual").hidden = true;
 }
 
+async function cancelPendingClarification() {
+  const draftId = state.activeDraftId;
+  state.activeDraftId = null;
+  state.activeProposalId = null;
+  hideContextualCallout();
+  if (draftId) {
+    await fetchJson(`/api/drafts/${encodeURIComponent(draftId)}`, { method: "DELETE" }).catch(() => null);
+  }
+  await fetchJson("/api/clarify/cancel", { method: "POST" }).catch(() => null);
+}
+
 function renderContextualCallout(resp) {
   const status = resp.status;
-  if (status === "OK" || status === "QUERY_RESULT") {
+  if (status === "OK") {
     hideContextualCallout();
-    showToast("Schedule updated");
+    showToast(resp.committed ? "Schedule updated" : (resp.message || "Schedule updated"));
     return;
   }
 
+  if (status === "QUERY_RESULT") {
+    const card = $("#contextual-action-card");
+    card.hidden = false;
+    card.dataset.status = "OK";
+    $("#panel-clarify").hidden = true;
+    $("#panel-approval").hidden = true;
+    $("#panel-overload").hidden = true;
+    $("#panel-manual").hidden = true;
+    const badge = $("#action-status-badge");
+    badge.className = "priority-tag tag-low";
+    badge.textContent = "Schedule Summary";
+    $("#action-card-title").textContent = "Your Schedule Overview";
+    $("#action-card-message").textContent = resp.message || "";
+    return;
+  }
+
+  // Status is REJECTED, CLARIFICATION_NEEDED, OVERLOAD, PENDING_APPROVAL, or FALLBACK:
+  // NEVER show a "Schedule updated" toast; show the contextual Notion warning/error callout instead.
   const card = $("#contextual-action-card");
   card.hidden = false;
   card.dataset.status = status;
@@ -231,7 +262,7 @@ function renderContextualCallout(resp) {
     $("#panel-manual").hidden = false;
   } else if (status === "REJECTED") {
     badge.className = "priority-tag tag-high";
-    badge.textContent = "Notice";
+    badge.textContent = "Rejected";
     title.textContent = "Could not schedule request";
   }
 }
@@ -260,13 +291,18 @@ function updateOverviewStrip(days) {
   let totalScheduledMins = 0;
   let busiestDayLabel = "None yet";
   let busiestDayMins = 0;
+  let hasCompletedBlocks = false;
 
   for (const day of days) {
     let dayMins = 0;
     for (const item of day.items) {
-      if (item.kind === "scheduled" && !state.completedBlockIds.has(item.block_id)) {
-        totalScheduledMins += item.duration_minutes;
-        dayMins += item.duration_minutes;
+      if (item.kind === "scheduled") {
+        if (state.completedBlockIds.has(item.block_id)) {
+          hasCompletedBlocks = true;
+        } else {
+          totalScheduledMins += item.duration_minutes;
+          dayMins += item.duration_minutes;
+        }
       }
     }
     if (dayMins > busiestDayMins) {
@@ -284,6 +320,15 @@ function updateOverviewStrip(days) {
   state.metricValues.scheduledHours = scheduledHours;
   state.metricValues.openFreeHours = openFreeHours;
   $("#metric-busiest-day").textContent = busiestDayLabel;
+
+  const clearCompletedBtn = $("#clear-completed-btn");
+  if (clearCompletedBtn) {
+    clearCompletedBtn.hidden = !hasCompletedBlocks;
+  }
+  const restoreFixedBtn = $("#restore-fixed-btn");
+  if (restoreFixedBtn) {
+    restoreFixedBtn.hidden = state.hiddenFixedCount === 0;
+  }
 }
 
 // ---------------- Timetable Data & Rendering ----------------
@@ -308,6 +353,7 @@ function buildDayItems(weekData) {
     if (!bucket) continue;
     bucket.items.push({
       kind: "fixed",
+      event_id: slot.event_id,
       start_time: slot.start_time,
       end_time: slot.end_time,
       title: slot.title,
@@ -321,6 +367,7 @@ function buildDayItems(weekData) {
     if (!bucket) continue;
     bucket.items.push({
       kind: "fixed",
+      event_id: busy.event_id,
       start_time: busy.start_time,
       end_time: busy.end_time,
       title: busy.title || "Busy Commitment",
@@ -362,18 +409,16 @@ function attachCardHoverGlow(cardNode) {
   });
 }
 
-// ---------------- Click-to-Pin & Mark-Done Block Popover (Smart Viewport-Aware Positioning) ----------------
+// ---------------- Click-to-Pin, Quick-Edit, Mark-Done, Delete & Fixed-Slot Popover ----------------
 let activeAnchorCardEl = null;
 
 function positionBlockPopover(pop, cardEl) {
   if (!pop || !cardEl) return;
 
-  // Ensure popover is attached directly to document.body so parent overflow never clips it
   if (pop.parentElement !== document.body) {
     document.body.appendChild(pop);
   }
 
-  // Temporarily make measurable without visual flicker
   pop.style.visibility = "hidden";
   pop.style.display = "block";
   pop.hidden = false;
@@ -390,17 +435,14 @@ function positionBlockPopover(pop, cardEl) {
   let placement = "bottom";
 
   if (spaceBelow < popRect.height && spaceAbove >= popRect.height) {
-    // Auto-flip upward above the clicked card
     top = cardRect.top - popRect.height - 8;
     placement = "top";
     pop.style.transformOrigin = "bottom center";
   } else if (spaceBelow >= popRect.height) {
-    // Default downward below the card
     top = cardRect.bottom + 8;
     placement = "bottom";
     pop.style.transformOrigin = "top center";
   } else {
-    // Very short viewport fallback: prefer side with more room and clamp within [12, vh - popRect.height - 12]
     if (spaceAbove > spaceBelow) {
       top = cardRect.top - popRect.height - 8;
       placement = "top";
@@ -413,10 +455,8 @@ function positionBlockPopover(pop, cardEl) {
     top = Math.max(12, Math.min(top, vh - popRect.height - 12));
   }
 
-  // Final safety vertical clamp so neither top nor bottom edge can ever clip
   top = Math.max(12, Math.min(top, Math.max(12, vh - popRect.height - 12)));
 
-  // Horizontal clamping within a 16px viewport margin
   let left = cardRect.left;
   left = Math.max(16, Math.min(left, Math.max(16, vw - popRect.width - 16)));
 
@@ -443,13 +483,26 @@ function openBlockPopover(item, event) {
   const pop = $("#block-popover");
   $("#popover-time").textContent = formatTimeRange(item.start_time, item.end_time);
   $("#popover-title").textContent = item.title;
-  $("#popover-duration").textContent = `${item.duration_minutes} mins`;
-  $("#popover-deadline").textContent = formatFriendlyDeadline(item.task && item.task.deadline);
 
-  const pInfo = priorityInfo(item.task && item.task.importance);
-  const pEl = $("#popover-priority");
-  pEl.className = pInfo.cls;
-  pEl.textContent = pInfo.label;
+  if (item.kind === "scheduled") {
+    $("#popover-task-section").hidden = false;
+    $("#popover-fixed-section").hidden = true;
+    $("#popover-duration").textContent = `${item.duration_minutes} mins`;
+    $("#popover-deadline").textContent = formatFriendlyDeadline(item.task && item.task.deadline);
+
+    const pInfo = priorityInfo(item.task && item.task.importance);
+    const pEl = $("#popover-priority");
+    pEl.className = pInfo.cls;
+    pEl.textContent = pInfo.label;
+
+    $("#popover-edit-title").value = item.title;
+    $("#popover-edit-start").value = item.start_time.slice(11, 16);
+    $("#popover-edit-duration").value = String(item.duration_minutes);
+  } else {
+    $("#popover-task-section").hidden = true;
+    $("#popover-fixed-section").hidden = false;
+    $("#popover-fixed-category").textContent = `🔒 ${item.category || "routine"}`;
+  }
 
   positionBlockPopover(pop, activeAnchorCardEl);
 }
@@ -517,7 +570,7 @@ function renderTimetable() {
               .filter(Boolean)
               .join(" "),
             style: `animation-delay: ${delayMs}ms`,
-            onclick: isScheduled ? (e) => openBlockPopover(item, e) : null,
+            onclick: (e) => openBlockPopover(item, e),
           },
           el(
             "div",
@@ -566,7 +619,7 @@ function renderTimetable() {
             .filter(Boolean)
             .join(" "),
           style: `animation-delay: ${boardStagger * 30}ms`,
-          onclick: isScheduled ? (e) => openBlockPopover(item, e) : null,
+          onclick: (e) => openBlockPopover(item, e),
         },
         el("span", { class: "card-time-mono" }, `${formatTimeRange(item.start_time, item.end_time)} (${item.duration_minutes}m)`),
         el("span", { class: "card-title-text" }, `${isPinned ? "📌 " : ""}${item.title}`),
@@ -599,6 +652,12 @@ async function submitScheduleRequest(text, draftId = null) {
   const skeleton = $("#skeleton-loader");
   btn.disabled = true;
   skeleton.hidden = false;
+
+  // If this is a new top-level prompt (draftId === null), immediately clear any old client draft ID
+  if (draftId === null) {
+    state.activeDraftId = null;
+    state.activeProposalId = null;
+  }
 
   try {
     const resp = await fetchJson("/api/schedule", {
@@ -655,13 +714,36 @@ function exportIcsFile() {
   showToast("Exported study_schedule.ics");
 }
 
+// ---------------- Delete Currently Selected Scheduled Block ----------------
+async function deleteSelectedBlock() {
+  const blk = state.selectedBlock;
+  if (!blk || blk.kind !== "scheduled") return;
+  closeBlockPopover();
+  try {
+    await fetchJson("/api/block/delete", {
+      method: "POST",
+      body: JSON.stringify({
+        block_id: blk.block_id,
+        task_id: blk.task_id,
+        reference_now: effectiveReferenceNow(),
+      }),
+    });
+    state.pinnedBlockIds.delete(blk.block_id);
+    state.completedBlockIds.delete(blk.block_id);
+    state.selectedBlock = null;
+    await loadWeekSchedule();
+    showToast("Task deleted");
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
 // ---------------- Initialize Event Listeners ----------------
 async function initPlanner() {
   initTheme();
   updateLiveClock();
   setInterval(updateLiveClock, 15000);
 
-  // Pre-fill busy modal date & manual deadline with real current dates
   const todayIso = toLocalDateIso(new Date());
   const tomorrowIso = addDaysIso(todayIso, 1);
   if ($("#busy-date")) {
@@ -675,9 +757,10 @@ async function initPlanner() {
     applyTheme(state.theme === "dark" ? "light" : "dark", true);
   });
 
+  // Top-level prompt submission ALWAYS starts a fresh request (draftId = null)
   $("#schedule-form").addEventListener("submit", (e) => {
     e.preventDefault();
-    submitScheduleRequest($("#nl-input").value, state.activeDraftId);
+    submitScheduleRequest($("#nl-input").value, null);
   });
 
   $("#clear-input-btn").addEventListener("click", () => {
@@ -685,7 +768,7 @@ async function initPlanner() {
     $("#nl-input").focus();
   });
 
-  // Quick Suggestion Chips: smoothly fill and focus the input
+  // Quick Suggestion Chips
   document.querySelectorAll("[data-suggestion]").forEach((chip) => {
     chip.addEventListener("click", () => {
       const input = $("#nl-input");
@@ -694,12 +777,22 @@ async function initPlanner() {
     });
   });
 
-  // Contextual Callout actions
-  $("#action-dismiss-btn").addEventListener("click", hideContextualCallout);
+  // Dismissing the contextual callout cancels any pending clarification draft on the backend
+  $("#action-dismiss-btn").addEventListener("click", () => {
+    cancelPendingClarification();
+  });
 
   $("#clarify-submit-btn").addEventListener("click", () => {
     const reply = $("#clarify-input").value;
     submitScheduleRequest(reply, state.activeDraftId);
+  });
+
+  $("#clarify-input").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      const reply = $("#clarify-input").value;
+      submitScheduleRequest(reply, state.activeDraftId);
+    }
   });
 
   $("#proposal-approve-btn").addEventListener("click", async () => {
@@ -723,19 +816,24 @@ async function initPlanner() {
     hideContextualCallout();
   });
 
+  // Working Overload Resolution Buttons
   document.querySelectorAll("[data-overload-action]").forEach((btn) => {
     btn.addEventListener("click", async () => {
-      const resp = await fetchJson("/api/overload/resolve", {
-        method: "POST",
-        body: JSON.stringify({
-          action: btn.dataset.overloadAction,
-          proposal_id: state.activeProposalId,
-          reference_now: effectiveReferenceNow(),
-        }),
-      });
-      state.activeProposalId = null;
-      renderContextualCallout(resp);
-      await loadWeekSchedule();
+      try {
+        const resp = await fetchJson("/api/overload/resolve", {
+          method: "POST",
+          body: JSON.stringify({
+            action: btn.dataset.overloadAction,
+            proposal_id: state.activeProposalId,
+            reference_now: effectiveReferenceNow(),
+          }),
+        });
+        state.activeProposalId = null;
+        renderContextualCallout(resp);
+        await loadWeekSchedule();
+      } catch (err) {
+        renderContextualCallout({ status: "REJECTED", message: err.message });
+      }
     });
   });
 
@@ -757,12 +855,11 @@ async function initPlanner() {
     await loadWeekSchedule();
   });
 
-  // Popover Pin & Complete actions
+  // Popover Close, Resize, Scroll & Outside Click
   $("#popover-close-btn").addEventListener("click", () => {
     closeBlockPopover();
   });
 
-  // Reposition or dismiss active popover on window resize, scroll, or outside click
   window.addEventListener("resize", () => {
     const pop = $("#block-popover");
     if (pop && !pop.hidden && activeAnchorCardEl && document.body.contains(activeAnchorCardEl)) {
@@ -777,7 +874,6 @@ async function initPlanner() {
     (e) => {
       const pop = $("#block-popover");
       if (!pop || pop.hidden) return;
-      // Ignore internal scroll inside the popover itself
       if (e.target === pop || pop.contains(e.target)) return;
       if (activeAnchorCardEl && document.body.contains(activeAnchorCardEl)) {
         positionBlockPopover(pop, activeAnchorCardEl);
@@ -796,9 +892,40 @@ async function initPlanner() {
     }
   });
 
+  // Quick Edit inside Task Popover (POST /api/block/update)
+  $("#popover-edit-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const blk = state.selectedBlock;
+    if (!blk || blk.kind !== "scheduled") return;
+    const newTitle = $("#popover-edit-title").value.trim();
+    const newStart = $("#popover-edit-start").value || blk.start_time.slice(11, 16);
+    const newDuration = Number($("#popover-edit-duration").value || blk.duration_minutes);
+    if (!newTitle) return;
+    try {
+      await fetchJson("/api/block/update", {
+        method: "POST",
+        body: JSON.stringify({
+          block_id: blk.block_id,
+          task_id: blk.task_id,
+          title: newTitle,
+          date: blk.start_time.slice(0, 10),
+          start_time: newStart,
+          duration_minutes: newDuration,
+          reference_now: effectiveReferenceNow(),
+        }),
+      });
+      closeBlockPopover();
+      await loadWeekSchedule();
+      showToast("Task updated");
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+
+  // Popover Pin, Complete, Delete & Fixed-Slot Hide
   $("#popover-pin-btn").addEventListener("click", async () => {
     const blk = state.selectedBlock;
-    if (!blk) return;
+    if (!blk || blk.kind !== "scheduled") return;
     closeBlockPopover();
     await fetchJson("/api/block/pin", {
       method: "POST",
@@ -818,7 +945,7 @@ async function initPlanner() {
 
   $("#popover-complete-btn").addEventListener("click", async () => {
     const blk = state.selectedBlock;
-    if (!blk) return;
+    if (!blk || blk.kind !== "scheduled") return;
     closeBlockPopover();
     await fetchJson("/api/block/complete", {
       method: "POST",
@@ -830,7 +957,42 @@ async function initPlanner() {
     });
     state.completedBlockIds.add(blk.block_id);
     renderTimetable();
-    showToast("Task completed");
+    showToast("Task completed — capacity freed");
+  });
+
+  $("#popover-delete-btn").addEventListener("click", () => {
+    deleteSelectedBlock();
+  });
+
+  $("#popover-hide-fixed-btn").addEventListener("click", async () => {
+    const item = state.selectedBlock;
+    if (!item || item.kind !== "fixed") return;
+    closeBlockPopover();
+    await fetchJson("/api/fixed-slot/toggle", {
+      method: "POST",
+      body: JSON.stringify({
+        event_id: item.event_id || "",
+        start_time: item.start_time,
+        title: item.title,
+      }),
+    });
+    state.hiddenFixedCount += 1;
+    await loadWeekSchedule();
+    showToast(`Removed '${item.title}' for this week`);
+  });
+
+  $("#clear-completed-btn").addEventListener("click", async () => {
+    await fetchJson("/api/tasks/clear-completed", { method: "POST" });
+    state.completedBlockIds.clear();
+    await loadWeekSchedule();
+    showToast("Cleared completed tasks");
+  });
+
+  $("#restore-fixed-btn").addEventListener("click", async () => {
+    await fetchJson("/api/fixed-slot/restore", { method: "POST" });
+    state.hiddenFixedCount = 0;
+    await loadWeekSchedule();
+    showToast("Restored default slots");
   });
 
   // "+ Block Busy Time" Modal (POST /api/disrupt)
@@ -876,7 +1038,13 @@ async function initPlanner() {
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       busyModal.hidden = true;
-      $("#block-popover").hidden = true;
+      closeBlockPopover();
+    } else if ((e.key === "Delete" || e.key === "Backspace") && !$("#block-popover").hidden) {
+      const tag = (document.activeElement && document.activeElement.tagName) || "";
+      if (tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT") {
+        e.preventDefault();
+        deleteSelectedBlock();
+      }
     }
   });
 

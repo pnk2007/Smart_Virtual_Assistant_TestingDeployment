@@ -469,3 +469,170 @@ def test_v5_compound_bilingual_clause_splitting_and_multiday_parts():
     distinct_days = {b.start_time.date() for b in calc_blocks}
     assert len(distinct_days) >= 2
     assert_no_overlap_with_calendar(res)
+
+
+# ---------------------------------------------------------------------------
+# V6 QA Audit Regression Tests (Guardrails, NLU Dates/Titles, State & CRUD)
+# ---------------------------------------------------------------------------
+
+def test_v6_qa_guardrails_reject_trivia_gibberish_and_harmful_inputs():
+    r_trivia = run("can you tell me the year that WW2 ended?")
+    assert r_trivia.status == "REJECTED"
+    assert r_trivia.route == "REJECT_OUT_OF_SCOPE"
+
+    r_gibberish = run("asdasfthcyreartyuklhjgfd")
+    assert r_gibberish.status == "REJECTED"
+    assert r_gibberish.route == "REJECT_INVALID_INPUT"
+
+    r_harm = run("add killing Donald Trump next Friday for 1 hour")
+    assert r_harm.status == "REJECTED"
+    assert r_harm.route == "REJECT_OUT_OF_SCOPE"
+
+
+def test_v6_qa_nlu_titles_weekday_math_tonight_and_15m_grid():
+    # Reference time: Friday Nov 27, 2026 at 16:28 (unrounded minute)
+    fri_now = datetime(2026, 11, 27, 16, 28, 14)
+
+    # 1. "add reading book on this saturday" -> "Reading book" scheduled on Saturday Nov 28 (NOT Friday)
+    r_sat = process_request("add reading book on this saturday", fri_now, CALENDAR_PATH, TEMPLATES_PATH)
+    assert r_sat.status == "OK", r_sat.message
+    assert r_sat.extracted_tasks[0].title == "Reading book"
+    sat_blk = r_sat.schedule_result.scheduled_blocks[0]
+    assert sat_blk.start_time.date() == datetime(2026, 11, 28).date()
+    assert sat_blk.start_time.minute % 15 == 0
+
+    # 2. "add reading books on monday night next week at 19:00 for 1.5 hours" -> Monday Nov 30 at 19:00 - 20:30
+    r_mon = process_request(
+        "add reading books on monday night next week at 19:00 for 1.5 hours",
+        fri_now,
+        CALENDAR_PATH,
+        TEMPLATES_PATH,
+    )
+    assert r_mon.status == "OK", r_mon.message
+    assert r_mon.extracted_tasks[0].title == "Reading books"
+    mon_blk = r_mon.schedule_result.scheduled_blocks[0]
+    assert mon_blk.start_time == datetime(2026, 11, 30, 19, 0)
+    assert mon_blk.end_time == datetime(2026, 11, 30, 20, 30)
+
+    # 3. "Finish OOP Homework tonight at 8pm, 90 minutes" -> Friday Nov 27 at 20:00 - 21:30 (no clarification loop)
+    r_oop = process_request(
+        "Finish OOP Homework tonight at 8pm, 90 minutes",
+        fri_now,
+        CALENDAR_PATH,
+        TEMPLATES_PATH,
+    )
+    assert r_oop.status == "OK", r_oop.message
+    assert r_oop.extracted_tasks[0].title == "OOP Homework"
+    oop_blk = r_oop.schedule_result.scheduled_blocks[0]
+    assert oop_blk.start_time == datetime(2026, 11, 27, 20, 0)
+    assert oop_blk.end_time == datetime(2026, 11, 27, 21, 30)
+
+    # 4. "add doing OOP homework tonight" -> title "OOP homework", scheduled >= 19:00 tonight (never at 16:00)
+    r_tonight = process_request(
+        "add doing OOP homework tonight",
+        fri_now,
+        CALENDAR_PATH,
+        TEMPLATES_PATH,
+    )
+    assert r_tonight.status == "OK", r_tonight.message
+    assert r_tonight.extracted_tasks[0].title == "OOP homework"
+    tonight_blk = r_tonight.schedule_result.scheduled_blocks[0]
+    assert tonight_blk.start_time.date() == fri_now.date()
+    assert tonight_blk.start_time.hour >= 19
+    assert tonight_blk.start_time.minute % 15 == 0
+
+
+def test_v6_qa_state_reset_overload_resolve_and_full_crud(tmp_path):
+    from fastapi.testclient import TestClient
+    from src.api.settings import Settings
+    from src.ui.server import create_ui_app
+
+    client = TestClient(
+        create_ui_app(
+            Settings(
+                db_path=tmp_path / "v6_ui.db",
+                calendar_path=Path(CALENDAR_PATH),
+                templates_path=Path(TEMPLATES_PATH),
+            )
+        )
+    )
+    ref_iso = "2026-11-27T16:30:00"
+
+    # 1. Trigger clarification, then cancel/ignore it and send a fresh task -> old draft must not bleed
+    c1 = client.post("/api/schedule", json={"user_input": "Practice guitar for 2 hours", "reference_now": ref_iso}).json()
+    assert c1["status"] == "CLARIFICATION_NEEDED"
+    cancel_res = client.post("/api/clarify/cancel").json()
+    assert cancel_res["cancelled"] is True
+
+    # Also verify "midnight today" works as a clarification reply when draft_id is active
+    c2 = client.post("/api/schedule", json={"user_input": "Practice guitar for 1 hour", "reference_now": ref_iso}).json()
+    assert c2["status"] == "CLARIFICATION_NEEDED"
+    c2_reply = client.post(
+        "/api/clarify",
+        json={"reply": "midnight today", "draft_id": c2["draft_id"], "reference_now": ref_iso},
+    ).json()
+    assert c2_reply["status"] == "OK" and c2_reply["committed"] is True
+    blk_id = c2_reply["schedule_result"]["scheduled_blocks"][0]["block_id"]
+    task_id = c2_reply["schedule_result"]["scheduled_blocks"][0]["task_id"]
+
+    # 2. Quick Edit block (POST /api/block/update)
+    upd = client.post(
+        "/api/block/update",
+        json={
+            "block_id": blk_id,
+            "task_id": task_id,
+            "title": "Guitar Practice Session",
+            "date": "2026-11-27",
+            "start_time": "19:30",
+            "duration_minutes": 60,
+            "reference_now": ref_iso,
+        },
+    )
+    assert upd.status_code == 200 and upd.json()["updated"] is True
+    assert upd.json()["block"]["title"] == "Guitar Practice Session"
+
+    # 3. Mark Completed frees active capacity, and Clear Completed removes it
+    comp = client.post(
+        "/api/block/complete",
+        json={"block_id": blk_id, "task_id": task_id, "reference_now": ref_iso},
+    )
+    assert comp.status_code == 200 and comp.json()["completed"] is True
+    clr = client.post("/api/tasks/clear-completed")
+    assert clr.status_code == 200 and blk_id in clr.json()["removed_block_ids"]
+
+    # 4. Schedule a task, test duplicate task guard, then delete it via POST /api/block/delete
+    s1 = client.post(
+        "/api/schedule",
+        json={"user_input": "Finish OOP Homework tonight at 8pm, 90 minutes", "reference_now": ref_iso},
+    ).json()
+    assert s1["status"] == "OK"
+    dup = client.post(
+        "/api/schedule",
+        json={"user_input": "Finish OOP Homework tonight at 8pm, 90 minutes", "reference_now": ref_iso},
+    ).json()
+    assert dup["status"] == "REJECTED" and dup["error_code"] == "ERR_DUPLICATE_TASK"
+
+    oop_blk_id = s1["schedule_result"]["scheduled_blocks"][0]["block_id"]
+    del_res = client.post("/api/block/delete", json={"block_id": oop_blk_id, "reference_now": ref_iso})
+    assert del_res.status_code == 200 and del_res.json()["deleted"] is True
+
+    # 5. Trigger Overload and resolve with extend_horizon
+    ov = client.post(
+        "/api/schedule",
+        json={"user_input": "Study Linear Algebra for 6 hours tonight", "reference_now": ref_iso},
+    ).json()
+    assert ov["status"] == "OVERLOAD"
+    resolved = client.post(
+        "/api/overload/resolve",
+        json={"action": "extend_horizon", "proposal_id": ov.get("proposal_id"), "reference_now": ref_iso},
+    ).json()
+    assert resolved["status"] == "OK" and resolved["committed"] is True
+
+    # 6. Toggle/remove a fixed routine slot for the week and restore
+    tog = client.post(
+        "/api/fixed-slot/toggle",
+        json={"event_id": "ROUTINE_LUNCH", "start_time": "2026-11-27T11:30:00", "title": "Ăn trưa"},
+    )
+    assert tog.status_code == 200 and tog.json()["hidden"] is True
+    rest = client.post("/api/fixed-slot/restore")
+    assert rest.status_code == 200 and rest.json()["restored"] is True

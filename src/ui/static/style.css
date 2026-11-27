@@ -874,6 +874,7 @@ h1, h2, h3, p {
   background: var(--block-fixed-bg);
   color: var(--block-fixed-text);
   border-left: 3px solid var(--block-fixed-accent);
+  cursor: pointer;
 }
 
 .card-left-info {
@@ -1078,6 +1079,19 @@ h1, h2, h3, p {
   padding-top: 8px;
 }
 
+.popover-edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.popover-save-btn {
+  width: 100%;
+  margin-top: 2px;
+}
+
 .popover-action-btn {
   width: 100%;
   border: none;
@@ -1094,6 +1108,14 @@ h1, h2, h3, p {
 
 .popover-action-btn:hover {
   background: var(--bg-hover);
+}
+
+.popover-action-danger .action-main {
+  color: var(--tag-high-fg);
+}
+
+.popover-action-danger:hover {
+  background: var(--tag-high-bg);
 }
 
 .action-main {

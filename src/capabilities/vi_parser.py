@@ -86,7 +86,8 @@ SPLITTABLE_FALSE_PHRASES: list[str] = [
 LEADING_FILLERS: list[str] = [
     "vui long", "lam on", "nho", "hay", "minh", "toi", "em", "tuan nay", "hom nay", "can", "muon",
     "phai", "se", "dinh", "moi co", "vua co", "co", "xep lich", "xep", "len lich", "lap lich",
-    "dat lich", "them viec", "them", "giup minh", "giup", "cho minh", "ho minh", "dum minh",
+    "dat lich", "them viec", "them task", "them", "tao task", "tao viec", "tao", "nhac toi",
+    "nhac minh", "nhac", "danh dau", "giup minh", "giup", "cho minh", "ho minh", "dum minh",
     "gium minh", "danh", "trong", "mat", "khoang", "cay", "va", "viec",
 ]
 TRAILING_FILLERS: list[str] = [
@@ -449,15 +450,98 @@ _ACCEPT_SUGGESTION_RE = re.compile(r"\b(?:theo goi y|dong y|duoc|ok|oke|okay|chu
 
 def parse_clarification_answer(text: str, reference_now: datetime) -> dict:
     """
-    Reads a short answer to a clarification question (UC06), e.g. "Trước tối thứ Sáu, 3 tiếng"
-    or "ok theo gợi ý, hạn thứ Năm". Returns {"minutes", "deadline", "accepts_suggestion"}.
+    Reads a short answer to a clarification question (UC06), in Vietnamese or English, e.g.
+    "Trước tối thứ Sáu, 3 tiếng", "ok theo gợi ý, hạn thứ Năm", "midnight today", "tonight at 8pm, 90m".
+    Returns {"minutes", "deadline", "accepts_suggestion"}.
     """
     folded = fold(unicodedata.normalize("NFC", text or ""))
     durations = _find_durations(folded)
+    minutes = durations[0].value if durations else None
+    if minutes is None:
+        m_min = re.search(r"(\d+(?:\.\d+)?)\s*(?:minutes?|mins?|m\b)", folded)
+        m_hr = re.search(r"(\d+(?:\.\d+)?)\s*(?:hours?|hrs?|h\b)", folded)
+        if m_min:
+            minutes = int(round(float(m_min.group(1))))
+        elif m_hr:
+            minutes = int(round(float(m_hr.group(1)) * 60))
+
     tokens = _find_time_tokens(folded, 0, len(folded), reference_now)
+    deadline = _resolve_deadline(tokens, folded, reference_now)
+
+    # Support English / midnight clarification replies ("midnight today", "12am", "tonight at 8pm", "tomorrow 5pm")
+    if deadline is None:
+        if any(k in folded for k in ("midnight", "nua dem", "12am", "12:00 am", "24h", "23:59")):
+            day_offset = 1 if ("tomorrow" in folded or "mai" in folded) else 0
+            target_d = reference_now.date() + timedelta(days=day_offset)
+            deadline = datetime(target_d.year, target_d.month, target_d.day, 23, 59)
+        else:
+            en_hour, en_min = 21, 0
+            if "tonight" in folded:
+                en_hour, en_min = 23, 0
+            elif "morning" in folded:
+                en_hour, en_min = 12, 0
+            elif "afternoon" in folded:
+                en_hour, en_min = 17, 0
+            elif "evening" in folded or "night" in folded:
+                en_hour, en_min = 21, 0
+
+            m_clk = re.search(r"\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b", folded)
+            if m_clk is None:
+                m_clk = re.search(r"\b(\d{1,2}):(\d{2})()\b", folded)
+            if m_clk is None:
+                m_clk = re.search(r"\b(?:at|by|before)\s+(\d{1,2})()()\b", folded)
+            has_en_clock = m_clk is not None
+            if m_clk:
+                hr = int(m_clk.group(1))
+                mn = int(m_clk.group(2)) if m_clk.group(2) else 0
+                mer = m_clk.group(3)
+                if mer == "pm" and hr < 12:
+                    hr += 12
+                elif mer == "am" and hr == 12:
+                    hr = 23
+                    mn = 59
+                if 0 <= hr <= 23 and 0 <= mn <= 59:
+                    en_hour, en_min = hr, mn
+
+            en_weekdays = [
+                ("monday", 0), ("tuesday", 1), ("wednesday", 2), ("thursday", 3),
+                ("friday", 4), ("saturday", 5), ("sunday", 6),
+                ("mon", 0), ("tue", 1), ("tues", 1), ("wed", 2),
+                ("thu", 3), ("thur", 3), ("thurs", 3), ("fri", 4), ("sat", 5), ("sun", 6),
+            ]
+            if "tomorrow" in folded:
+                d = reference_now.date() + timedelta(days=1)
+                deadline = datetime(d.year, d.month, d.day, en_hour, en_min)
+            elif "today" in folded or "tonight" in folded:
+                d = reference_now.date()
+                deadline = datetime(d.year, d.month, d.day, en_hour, en_min)
+            elif "weekend" in folded:
+                days_to_sun = (6 - reference_now.weekday()) % 7 or 7
+                d = reference_now.date() + timedelta(days=days_to_sun)
+                deadline = datetime(d.year, d.month, d.day, en_hour, en_min)
+            else:
+                for w_name, w_idx in en_weekdays:
+                    if re.search(rf"\b{w_name}\b", folded):
+                        if "next week" in folded:
+                            days_ahead = (7 - reference_now.weekday()) + w_idx
+                        else:
+                            days_ahead = (w_idx - reference_now.weekday()) % 7
+                            if re.search(rf"\bnext\s+{w_name}\b", folded) and days_ahead == 0:
+                                days_ahead = 7
+                            elif days_ahead == 0:
+                                cand = datetime(reference_now.year, reference_now.month, reference_now.day, en_hour, en_min)
+                                if cand <= reference_now:
+                                    days_ahead = 7
+                        d = reference_now.date() + timedelta(days=days_ahead)
+                        deadline = datetime(d.year, d.month, d.day, en_hour, en_min)
+                        break
+                if deadline is None and has_en_clock:
+                    cand = datetime(reference_now.year, reference_now.month, reference_now.day, en_hour, en_min)
+                    deadline = cand if cand > reference_now else cand + timedelta(days=1)
+
     return {
-        "minutes": durations[0].value if durations else None,
-        "deadline": _resolve_deadline(tokens, folded, reference_now),
+        "minutes": minutes,
+        "deadline": deadline,
         "accepts_suggestion": bool(_ACCEPT_SUGGESTION_RE.search(folded)),
     }
 

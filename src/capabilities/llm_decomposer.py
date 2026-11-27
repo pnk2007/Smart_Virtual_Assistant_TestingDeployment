@@ -138,23 +138,28 @@ _DURATION_TOKEN_PATTERN = rf"-?\d+(?:\.\d+)?\s*(?:{_MINUTE_UNITS}|{_HOUR_UNITS})
 _CLOCK_PATTERN = r"\d{1,2}(?::\d{2})?\s*(?:am|pm)?"
 _WEEKDAY_FULL = r"(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)"
 _WEEKDAY_ANY = r"(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)"
-_REL_DAY = r"(?:today|tonight|tomorrow|yesterday|this\s+weekend|weekend|hom\s+nay|ngay\s+mai|toi\s+nay|cuoi\s+tuan)"
-_PERIOD_WORDS = r"(?:morning|afternoon|evening|night)"
+_REL_DAY = (
+    r"(?:midnight\s+today|midnight|today|tonight|tomorrow|yesterday|this\s+weekend|weekend"
+    r"|hom\s+nay|ngay\s+mai|toi\s+nay|cuoi\s+tuan|nua\s+dem\s+nay|nua\s+dem)"
+)
+_PERIOD_WORDS = r"(?:morning|afternoon|evening|night|tonight)"
 _IN_HOURS_PATTERN = r"\bin\s+(\d+(?:\.\d+)?)\s*(?:hours?|hrs?|h\b)"
 
 # Deadline / duration fragments removed from fallback task titles (order matters).
 _TITLE_NOISE_PATTERNS: list[str] = [
     # "in 3 hours"
     _IN_HOURS_PATTERN,
-    # "by Friday at 09:00", "due next Monday", "before tomorrow 5pm", "on Wed", "by tomorrow afternoon"
-    rf"\b(?:by|due|before|on|until)\s+(?:the\s+)?(?:{_REL_DAY}|(?:this\s+|next\s+|coming\s+)?{_WEEKDAY_ANY})\b"
-    rf"(?:\s+{_PERIOD_WORDS})?(?:\s+(?:at|by|before)?\s*{_CLOCK_PATTERN})?",
-    # bare "tonight", "tomorrow afternoon", "tomorrow at 17:00", "next Friday", "this weekend", "ngay mai"
+    # "by Friday at 09:00", "on monday night next week at 19:00", "on this saturday", "due next Monday"
+    rf"\b(?:by|due|before|on|until|for)\s+(?:the\s+)?(?:{_REL_DAY}|(?:this\s+|next\s+|coming\s+)?{_WEEKDAY_ANY})\b"
+    rf"(?:\s+{_PERIOD_WORDS})?(?:\s+(?:this|next)\s+week)?(?:\s+(?:at|by|before)?\s*{_CLOCK_PATTERN})?",
+    # bare "tonight", "tomorrow afternoon", "monday night next week at 19:00", "this saturday", "next monday"
     rf"\b(?:{_REL_DAY}|(?:this\s+|next\s+|coming\s+)?{_WEEKDAY_FULL})\b(?:\s+{_PERIOD_WORDS})?"
-    rf"(?:\s+(?:at|by|before)?\s*{_CLOCK_PATTERN})?",
-    # "at 17:00", "by 5pm"
+    rf"(?:\s+(?:this|next)\s+week)?(?:\s+(?:at|by|before)?\s*{_CLOCK_PATTERN})?",
+    # stray "this week" / "next week"
+    r"\b(?:this|next)\s+week\b",
+    # "at 17:00", "by 5pm", "at 19:00"
     rf"\b(?:at|by|before)\s+{_CLOCK_PATTERN}(?![\w/\-])",
-    # "for 2 hours", "90 mins"
+    # "for 2 hours", "for 1.5 hours", "90 mins"
     rf"(?:\bfor\s+)?{_DURATION_TOKEN_PATTERN}",
 ]
 
@@ -212,7 +217,67 @@ _TRAILING_MODIFIER_ONLY_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Action verbs / pronouns that introduce an independent task clause even if its duration/deadline is at the end.
+def _fragment_has_task_title_words(folded_fragment: str) -> bool:
+    """
+    Returns True only if `folded_fragment` still contains real task title words after stripping
+    durations, deadline phrases, clock times, and priority modifiers. Prevents splitting
+    'Finish OOP Homework tonight at 8pm, 90 minutes' at the comma before '90 minutes'.
+    """
+    probe = folded_fragment
+    for pat in _TITLE_NOISE_PATTERNS:
+        probe = re.sub(pat, " ", probe, flags=re.IGNORECASE)
+    probe = re.sub(_FOLDED_DURATION_PATTERN, " ", probe, flags=re.IGNORECASE)
+    probe = re.sub(rf"\b{_FOLDED_REL_DAY}\b", " ", probe, flags=re.IGNORECASE)
+    probe = re.sub(rf"\b{_FOLDED_WEEKDAY}\b", " ", probe, flags=re.IGNORECASE)
+    probe = re.sub(
+        r"\b(?:by|due|before|on|until|at|for|in|this|next|week|morning|afternoon|evening|night|tonight|midnight"
+        r"|truoc|han|chot|luc|vao|sang|trua|chieu|toi|dem|tuan|nay|sau|importance|priority|uu|tien|cao|thap|gap)\b",
+        " ",
+        probe,
+        flags=re.IGNORECASE,
+    )
+    probe = re.sub(r"\d+(?::\d+)?\s*(?:am|pm)?", " ", probe, flags=re.IGNORECASE)
+    words = re.findall(r"[a-z]{2,}", probe)
+    return len(words) > 0
+
+
+_IMPERATIVE_PREFIX_RE = re.compile(
+    r"^\s*(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?"
+    r"(?:remind\s+me\s+to|i\s+need\s+to|i\s+need|i\s+want\s+to|i\s+have\s+to|i\s+must|i\s+should"
+    r"|add\s+a\s+task\s+to|add\s+task:?|add|create\s+a\s+task\s+to|create\s+task:?|create"
+    r"|schedule\s+a\s+task\s+to|schedule|plan|book|mark|finish|prepare\s+for"
+    r"|tạo\s+task|tạo\s+việc|tạo|thêm\s+việc|thêm\s+task|thêm|nhắc\s+tôi|nhắc\s+mình|nhắc|lên\s+lịch|xếp\s+lịch)\b\s*",
+    re.IGNORECASE,
+)
+
+
+def _clean_task_title(raw_title: str, idx: int = 1) -> str:
+    """
+    Cleans imperative command prefixes ('add ', 'schedule ', 'remind me to ', 'doing ', 'tạo ', 'thêm ')
+    and normalises capitalization so 'add reading book' -> 'Reading book' and
+    'add doing OOP homework' -> 'OOP homework'.
+    """
+    had_imperative = bool(_IMPERATIVE_PREFIX_RE.match(raw_title or ""))
+    cleaned = raw_title or ""
+    # Strip stacked imperative prefixes (e.g., "Please add doing OOP homework" -> "doing OOP homework")
+    for _ in range(3):
+        next_cleaned = _IMPERATIVE_PREFIX_RE.sub("", cleaned).strip()
+        if next_cleaned == cleaned:
+            break
+        cleaned = next_cleaned
+        had_imperative = True
+
+    if had_imperative or re.match(r"^\s*doing\s+", cleaned, flags=re.IGNORECASE):
+        cleaned = re.sub(r"^\s*doing\s+", "", cleaned, flags=re.IGNORECASE)
+
+    cleaned = re.sub(r"^\s*(?:for|to|on)\s+", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"^\s*(?:my|the|a|an)\s+", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s{2,}", " ", cleaned).strip(" ,.-:\"'“”‘’")
+    if not cleaned:
+        return f"Task {idx}"
+    if cleaned[0].islower():
+        cleaned = cleaned[0].upper() + cleaned[1:]
+    return cleaned
 _TASK_CLAUSE_START_RE = re.compile(
     r"^\s*(?:i\s+(?:need|want|have|must|should)|minh\s+(?:can|muon|phai)|toi\s+(?:can|muon|phai)"
     r"|finish|prepare|study|review|write|read|complete|do|go\s+to|go\b|work\s+on|practice|solve|build"
@@ -300,8 +365,10 @@ def _split_task_clauses(user_input: str) -> list[str]:
             folded_fragment = fold(fragment)
             left_has_meta = bool(_TASK_METADATA_RE.search(folded_pending))
             right_is_modifier = bool(_TRAILING_MODIFIER_ONLY_RE.search(folded_fragment))
+            right_has_title = _fragment_has_task_title_words(folded_fragment)
             right_is_task = (
                 not right_is_modifier
+                and right_has_title
                 and (
                     bool(_TASK_METADATA_RE.search(folded_fragment))
                     or bool(_TASK_CLAUSE_START_RE.search(folded_fragment))
@@ -348,20 +415,30 @@ def _regex_fallback_parse(user_input: str, reference_now: datetime) -> list[Task
         elif hr_match:
             est_minutes = int(round(float(hr_match.group(1)) * 60))
 
-        # 2. Extract relative deadline ("tomorrow", "today", "tonight", "yesterday", "this weekend", "in X hours")
+        # 2. Extract relative deadline & optional requested_start window
         deadline: Optional[datetime] = None
+        requested_start: Optional[datetime] = None
         lower_clause = clause.lower()
         folded_clause = re.sub(r"\s+", " ", fold(clause))
 
-        # Smart Default Time-of-Day: 21:00 (9:00 PM) when a date is specified without a clock time,
-        # or period-specific defaults (morning=12:00, afternoon=17:00, evening=21:00, tonight=22:00).
-        if "tonight" in lower_clause or "toi nay" in folded_clause:
+        has_deadline_prep = bool(re.search(r"\b(?:by|due|before|until|truoc|han)\b", folded_clause))
+        has_at_clock_prep = bool(re.search(r"\b(?:at|luc)\s+\d{1,2}(?::\d{2})?\s*(?:am|pm|h)?\b", folded_clause))
+        has_tonight = bool(re.search(r"\b(?:tonight|toi\s+nay)\b", folded_clause))
+        has_midnight = bool(re.search(r"\b(?:midnight|nua\s+dem|12\s*am|12:00\s*am)\b", folded_clause))
+
+        # Smart Default Time-of-Day:
+        # - "midnight" / "nửa đêm" / "12am" -> 23:59
+        # - "tonight" / "tối nay" -> 23:00 (or 22:00 when preceded by 'by/before')
+        # - morning=12:00, afternoon=17:00, evening/night=21:00, default=21:00
+        if has_midnight:
+            hour, minute = 23, 59
+        elif has_tonight:
             hour, minute = 22, 0
-        elif "morning" in lower_clause or "sang " in folded_clause:
+        elif re.search(r"\b(?:morning|sang)\b", folded_clause):
             hour, minute = 12, 0
-        elif "afternoon" in lower_clause or "chieu " in folded_clause:
+        elif re.search(r"\b(?:afternoon|chieu)\b", folded_clause):
             hour, minute = 17, 0
-        elif "evening" in lower_clause or "night" in lower_clause or "toi " in folded_clause:
+        elif re.search(r"\b(?:evening|night|toi)\b", folded_clause):
             hour, minute = 21, 0
         else:
             hour, minute = 21, 0
@@ -370,24 +447,27 @@ def _regex_fallback_parse(user_input: str, reference_now: datetime) -> list[Task
         # resolves to 09:00 rather than picking up the "4" from the duration.
         time_source = re.sub(_DURATION_TOKEN_PATTERN, " ", lower_clause, flags=re.IGNORECASE)
         time_source = re.sub(r"importance\s*\d", " ", time_source)
-        explicit_time = _extract_clock_time(time_source)
+        explicit_time = None if has_midnight else _extract_clock_time(time_source)
         if explicit_time is not None:
             hour, minute = explicit_time
+
+        target_date: Optional[datetime] = None
+        is_specific_day_target = False
 
         in_hours_match = re.search(_IN_HOURS_PATTERN, lower_clause)
         if in_hours_match:
             delta_hours = float(in_hours_match.group(1))
             deadline = (reference_now + timedelta(hours=delta_hours)).replace(second=0, microsecond=0)
-        elif "yesterday" in lower_clause or "hom qua" in folded_clause:
-            base_date = reference_now - timedelta(days=1)
-            deadline = base_date.replace(hour=hour, minute=minute, second=0, microsecond=0)
-        elif "tomorrow" in lower_clause or "ngay mai" in folded_clause or "toi mai" in folded_clause:
-            base_date = reference_now + timedelta(days=1)
-            deadline = base_date.replace(hour=hour, minute=minute, second=0, microsecond=0)
-        elif any(k in folded_clause for k in ("today", "tonight", "hom nay", "toi nay")):
-            deadline = reference_now.replace(hour=hour, minute=minute, second=0, microsecond=0)
-        elif "weekend" in lower_clause or "cuoi tuan" in folded_clause:
-            # This coming Sunday at 21:00 (or explicit time)
+        elif re.search(r"\b(?:yesterday|hom\s+qua)\b", folded_clause):
+            target_date = reference_now - timedelta(days=1)
+            deadline = target_date.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        elif re.search(r"\b(?:tomorrow|ngay\s+mai|toi\s+mai|sang\s+mai|chieu\s+mai)\b", folded_clause):
+            target_date = reference_now + timedelta(days=1)
+            deadline = target_date.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        elif re.search(r"\b(?:today|tonight|hom\s+nay|toi\s+nay|midnight|nua\s+dem)\b", folded_clause):
+            target_date = reference_now
+            deadline = target_date.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        elif re.search(r"\b(?:weekend|cuoi\s+tuan)\b", folded_clause):
             days_to_sunday = (6 - reference_now.weekday()) % 7 or 7
             target_date = reference_now + timedelta(days=days_to_sunday)
             deadline = target_date.replace(hour=hour, minute=minute, second=0, microsecond=0)
@@ -400,16 +480,41 @@ def _regex_fallback_parse(user_input: str, reference_now: datetime) -> list[Task
             ]
             for day_name, day_idx in weekdays:
                 if re.search(rf"\b{day_name}\b", lower_clause):
-                    days_ahead = (day_idx - reference_now.weekday()) % 7
-                    if re.search(rf"\bnext\s+{day_name}\b", lower_clause):
-                        days_ahead = days_ahead + 7 if days_ahead == 0 else days_ahead
-                    elif days_ahead == 0:
-                        same_day_target = reference_now.replace(hour=hour, minute=minute, second=0, microsecond=0)
-                        if same_day_target <= reference_now:
-                            days_ahead = 7
+                    if re.search(r"\bnext\s+week\b|\btuan\s+(?:sau|toi)\b", folded_clause):
+                        # e.g. "monday night next week": anchor to Monday of next calendar week + day_idx
+                        days_ahead = (7 - reference_now.weekday()) + day_idx
+                    else:
+                        days_ahead = (day_idx - reference_now.weekday()) % 7
+                        if re.search(rf"\bnext\s+{day_name}\b", lower_clause):
+                            days_ahead = 7 if days_ahead == 0 else days_ahead
+                        elif days_ahead == 0 and not re.search(rf"\bthis\s+{day_name}\b", lower_clause):
+                            same_day_target = reference_now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+                            if same_day_target <= reference_now:
+                                days_ahead = 7
                     target_date = reference_now + timedelta(days=days_ahead)
                     deadline = target_date.replace(hour=hour, minute=minute, second=0, microsecond=0)
+                    if not has_deadline_prep and re.search(rf"\b(?:on|this|next)\s+(?:this\s+|next\s+)?{day_name}\b", lower_clause):
+                        is_specific_day_target = True
                     break
+
+        # Target-window anchoring (Fix 2):
+        # 1. Explicit start clock time ("at 19:00 for 1.5 hours", "tonight at 8pm, 90 minutes") without 'by/before':
+        if target_date is not None and not has_deadline_prep and explicit_time is not None and has_at_clock_prep and est_minutes is not None:
+            requested_start = target_date.replace(hour=hour, minute=minute, second=0, microsecond=0)
+            end_by = requested_start + timedelta(minutes=max(est_minutes, 60))
+            end_of_day = target_date.replace(hour=23, minute=0, second=0, microsecond=0)
+            deadline = max(end_by, end_of_day)
+        # 2. "tonight" / "tối nay" without 'by/before' -> evening window 19:00..22:00 today
+        elif target_date is not None and has_tonight and not has_deadline_prep and explicit_time is None:
+            if (est_minutes or 0) <= 180 and reference_now.hour < 21:
+                evening_start = target_date.replace(hour=19, minute=0, second=0, microsecond=0)
+                requested_start = max(reference_now.replace(second=0, microsecond=0), evening_start)
+                deadline = target_date.replace(hour=22, minute=0, second=0, microsecond=0)
+        # 3. "on this saturday" / "on monday next week" without 'by/before' -> schedule on that target date
+        elif target_date is not None and is_specific_day_target and target_date.date() > reference_now.date():
+            requested_start = target_date.replace(hour=7, minute=0, second=0, microsecond=0)
+            if explicit_time is None:
+                deadline = target_date.replace(hour=23, minute=0, second=0, microsecond=0)
 
         # 3. Extract importance (1-5)
         importance = 3
@@ -438,22 +543,18 @@ def _regex_fallback_parse(user_input: str, reference_now: datetime) -> list[Task
             title_source = re.sub(pattern, " ", title_source, flags=re.IGNORECASE)
         # Also strip Vietnamese relative-day suffixes if present in a mixed clause
         title_source = re.sub(
-            r"\b(?:ngày\s+mai|ngay\s+mai|hôm\s+nay|hom\s+nay|tối\s+nay|toi\s+nay|cuối\s+tuần|cuoi\s+tuan)\b",
+            r"\b(?:ngày\s+mai|ngay\s+mai|hôm\s+nay|hom\s+nay|tối\s+nay|toi\s+nay|cuối\s+tuần|cuoi\s+tuan|nửa\s+đêm|nua\s+dem)\b",
             " ",
             title_source,
             flags=re.IGNORECASE,
         )
-        cleaned_title = re.sub(
-            r"\b(i\s+need\s+to|i\s+need|i\s+want\s+to|i\s+have\s+to|schedule|add\s+task:?|finish|prepare\s+for|by\s+tomorrow.*|due.*|importance\s*\d|\(-?\d+.*?\))\b",
+        title_source = re.sub(
+            r"\b(by\s+tomorrow.*|due.*|importance\s*\d|\(-?\d+.*?\))\b",
             "",
             title_source,
             flags=re.IGNORECASE,
         )
-        cleaned_title = re.sub(r"^\s*(?:for|to)\s+", "", cleaned_title, flags=re.IGNORECASE)
-        cleaned_title = re.sub(r"^\s*(?:my|the|a|an)\s+", "", cleaned_title, flags=re.IGNORECASE)
-        cleaned_title = re.sub(r"\s{2,}", " ", cleaned_title).strip(" ,.-:\"'“”‘’")
-        if not cleaned_title:
-            cleaned_title = f"Task {idx}"
+        cleaned_title = _clean_task_title(title_source, idx=idx)
 
         provenance: Optional[str] = "user_explicit" if est_minutes is not None else None
         if est_minutes is None and deadline is not None:
@@ -467,6 +568,7 @@ def _regex_fallback_parse(user_input: str, reference_now: datetime) -> list[Task
                 task_id=f"TSK_{idx:02d}",
                 title=cleaned_title,
                 deadline=deadline,
+                requested_start=requested_start,
                 estimated_minutes=est_minutes,
                 importance=importance,
                 duration_provenance=provenance,
@@ -708,9 +810,20 @@ def _build_extraction_instruction(reference_now: datetime) -> str:
     )
 
 
-def _tasks_from_llm_batch(batch: _ExtractionBatchSchema) -> list[TaskItem]:
+def _tasks_from_llm_batch(
+    batch: _ExtractionBatchSchema,
+    user_input: Optional[str] = None,
+    reference_now: Optional[datetime] = None,
+) -> list[TaskItem]:
     """Converts the validated LLM batch into TaskItem objects (keys -> task ids, deterministic rules applied)."""
     key_to_id = {item.key.strip(): f"TSK_{idx:02d}" for idx, item in enumerate(batch.tasks, start=1)}
+    rule_tasks: list[TaskItem] = []
+    if user_input and reference_now is not None:
+        try:
+            _, rule_tasks = _rule_based_parse(user_input, reference_now)
+        except Exception:  # noqa: BLE001
+            rule_tasks = []
+
     results: list[TaskItem] = []
     for idx, item in enumerate(batch.tasks, start=1):
         task_id = f"TSK_{idx:02d}"
@@ -720,11 +833,29 @@ def _tasks_from_llm_batch(batch: _ExtractionBatchSchema) -> list[TaskItem]:
             dep_id = key_to_id.get(key.strip())
             if dep_id and dep_id != task_id and dep_id not in dependencies:
                 dependencies.append(dep_id)  # unknown keys are dropped, never invented
+
+        cleaned_title = _clean_task_title(item.title.strip(), idx=idx)
+        deadline = _parse_iso_safely(item.deadline_iso)
+        requested_start: Optional[datetime] = None
+
+        # Cross-check with deterministic date/window anchor when the clause count matches
+        if idx <= len(rule_tasks):
+            rt = rule_tasks[idx - 1]
+            if rt.requested_start is not None:
+                requested_start = rt.requested_start
+                if rt.deadline is not None:
+                    deadline = rt.deadline
+            elif deadline is None and rt.deadline is not None:
+                deadline = rt.deadline
+            if minutes is None and rt.estimated_minutes is not None:
+                minutes = rt.estimated_minutes
+
         results.append(
             TaskItem(
                 task_id=task_id,
-                title=item.title.strip(),
-                deadline=_parse_iso_safely(item.deadline_iso),
+                title=cleaned_title,
+                deadline=deadline,
+                requested_start=requested_start,
                 estimated_minutes=minutes,
                 importance=item.importance,
                 # Same rule as the deterministic parser: <= 60 min is always one sitting.
@@ -785,7 +916,11 @@ def parse_request(user_input: str, reference_now: datetime) -> ParseResult:
             if not isinstance(raw_text, str):
                 raise ValueError("empty response")
             batch = _ExtractionBatchSchema.model_validate_json(raw_text)
-            return ParseResult(intent=batch.intent, tasks=_tasks_from_llm_batch(batch), parser="llm")
+            return ParseResult(
+                intent=batch.intent,
+                tasks=_tasks_from_llm_batch(batch, user_input=user_input, reference_now=reference_now),
+                parser="llm",
+            )
         except (ValidationError, ValueError) as exc:  # FM03 malformed JSON -> retry once
             last_schema_error = type(exc).__name__
 

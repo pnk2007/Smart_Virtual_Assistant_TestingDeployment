@@ -89,6 +89,18 @@ def _clone_task(task: TaskItem) -> TaskItem:
 # PREPARATION STAGE: WORKING WINDOWS & FREE SLOT CONSTRUCTION
 # =====================================================================
 
+def ceil_to_15_minutes(dt: datetime) -> datetime:
+    """Rounds a datetime UP to the next clean 15-minute grid boundary (:00, :15, :30, :45)."""
+    if dt == datetime.min or dt == datetime.max:
+        return dt
+    base = dt.replace(second=0, microsecond=0)
+    rem = base.minute % 15
+    if rem == 0 and dt.second == 0 and dt.microsecond == 0:
+        return base
+    delta = (15 - rem) if rem != 0 else 15
+    return base + timedelta(minutes=delta)
+
+
 def get_free_intervals(
     window_start: datetime,
     window_end: datetime,
@@ -98,6 +110,7 @@ def get_free_intervals(
     Slices out all busy FixedSlot intervals from [window_start, window_end]
     to produce a chronologically sorted list of clean (free_start, free_end) tuples.
     """
+    window_start = ceil_to_15_minutes(window_start)
     if window_end <= window_start:
         return []
 
@@ -528,6 +541,8 @@ class IntervalScheduler:
             # Verify prerequisite completion & find earliest allowed start time
             prereq_failed = False
             earliest_allowed_start = datetime.min
+            if current_task.requested_start is not None:
+                earliest_allowed_start = max(earliest_allowed_start, ceil_to_15_minutes(current_task.requested_start))
             for prereq_id in current_task.dependencies:
                 if prereq_id not in completed_end_times:
                     prereq_failed = True
@@ -644,7 +659,7 @@ class IntervalScheduler:
 
             for slot_idx in slot_indices:
                 slot = snapshot_slots[slot_idx]
-                effective_start = max(slot.start_time, earliest_start)
+                effective_start = ceil_to_15_minutes(max(slot.start_time, earliest_start))
                 candidate_end = effective_start + chunk_delta
                 if candidate_end > slot.end_time:
                     continue

@@ -240,13 +240,19 @@ class RetrievalEngine:
         if any(p in norm for p in errand_phrases) or tokens & {"grocery", "shopping", "errand", "errands", "laundry"}:
             return 45
 
-        heavy_phrases = ("thuyet trinh", "bao cao", "do an", "thuc hanh", "lap trinh")
-        heavy_tokens = {"presentation", "slide", "slides", "deck", "coding", "lab", "report", "assignment", "dsa", "ctdl", "oop", "c++", "python", "debug", "debugging"}
+        heavy_phrases = ("thuyet trinh", "bao cao", "do an", "thuc hanh", "lap trinh", "bai tap")
+        heavy_tokens = {
+            "presentation", "slide", "slides", "deck", "coding", "lab", "report",
+            "assignment", "homework", "dsa", "ctdl", "oop", "c++", "python", "debug", "debugging",
+        }
         if any(p in norm for p in heavy_phrases) or (tokens & heavy_tokens):
             return 90
 
         study_phrases = ("on tap", "on thi", "doc sach", "doc tai lieu", "tap gym", "tap the duc", "hop nhom")
-        study_tokens = {"study", "review", "read", "reading", "notes", "chapter", "lecture", "workout", "gym", "exercise", "meeting", "prepare"}
+        study_tokens = {
+            "study", "review", "read", "reading", "book", "books", "notes", "chapter",
+            "lecture", "workout", "gym", "exercise", "meeting", "prepare",
+        }
         if any(p in norm for p in study_phrases) or (tokens & study_tokens):
             return 60
 

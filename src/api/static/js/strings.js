@@ -70,6 +70,11 @@ export const ERROR_LABELS = {
   ERR_SOLVER_FAILURE: "Bộ xếp lịch gặp lỗi.",
   WARN_LLM_TIMEOUT_FALLBACK_TRIGGERED: "Gemini không phản hồi kịp, đã dùng bộ luật dự phòng.",
   WARN_LLM_SCHEMA_FALLBACK_TO_FORM: "Gemini trả kết quả sai định dạng, hãy kiểm tra trong biểu mẫu.",
+  SECURITY_HARMFUL_CONTENT: "Yêu cầu bị chặn do vi phạm chính sách an toàn.",
+  ERR_GIBBERISH_INPUT: "Không nhận diện được công việc hợp lệ từ chuỗi ký tự này.",
+  ERR_NON_SCHEDULING_QUESTION: "Trợ lý chỉ hỗ trợ quản lý lịch và công việc cá nhân.",
+  ERR_DUPLICATE_TASK: "Công việc này đã có trong lịch của bạn.",
+  ERR_TASK_NOT_FOUND: "Không tìm thấy công việc phù hợp trong lịch để xóa.",
 };
 
 export const FIELD_LABELS = {

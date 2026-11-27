@@ -1,8 +1,8 @@
 """
-Module: src/orchestration/state.py  (Task 14 & V4 UI Session State Helper)
+Module: src/orchestration/state.py  (Task 14 & V6 QA Session State Helper)
 
-Lightweight in-memory session state tracker for multi-turn UI interactions,
-pinned block tracking, and completed block states without altering router.py.
+In-memory session state tracker for multi-turn UI interactions, clarification buffer lifecycle,
+overload resolution candidates, pinned blocks, completed blocks, and hidden fixed slots.
 """
 
 from __future__ import annotations
@@ -17,10 +17,22 @@ from src.schemas import OrchestratorResponse, TaskItem
 class SessionState:
     session_id: str = "default"
     pending_tasks: List[TaskItem] = field(default_factory=list)
+    pending_clarification_tasks: List[TaskItem] = field(default_factory=list)
     missing_fields: List[str] = field(default_factory=list)
+    active_draft_id: Optional[str] = None
+    active_proposal_id: Optional[str] = None
+    overloaded_candidate_tasks: List[TaskItem] = field(default_factory=list)
     last_response: Optional[OrchestratorResponse] = None
     pinned_block_ids: set[str] = field(default_factory=set)
     completed_block_ids: set[str] = field(default_factory=set)
+    hidden_fixed_slot_keys: set[str] = field(default_factory=set)
+
+    def reset_clarification(self) -> None:
+        """Clears stale clarification drafts so they never bleed into subsequent requests."""
+        self.pending_tasks.clear()
+        self.pending_clarification_tasks.clear()
+        self.missing_fields.clear()
+        self.active_draft_id = None
 
 
 class SessionStateManager:

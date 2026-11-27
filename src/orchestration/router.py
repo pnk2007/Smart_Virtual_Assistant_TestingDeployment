@@ -47,8 +47,10 @@ from src.capabilities.reoptimizer import (
 )
 from src.capabilities.retrieval import RetrievalEngine
 from src.capabilities.scheduler import DAILY_CAP_HARD_MINUTES, calculate_priority_score, schedule_tasks
-from src.capabilities.vi_parser import classify_intent, parse_clarification_answer, parse_time_window
+from src.capabilities.vi_parser import classify_intent, fold, parse_clarification_answer, parse_time_window
+from src.orchestration.state import SESSION_MANAGER
 from src.safety.guardrails import (
+    ERR_GIBBERISH_INPUT,
     ERR_INPUT_LENGTH,
     collect_validation_errors,
     has_dependency_cycle,
@@ -204,15 +206,22 @@ def process_request(
             )
 
     def hard_slots(start: datetime, end: datetime) -> list[FixedSlot]:
-        """Calendar + times the user reported as busy (both are hard constraints)."""
-        return retrieval_engine.load_fixed_calendar(start, end) + store.busy_slots(start, end)
+        """Calendar + times the user reported as busy (excluding any session-toggled hidden slots)."""
+        hidden = SESSION_MANAGER.get().hidden_fixed_slot_keys
+        raw = retrieval_engine.load_fixed_calendar(start, end) + store.busy_slots(start, end)
+        if not hidden:
+            return raw
+        return [
+            s for s in raw
+            if s.event_id not in hidden and f"{s.event_id}_{s.start_time:%Y-%m-%dT%H:%M}" not in hidden
+        ]
 
     # -----------------------------------------------------------------
-    # Step 1 (FM01): Pre-LLM guardrail - length, prompt injection, out-of-scope.
+    # Step 1 (FM01): Pre-LLM guardrail - length, prompt injection, out-of-scope, harmful, gibberish, trivia.
     # -----------------------------------------------------------------
     is_safe, raw_error_code, raw_reason = validate_raw_input(user_input)
     if not is_safe:
-        if raw_error_code == ERR_INPUT_LENGTH:
+        if raw_error_code in (ERR_INPUT_LENGTH, ERR_GIBBERISH_INPUT):
             return respond(
                 "REJECT_INVALID_INPUT", "REJECTED", raw_reason or "Yêu cầu không hợp lệ.", error_code=raw_error_code
             )
@@ -223,6 +232,14 @@ def process_request(
             error_code=raw_error_code or ERR_INPUT_REJECTED,
             intent="OUT_OF_SCOPE",
         )
+
+    # -----------------------------------------------------------------
+    # Step 1a (V6 Fix 2.4): Natural language delete / remove / clear-completed commands.
+    # -----------------------------------------------------------------
+    if not draft_id:
+        nl_action_resp = _handle_nl_delete_command(user_input, now, window_end, store, respond)
+        if nl_action_resp is not None:
+            return nl_action_resp
 
     suggestions: dict[str, int] = {}
 
@@ -411,9 +428,128 @@ def _answer_query(user_input, now, store, hard_slots, respond) -> OrchestratorRe
                    intent="QUERY_SCHEDULE")
 
 
+def _handle_nl_delete_command(
+    user_input: str,
+    now: datetime,
+    window_end: datetime,
+    store: ScheduleStore,
+    respond,
+) -> Optional[OrchestratorResponse]:
+    """
+    Handles natural-language delete/clear commands ('delete the first task of today',
+    'xóa task đi chợ', 'clear completed tasks') directly against ScheduleStore instead of
+    treating them as new tasks needing duration clarification.
+    """
+    import re
+
+    folded = re.sub(r"\s+", " ", fold(user_input or "")).strip(" .!?")
+    if not folded:
+        return None
+
+    # 1. "clear completed tasks" / "delete completed tasks" / "xóa việc đã hoàn thành"
+    if re.search(
+        r"^(?:please\s+)?(?:clear|delete|remove|clean\s+up|xoa|don)\s+(?:all\s+)?(?:completed|done|finished|cac\s+viec\s+da\s+xong|viec\s+da\s+hoan\s+thanh|task\s+da\s+xong)\b",
+        folded,
+    ):
+        session = SESSION_MANAGER.get()
+        removed_ids = store.clear_completed_blocks(session.completed_block_ids)
+        session.completed_block_ids.clear()
+        return respond(
+            "REOPTIMIZE_SCHEDULE",
+            "OK",
+            f"Cleared {len(removed_ids)} completed session(s) from your schedule.",
+            committed=True,
+            intent="RESCHEDULE_TASK",
+            parser_used="none",
+        )
+
+    # 2. "delete the first task of today" / "remove first task today" / "xóa task đầu tiên hôm nay"
+    if re.search(
+        r"^(?:please\s+)?(?:can\s+you\s+)?(?:delete|remove|cancel|drop|xoa|bo)\s+(?:the\s+)?(?:first|1st|earliest|dau\s+tien|som\s+nhat)\s+(?:task|session|block|study\s+session|viec|cong\s+viec)?(?:\s+(?:of|for|on|trong))?\s*(?:today|hom\s+nay)?\b",
+        folded,
+    ) or re.search(
+        r"^(?:please\s+)?(?:xoa|huy|bo)\s+(?:task|viec|cong\s+viec)\s+dau\s+tien(?:\s+hom\s+nay)?\b",
+        folded,
+    ):
+        day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        day_end = now.replace(hour=23, minute=59, second=59, microsecond=0)
+        todays_blocks = store.blocks(day_start, day_end)
+        if not todays_blocks:
+            todays_blocks = store.blocks(now, window_end)
+        if not todays_blocks:
+            return respond(
+                "REJECT_INVALID_INPUT",
+                "REJECTED",
+                "There are no scheduled tasks to delete. / Hiện chưa có công việc nào trong lịch để xóa.",
+                error_code="ERR_TASK_NOT_FOUND",
+                intent="RESCHEDULE_TASK",
+                parser_used="none",
+            )
+        first_blk = todays_blocks[0]
+        store.delete_block(first_blk.block_id)
+        session = SESSION_MANAGER.get()
+        session.pinned_block_ids.discard(first_blk.block_id)
+        session.completed_block_ids.discard(first_blk.block_id)
+        return respond(
+            "REOPTIMIZE_SCHEDULE",
+            "OK",
+            f"Deleted '{first_blk.title}' ({first_blk.start_time:%H:%M}–{first_blk.end_time:%H:%M}) from your schedule.",
+            committed=True,
+            intent="RESCHEDULE_TASK",
+            parser_used="none",
+        )
+
+    # 3. "delete task <name>" / "remove task <name>" / "xóa task <name>" / "xóa việc <name>"
+    m = re.match(
+        r"^(?:please\s+)?(?:can\s+you\s+)?(?:delete|remove|xoa)\s+(?:the\s+)?(?:task|viec|cong\s+viec|lich)\s+(.+)$",
+        folded,
+    )
+    if not m:
+        m = re.match(
+            r"^(?:please\s+)?(?:can\s+you\s+)?(?:delete|remove)\s+(.+?)\s+(?:task|from\s+(?:my\s+)?schedule)$",
+            folded,
+        )
+    if m:
+        target_query = m.group(1).strip(" \"'“”‘’.,!?")
+        all_blocks = store.blocks()
+        matched_blk = next(
+            (b for b in all_blocks if target_query and target_query in fold(b.title)),
+            None,
+        )
+        if matched_blk is not None:
+            store.delete_block(matched_blk.block_id)
+            session = SESSION_MANAGER.get()
+            session.pinned_block_ids.discard(matched_blk.block_id)
+            session.completed_block_ids.discard(matched_blk.block_id)
+            return respond(
+                "REOPTIMIZE_SCHEDULE",
+                "OK",
+                f"Deleted '{matched_blk.title}' from your schedule.",
+                committed=True,
+                intent="RESCHEDULE_TASK",
+                parser_used="none",
+            )
+        return respond(
+            "REJECT_INVALID_INPUT",
+            "REJECTED",
+            f"Could not find a scheduled task matching '{target_query}'. Click any task card on the timetable and press 'Delete Task' to remove it.",
+            error_code="ERR_TASK_NOT_FOUND",
+            intent="RESCHEDULE_TASK",
+            parser_used="none",
+        )
+
+    return None
+
+
 def _existing_state(store: ScheduleStore, now: datetime, window_end: datetime):
-    blocks = [b for b in store.blocks(now, window_end) if b.end_time > now]
+    session = SESSION_MANAGER.get()
     tasks = {t.task_id: t for t in store.tasks()}
+    blocks = [
+        b for b in store.blocks(now, window_end)
+        if b.end_time > now
+        and b.block_id not in session.completed_block_ids
+        and (tasks.get(b.task_id) is None or tasks[b.task_id].status not in ("COMPLETED", "CANCELLED"))
+    ]
     return blocks, tasks
 
 
@@ -510,6 +646,10 @@ def _plan_and_respond(
             "tasks": [t.model_dump(mode="json") for t in extracted_tasks],
             "suggestions": suggestions, "provenance": provenance,
         }, now)
+        session = SESSION_MANAGER.get()
+        session.pending_clarification_tasks = [t.model_copy(deep=True) for t in extracted_tasks]
+        session.missing_fields = list(missing_fields)
+        session.active_draft_id = draft
         return respond(
             "ASK_CLARIFICATION",
             "CLARIFICATION_NEEDED",
@@ -520,15 +660,43 @@ def _plan_and_respond(
             draft_id=draft,
         )
 
+    # Compute an effective horizon that reaches at least the furthest task deadline
+    furthest_deadline = max(
+        [window_end] + [t.deadline + timedelta(hours=1) for t in extracted_tasks if t.deadline is not None]
+    )
     try:
-        fixed_slots = hard_slots(now, window_end)
+        fixed_slots = hard_slots(now, furthest_deadline)
     except (OSError, ValueError) as exc:
         return manual_mode(
             f"Không đọc được thời khóa biểu cố định ({exc}). Bạn hãy xếp lịch bằng tay.",
             ERR_DATA_SOURCE_UNAVAILABLE, extracted_tasks=extracted_tasks, template_matches=template_matches,
         )
-    existing, existing_tasks = _existing_state(store, now, window_end)
+    existing, existing_tasks = _existing_state(store, now, furthest_deadline)
     template_filled = {tid for tid in suggestions}
+
+    # Duplicate Task Guard (Fix 3.3): warn if an identical uncompleted task title + deadline date is already scheduled
+    active_task_ids_with_blocks = {b.task_id for b in existing}
+    for inc in extracted_tasks:
+        inc_norm = fold(inc.title).strip()
+        for ext_id in active_task_ids_with_blocks:
+            ext_task = existing_tasks.get(ext_id)
+            if ext_task is None or ext_task.status in ("COMPLETED", "CANCELLED"):
+                continue
+            ext_norm = fold(ext_task.title).split(" (part ")[0].split(" (buoi ")[0].split(" (phan ")[0].strip()
+            same_day = (
+                inc.deadline is not None
+                and ext_task.deadline is not None
+                and inc.deadline.date() == ext_task.deadline.date()
+            )
+            if inc_norm and inc_norm == ext_norm and same_day:
+                return respond(
+                    "REJECT_INVALID_INPUT",
+                    "REJECTED",
+                    f"This task ('{inc.title}') is already on your schedule for {inc.deadline:%Y-%m-%d}. / "
+                    f"Công việc '{inc.title}' đã có trong lịch của bạn rồi.",
+                    error_code="ERR_DUPLICATE_TASK",
+                    extracted_tasks=extracted_tasks,
+                )
 
     def overload(new_tasks, code_override=None, schedule_result=None, extra=None) -> OrchestratorResponse:
         # Option B is executed by approving the partial plan saved below, so analyse_overload() builds
@@ -548,6 +716,9 @@ def _plan_and_respond(
                 "blocks": [b.model_dump(mode="json") for b in partial_blocks],
                 "overload_resolution": resolution,
             }, now)
+        session = SESSION_MANAGER.get()
+        session.overloaded_candidate_tasks = [t.model_copy(deep=True) for t in new_tasks]
+        session.active_proposal_id = proposal_id
         return respond(
             "OVERLOAD_WARNING", "OVERLOAD", message, error_code=code_override or code,
             overload_resolution=resolution, extracted_tasks=new_tasks, template_matches=template_matches,
@@ -596,9 +767,18 @@ def _plan_and_respond(
         return response
 
     # -----------------------------------------------------------------
-    # Step 5b (TC24): times fixed by the user must not hit a class or a booked block.
+    # Step 5b (TC24): times fixed by the user ("từ 8h đến 10h") must not hit a class or a booked block.
+    # Soft target-window anchors (where deadline > requested_start + estimated_minutes) go to the solver.
     # -----------------------------------------------------------------
-    pinned = [t for t in extracted_tasks if t.requested_start is not None]
+    def _is_strict_pinned(t: TaskItem) -> bool:
+        return (
+            t.requested_start is not None
+            and t.deadline is not None
+            and t.estimated_minutes is not None
+            and t.deadline == t.requested_start + timedelta(minutes=t.estimated_minutes)
+        )
+
+    pinned = [t for t in extracted_tasks if _is_strict_pinned(t)]
     for task in pinned:
         hits = pinned_conflicts(task, fixed_slots, existing)
         if hits:
@@ -636,7 +816,7 @@ def _plan_and_respond(
                 (task.estimated_minutes or 0) > DECOMPOSITION_THRESHOLD_MINUTES
                 and task.task_id not in template_filled
                 and task.is_splittable                      # "làm liền một mạch" is respected
-                and task.requested_start is None
+                and not _is_strict_pinned(task)
             )
             if needs_decomposition:
                 sub_tasks = decompose_large_task(task)
@@ -683,10 +863,10 @@ def _plan_and_respond(
     # -----------------------------------------------------------------
     # Step 6 (R2 + FM09): Deterministic scheduling around the calendar AND the booked blocks.
     # -----------------------------------------------------------------
-    to_schedule = [t for t in ready_tasks if t.requested_start is None]
+    to_schedule = [t for t in ready_tasks if not _is_strict_pinned(t)]
     try:
         schedule_result: ScheduleResult = schedule_tasks(
-            to_schedule, fixed_slots, now, window_end,
+            to_schedule, fixed_slots, now, furthest_deadline,
             existing_blocks=existing + pinned_blocks, allow_soft_ceiling=False,
         )
     except Exception as exc:  # noqa: BLE001
