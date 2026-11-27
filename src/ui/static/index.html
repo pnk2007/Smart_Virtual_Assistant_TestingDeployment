@@ -9,7 +9,7 @@
   <script type="module" src="/static/app.js"></script>
 </head>
 <body>
-  <!-- Minimalist Top Utility Bar (48px height, sticky, glassy backdrop blur) -->
+  <!-- Minimalist Top Utility Bar (48px height, sticky, layered frosted glass) -->
   <header class="notion-topbar">
     <div class="breadcrumb">
       <svg class="breadcrumb-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -65,7 +65,7 @@
         <h2 class="sidebar-heading">Add Study Tasks</h2>
         <p class="sidebar-caption">Write naturally in English or Vietnamese. We'll find conflict-free slots around your classes.</p>
 
-        <!-- Notion Callout-Style Input Box -->
+        <!-- Notion Callout-Style Input Box with Animated Focus Aura -->
         <form id="schedule-form" class="callout-input-box" novalidate>
           <label for="nl-input" class="sr-only">What do you need to get done?</label>
           <textarea
@@ -77,8 +77,9 @@
           ></textarea>
 
           <div class="prompt-actions">
-            <button type="submit" id="schedule-btn" class="notion-btn notion-btn-primary">
-              Schedule Tasks
+            <button type="submit" id="schedule-btn" class="notion-btn notion-btn-primary has-ripple">
+              <span id="schedule-btn-spinner" class="btn-spinner" hidden aria-hidden="true"></span>
+              <span id="schedule-btn-label">Schedule Tasks</span>
             </button>
             <button type="button" id="clear-input-btn" class="notion-btn notion-btn-ghost">
               Clear
@@ -86,7 +87,7 @@
           </div>
         </form>
 
-        <!-- Quick Suggestion Chips -->
+        <!-- Quick Suggestion Chips with Shimmer Sweep -->
         <div class="suggestion-chips" aria-label="Quick Suggestion Chips">
           <button type="button" class="notion-chip chip-blue" data-suggestion="Đi chợ ngày mai">
             Đi chợ ngày mai
@@ -157,21 +158,21 @@
       </div>
     </aside>
 
-    <!-- Main Canvas -->
+    <!-- Main Canvas with Ambient Gradient Mesh & Dot-Grid Texture -->
     <main class="main-canvas" aria-label="Study Schedule">
-      <!-- Weekly Study Overview Strip (3 Clean Notion Metric Cards) -->
+      <!-- Weekly Study Overview Strip (3 Clean Notion Metric Cards with Cursor Spotlight) -->
       <section class="overview-strip" aria-label="Weekly Study Overview">
-        <div class="overview-card">
+        <div class="overview-card spotlight-surface">
           <span class="overview-label">Scheduled Study</span>
           <strong id="metric-scheduled-study" class="overview-value">0.0 hrs</strong>
           <span id="metric-scheduled-sub" class="overview-sub">Planned this week</span>
         </div>
-        <div class="overview-card">
+        <div class="overview-card spotlight-surface">
           <span class="overview-label">Open Free Time</span>
           <strong id="metric-open-free" class="overview-value">42.0 hrs</strong>
           <span class="overview-sub">Available before daily limit</span>
         </div>
-        <div class="overview-card">
+        <div class="overview-card spotlight-surface">
           <span class="overview-label">Busiest Day</span>
           <strong id="metric-busiest-day" class="overview-value">None yet</strong>
           <span class="overview-sub">Heaviest daily workload</span>
@@ -227,7 +228,7 @@
     </main>
   </div>
 
-  <!-- Full CRUD Task & Routine Slot Floating Popover -->
+  <!-- Full CRUD Task & Routine Slot Floating Glassy Popover -->
   <div id="block-popover" class="notion-popover" role="dialog" aria-label="Session Options" hidden>
     <div class="popover-header">
       <div>

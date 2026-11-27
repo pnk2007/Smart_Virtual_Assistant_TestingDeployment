@@ -1,18 +1,22 @@
 /**
- * Smart Study Planner — V6 Notion Consumer Product Frontend + Full Task CRUD
+ * Smart Study Planner — V7 Notion Light/Dark Workspace + Fluid Motion & Micro-Interactions
  *
- * Upgrades in V6 (QA Audit Fixes):
- *   - Strict status handling: never show "Schedule updated" toast on REJECTED / CLARIFICATION_NEEDED / OVERLOAD / FALLBACK
- *   - Strict clarification buffer lifecycle: new top-level prompts reset draft_id; dismissing "X" cancels backend draft
- *   - Working 3-button Overload ("Busy Schedule") resolution
- *   - Full Task CRUD inside viewport-clamped popover: Quick Edit, Pin, Mark Completed (frees capacity), Delete Task, Clear Completed
- *   - Toggle/remove FixedSlot routine or class cards for the week ("Remove for This Week" + "Restore Hidden Slots")
+ * V7 Motion & Visual Polish:
+ *   - Spring physics (--ease-spring, --ease-smooth, --ease-exit)
+ *   - Cursor-tracking rAF spotlight glow across Overview metric cards, 7-Day Board columns, and task cards
+ *   - Diagonal wave entrance choreography (column delay + 35ms card stagger)
+ *   - Living "Current Time" horizontal indicator line with pulsing dot in Today's column
+ *   - Tactile card interactions: hover chevron hint, pin spring bounce + flash, SVG check draw, collapse-on-delete
+ *   - Measured sliding pill switcher, button ripple wave + spinner, chip populate pulse, 450ms number roll-ups
+ *   - Stacked spring toasts with animated SVG check icon and shrinking 3s progress bar
+ *   - Smart viewport-aware auto-flip & clamped popover with spring entrance/exit transitions
  */
 
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DAILY_LIMIT_HOURS = 6.0;
 const THEME_STORAGE_KEY = "notion_planner_theme";
+const SVG_NS = "http://www.w3.org/2000/svg";
 
 function pad2(n) {
   return String(n).padStart(2, "0");
@@ -34,13 +38,14 @@ function getCurrentWeekMondayIso(dt = new Date()) {
 }
 
 const state = {
-  referenceNow: null, // null = live real-time clock on every request
+  referenceNow: null,
   weekStart: getCurrentWeekMondayIso(),
   viewMode: "agenda", // "agenda" | "grid"
   theme: "light",
   activeDraftId: null,
   activeProposalId: null,
   selectedBlock: null,
+  justPinnedBlockId: null,
   pinnedBlockIds: new Set(),
   completedBlockIds: new Set(),
   hiddenFixedCount: 0,
@@ -48,6 +53,7 @@ const state = {
   metricValues: {
     scheduledHours: 0,
     openFreeHours: 42.0,
+    busiestDayHours: 0,
   },
 };
 
@@ -68,6 +74,17 @@ function el(tag, attrs = {}, ...children) {
     node.append(typeof child === "string" ? document.createTextNode(child) : child);
   }
   return node;
+}
+
+function createCheckSvg(className = "complete-check-svg") {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("class", className);
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(SVG_NS, "path");
+  path.setAttribute("d", "M3.2 8.4L6.6 11.8L12.8 4.6");
+  svg.appendChild(path);
+  return svg;
 }
 
 function clearNode(node) {
@@ -101,6 +118,48 @@ function effectiveReferenceNow() {
   return state.referenceNow || toLocalDateTimeIso(new Date());
 }
 
+// ---------------- Cursor-Tracking Spotlight via requestAnimationFrame ----------------
+function attachSpotlight(node) {
+  if (!node) return;
+  let rafId = null;
+  node.addEventListener("mousemove", (e) => {
+    const clientX = e.clientX;
+    const clientY = e.clientY;
+    if (rafId !== null) return;
+    rafId = window.requestAnimationFrame(() => {
+      const rect = node.getBoundingClientRect();
+      node.style.setProperty("--mouse-x", `${Math.round(clientX - rect.left)}px`);
+      node.style.setProperty("--mouse-y", `${Math.round(clientY - rect.top)}px`);
+      rafId = null;
+    });
+  });
+}
+
+// ---------------- Button Ripple Effect ----------------
+function triggerButtonRipple(btn, event) {
+  if (!btn) return;
+  const rect = btn.getBoundingClientRect();
+  const x = event && event.clientX ? event.clientX - rect.left : rect.width / 2;
+  const y = event && event.clientY ? event.clientY - rect.top : rect.height / 2;
+  const ripple = el("span", {
+    class: "btn-ripple-circle",
+    style: `left: ${Math.round(x)}px; top: ${Math.round(y)}px;`,
+  });
+  btn.appendChild(ripple);
+  setTimeout(() => ripple.remove(), 500);
+}
+
+// ---------------- Animated Sliding Pill Switcher Measurement ----------------
+function syncSegmentedSlider() {
+  const switcher = $(".segmented-switcher");
+  if (!switcher) return;
+  const activeTab = switcher.querySelector(`.seg-tab[data-view="${state.viewMode}"]`);
+  if (!activeTab || activeTab.offsetWidth === 0) return;
+  switcher.dataset.measured = "true";
+  switcher.style.setProperty("--slider-x", `${activeTab.offsetLeft - 2}px`);
+  switcher.style.setProperty("--slider-w", `${activeTab.offsetWidth}px`);
+}
+
 // ---------------- Live Header Clock Synchronization ----------------
 function updateLiveClock() {
   const clockEl = $("#live-clock-text");
@@ -129,7 +188,7 @@ function applyTheme(theme, animate = false) {
     try {
       localStorage.setItem(THEME_STORAGE_KEY, nextTheme);
     } catch (_) {
-      // ignore storage errors in restricted contexts
+      // ignore storage errors
     }
   };
 
@@ -167,15 +226,22 @@ async function fetchJson(url, options = {}) {
   return data;
 }
 
-// ---------------- Floating Toast Notification Stack ----------------
+// ---------------- Stacked Spring Toasts with Animated SVG Check & 3s Progress Bar ----------------
 function showToast(message) {
   const stack = $("#toast-stack");
   if (!stack) return;
-  const toast = el("div", { class: "notion-toast" }, message);
+  const toast = el(
+    "div",
+    { class: "notion-toast" },
+    createCheckSvg("toast-icon-svg"),
+    el("span", {}, message),
+    el("span", { class: "toast-progress-bar", "aria-hidden": "true" }),
+  );
   stack.append(toast);
   setTimeout(() => {
-    toast.remove();
-  }, 3000);
+    toast.classList.add("is-exiting");
+    setTimeout(() => toast.remove(), 170);
+  }, 2850);
 }
 
 // ---------------- Contextual Callout (Never toasts "Schedule updated" on non-OK status) ----------------
@@ -222,8 +288,6 @@ function renderContextualCallout(resp) {
     return;
   }
 
-  // Status is REJECTED, CLARIFICATION_NEEDED, OVERLOAD, PENDING_APPROVAL, or FALLBACK:
-  // NEVER show a "Schedule updated" toast; show the contextual Notion warning/error callout instead.
   const card = $("#contextual-action-card");
   card.hidden = false;
   card.dataset.status = status;
@@ -267,11 +331,12 @@ function renderContextualCallout(resp) {
   }
 }
 
-// ---------------- Smooth Animated Number Counter on Weekly Overview Cards ----------------
-function animateHoursCounter(node, fromVal, toVal, durationMs = 340) {
+// ---------------- 450ms Smooth Number Roll-Up on Weekly Overview Cards ----------------
+function animateHoursCounter(node, fromVal, toVal, durationMs = 450, formatFn = null) {
   if (!node) return;
+  const fmt = formatFn || ((v) => `${v.toFixed(1)} hrs`);
   if (Math.abs(toVal - fromVal) < 0.05 || typeof window.requestAnimationFrame !== "function") {
-    node.textContent = `${toVal.toFixed(1)} hrs`;
+    node.textContent = fmt(toVal);
     return;
   }
   const startTime = performance.now();
@@ -279,7 +344,7 @@ function animateHoursCounter(node, fromVal, toVal, durationMs = 340) {
     const progress = Math.min(1, (now - startTime) / durationMs);
     const eased = 1 - Math.pow(1 - progress, 3);
     const current = fromVal + (toVal - fromVal) * eased;
-    node.textContent = `${current.toFixed(1)} hrs`;
+    node.textContent = fmt(current);
     if (progress < 1) {
       window.requestAnimationFrame(step);
     }
@@ -289,7 +354,7 @@ function animateHoursCounter(node, fromVal, toVal, durationMs = 340) {
 
 function updateOverviewStrip(days) {
   let totalScheduledMins = 0;
-  let busiestDayLabel = "None yet";
+  let busiestDayName = null;
   let busiestDayMins = 0;
   let hasCompletedBlocks = false;
 
@@ -307,19 +372,34 @@ function updateOverviewStrip(days) {
     }
     if (dayMins > busiestDayMins) {
       busiestDayMins = dayMins;
-      busiestDayLabel = `${day.dayName} (${(dayMins / 60).toFixed(1)} hrs)`;
+      busiestDayName = day.dayName;
     }
   }
 
   const scheduledHours = totalScheduledMins / 60;
   const maxWeekHours = 7 * DAILY_LIMIT_HOURS;
   const openFreeHours = Math.max(0, maxWeekHours - scheduledHours);
+  const busiestHours = busiestDayMins / 60;
 
-  animateHoursCounter($("#metric-scheduled-study"), state.metricValues.scheduledHours, scheduledHours);
-  animateHoursCounter($("#metric-open-free"), state.metricValues.openFreeHours, openFreeHours);
+  animateHoursCounter($("#metric-scheduled-study"), state.metricValues.scheduledHours, scheduledHours, 450);
+  animateHoursCounter($("#metric-open-free"), state.metricValues.openFreeHours, openFreeHours, 450);
+
+  const busiestNode = $("#metric-busiest-day");
+  if (!busiestDayName) {
+    busiestNode.textContent = "None yet";
+  } else {
+    animateHoursCounter(
+      busiestNode,
+      state.metricValues.busiestDayHours,
+      busiestHours,
+      450,
+      (v) => `${busiestDayName} (${v.toFixed(1)} hrs)`,
+    );
+  }
+
   state.metricValues.scheduledHours = scheduledHours;
   state.metricValues.openFreeHours = openFreeHours;
-  $("#metric-busiest-day").textContent = busiestDayLabel;
+  state.metricValues.busiestDayHours = busiestHours;
 
   const clearCompletedBtn = $("#clear-completed-btn");
   if (clearCompletedBtn) {
@@ -331,7 +411,28 @@ function updateOverviewStrip(days) {
   }
 }
 
-// ---------------- Timetable Data & Rendering ----------------
+// ---------------- Timetable Data & Living Current-Time Line ----------------
+function createLivingTimeIndicator() {
+  const now = new Date();
+  const hh = pad2(now.getHours());
+  const mm = pad2(now.getMinutes());
+  return el(
+    "div",
+    {
+      class: "living-time-indicator",
+      title: `Current local time: ${hh}:${mm}`,
+    },
+    el("span", { class: "living-time-dot", "aria-hidden": "true" }),
+    el("span", { class: "living-time-line", "aria-hidden": "true" }),
+    el("span", { class: "living-time-label" }, `${hh}:${mm}`),
+  );
+}
+
+function currentClockHHMM() {
+  const now = new Date();
+  return `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
+}
+
 function buildDayItems(weekData) {
   const todayIso = toLocalDateIso(new Date());
   const days = Array.from({ length: 7 }, (_, i) => {
@@ -401,19 +502,18 @@ function buildDayItems(weekData) {
   return days;
 }
 
-function attachCardHoverGlow(cardNode) {
-  cardNode.addEventListener("mousemove", (e) => {
-    const rect = cardNode.getBoundingClientRect();
-    cardNode.style.setProperty("--mouse-x", `${e.clientX - rect.left}px`);
-    cardNode.style.setProperty("--mouse-y", `${e.clientY - rect.top}px`);
-  });
-}
-
-// ---------------- Click-to-Pin, Quick-Edit, Mark-Done, Delete & Fixed-Slot Popover ----------------
+// ---------------- Smart Viewport-Aware Popover with Spring Entrance & Exit ----------------
 let activeAnchorCardEl = null;
+let popoverCloseTimer = null;
 
 function positionBlockPopover(pop, cardEl) {
   if (!pop || !cardEl) return;
+
+  if (popoverCloseTimer !== null) {
+    clearTimeout(popoverCloseTimer);
+    popoverCloseTimer = null;
+  }
+  pop.classList.remove("is-closing");
 
   if (pop.parentElement !== document.body) {
     document.body.appendChild(pop);
@@ -467,12 +567,28 @@ function positionBlockPopover(pop, cardEl) {
   pop.style.visibility = "visible";
 }
 
-function closeBlockPopover() {
+function closeBlockPopover(immediate = false) {
   const pop = $("#block-popover");
-  if (pop) {
-    pop.hidden = true;
-  }
   activeAnchorCardEl = null;
+  if (!pop || pop.hidden) return;
+
+  if (popoverCloseTimer !== null) {
+    clearTimeout(popoverCloseTimer);
+    popoverCloseTimer = null;
+  }
+
+  if (immediate) {
+    pop.classList.remove("is-closing");
+    pop.hidden = true;
+    return;
+  }
+
+  pop.classList.add("is-closing");
+  popoverCloseTimer = setTimeout(() => {
+    pop.classList.remove("is-closing");
+    pop.hidden = true;
+    popoverCloseTimer = null;
+  }, 130);
 }
 
 function openBlockPopover(item, event) {
@@ -514,23 +630,26 @@ function renderTimetable() {
 
   const weekEnd = addDaysIso(state.weekData.week_start, 6);
   $("#week-range-label").textContent = `${state.weekData.week_start} – ${weekEnd}`;
+  const nowHHMM = currentClockHHMM();
 
-  // 1. Agenda List View (with 30ms staggered spring cascade)
+  // 1. Agenda List View (Diagonal Wave Entrance: group delay + 35ms card stagger)
   const agendaEl = clearNode($("#agenda-view"));
   const activeDays = days.filter((d) => d.items.length > 0);
-  let staggerIndex = 0;
 
   if (!activeDays.length) {
     agendaEl.append(el("p", { class: "empty-state" }, "No study sessions or classes scheduled for this week."));
   } else {
-    for (const day of activeDays) {
+    activeDays.forEach((day, groupIdx) => {
       const dayTitleChildren = [el("span", {}, `${day.dayName} · ${day.dateKey}`)];
       if (day.isToday) {
         dayTitleChildren.push(el("span", { class: "today-pill" }, "Today"));
       }
       const group = el(
         "div",
-        { class: `agenda-day-group${day.isToday ? " is-today" : ""}` },
+        {
+          class: `agenda-day-group${day.isToday ? " is-today" : ""}`,
+          style: `animation-delay: ${groupIdx * 40}ms`,
+        },
         el(
           "div",
           { class: "agenda-day-header" },
@@ -539,24 +658,49 @@ function renderTimetable() {
         ),
       );
 
-      for (const item of day.items) {
+      let insertedLivingLine = false;
+      day.items.forEach((item, cardIdx) => {
+        if (day.isToday && !insertedLivingLine && item.start_time.slice(11, 16) > nowHHMM) {
+          group.append(createLivingTimeIndicator());
+          insertedLivingLine = true;
+        }
+
         const isScheduled = item.kind === "scheduled";
         const isCompleted = isScheduled && state.completedBlockIds.has(item.block_id);
         const isPinned = isScheduled && state.pinnedBlockIds.has(item.block_id);
+        const isJustPinned = isScheduled && state.justPinnedBlockId === item.block_id;
 
         const tags = [el("span", { class: "duration-pill" }, `${item.duration_minutes}m`)];
         if (isScheduled) {
           const pInfo = priorityInfo(item.task && item.task.importance);
           tags.push(el("span", { class: pInfo.cls }, pInfo.label));
-          if (isPinned) tags.push(el("span", { class: "priority-tag tag-medium" }, "📌 Pinned"));
-          if (isCompleted) tags.push(el("span", { class: "priority-tag tag-low" }, "✓ Completed"));
+          if (isPinned) {
+            tags.push(
+              el(
+                "span",
+                { class: "priority-tag tag-medium" },
+                el("span", { class: "pin-icon-badge" }, "📌"),
+                " Pinned",
+              ),
+            );
+          }
+          if (isCompleted) {
+            tags.push(
+              el(
+                "span",
+                { class: "priority-tag tag-low" },
+                createCheckSvg("complete-check-svg"),
+                " Completed",
+              ),
+            );
+          }
+          tags.push(el("span", { class: "card-chevron-hint", "aria-hidden": "true" }, "›"));
         } else {
           const label = item.category === "busy" ? "🔒 Busy" : `🔒 ${item.category}`;
           tags.push(el("span", { class: "priority-tag tag-fixed" }, label));
         }
 
-        const delayMs = staggerIndex * 30;
-        staggerIndex += 1;
+        const delayMs = groupIdx * 35 + cardIdx * 35;
 
         const cardNode = el(
           "article",
@@ -566,9 +710,11 @@ function renderTimetable() {
               isScheduled ? "card-study-block" : "card-fixed-slot",
               isCompleted ? "is-completed" : "",
               isPinned ? "is-pinned" : "",
+              isJustPinned ? "is-just-pinned" : "",
             ]
               .filter(Boolean)
               .join(" "),
+            dataset: isScheduled ? { blockId: item.block_id } : {},
             style: `animation-delay: ${delayMs}ms`,
             onclick: (e) => openBlockPopover(item, e),
           },
@@ -581,21 +727,27 @@ function renderTimetable() {
           el("div", { class: "card-right-tags" }, tags),
         );
 
-        attachCardHoverGlow(cardNode);
+        attachSpotlight(cardNode);
         group.append(cardNode);
+      });
+
+      if (day.isToday && !insertedLivingLine) {
+        group.append(createLivingTimeIndicator());
       }
       agendaEl.append(group);
-    }
+    });
   }
 
-  // 2. 7-Day Board View (with Notion-style circular badge around Today's date)
+  // 2. 7-Day Board View (Diagonal Wave + Cursor Spotlight + Living Current-Time Line in Today's Column)
   const gridEl = clearNode($("#grid-view"));
-  let boardStagger = 0;
-  for (const day of days) {
+  days.forEach((day, colIdx) => {
     const dayDateLabel = day.dateKey.slice(5);
     const col = el(
       "div",
-      { class: `board-column${day.isToday ? " is-today" : ""}` },
+      {
+        class: `board-column spotlight-surface${day.isToday ? " is-today" : ""}`,
+        style: `animation-delay: ${colIdx * 35}ms`,
+      },
       el(
         "div",
         { class: "board-col-header" },
@@ -603,10 +755,37 @@ function renderTimetable() {
         el("span", { class: day.isToday ? "today-date-badge" : "" }, dayDateLabel),
       ),
     );
-    for (const item of day.items) {
+    attachSpotlight(col);
+
+    let insertedLivingLine = false;
+    day.items.forEach((item, cardIdx) => {
+      if (day.isToday && !insertedLivingLine && item.start_time.slice(11, 16) > nowHHMM) {
+        col.append(createLivingTimeIndicator());
+        insertedLivingLine = true;
+      }
+
       const isScheduled = item.kind === "scheduled";
       const isCompleted = isScheduled && state.completedBlockIds.has(item.block_id);
       const isPinned = isScheduled && state.pinnedBlockIds.has(item.block_id);
+      const isJustPinned = isScheduled && state.justPinnedBlockId === item.block_id;
+      const delayMs = colIdx * 35 + cardIdx * 35;
+
+      const topRowChildren = [
+        el("span", { class: "card-time-mono" }, `${formatTimeRange(item.start_time, item.end_time)} (${item.duration_minutes}m)`),
+      ];
+      if (isScheduled) {
+        topRowChildren.push(el("span", { class: "card-chevron-hint", "aria-hidden": "true" }, "›"));
+      }
+
+      const titleChildren = [];
+      if (isPinned) {
+        titleChildren.push(el("span", { class: "pin-icon-badge" }, "📌"), " ");
+      }
+      if (isCompleted) {
+        titleChildren.push(createCheckSvg("complete-check-svg"), " ");
+      }
+      titleChildren.push(item.title);
+
       const cardNode = el(
         "div",
         {
@@ -615,24 +794,32 @@ function renderTimetable() {
             isScheduled ? "card-study-block" : "card-fixed-slot",
             isCompleted ? "is-completed" : "",
             isPinned ? "is-pinned" : "",
+            isJustPinned ? "is-just-pinned" : "",
           ]
             .filter(Boolean)
             .join(" "),
-          style: `animation-delay: ${boardStagger * 30}ms`,
+          dataset: isScheduled ? { blockId: item.block_id } : {},
+          style: `animation-delay: ${delayMs}ms`,
           onclick: (e) => openBlockPopover(item, e),
         },
-        el("span", { class: "card-time-mono" }, `${formatTimeRange(item.start_time, item.end_time)} (${item.duration_minutes}m)`),
-        el("span", { class: "card-title-text" }, `${isPinned ? "📌 " : ""}${item.title}`),
+        el("div", { class: "board-card-top" }, topRowChildren),
+        el("span", { class: "card-title-text" }, titleChildren),
       );
-      attachCardHoverGlow(cardNode);
-      boardStagger += 1;
+      attachSpotlight(cardNode);
       col.append(cardNode);
+    });
+
+    if (day.isToday && !insertedLivingLine) {
+      col.append(createLivingTimeIndicator());
     }
     gridEl.append(col);
-  }
+  });
+
+  state.justPinnedBlockId = null;
 
   $("#agenda-view").hidden = state.viewMode !== "agenda";
   $("#grid-view").hidden = state.viewMode !== "grid";
+  syncSegmentedSlider();
 }
 
 async function loadWeekSchedule() {
@@ -644,16 +831,19 @@ async function loadWeekSchedule() {
   renderTimetable();
 }
 
-// ---------------- Schedule Tasks with Shimmer Skeleton Loader ----------------
+// ---------------- Schedule Tasks with Button Ripple, Spinner & Shimmer Skeleton ----------------
 async function submitScheduleRequest(text, draftId = null) {
   const clean = (text || "").trim();
   if (!clean) return;
   const btn = $("#schedule-btn");
+  const spinner = $("#schedule-btn-spinner");
+  const label = $("#schedule-btn-label");
   const skeleton = $("#skeleton-loader");
   btn.disabled = true;
+  if (spinner) spinner.hidden = false;
+  if (label) label.textContent = "Scheduling...";
   skeleton.hidden = false;
 
-  // If this is a new top-level prompt (draftId === null), immediately clear any old client draft ID
   if (draftId === null) {
     state.activeDraftId = null;
     state.activeProposalId = null;
@@ -679,6 +869,8 @@ async function submitScheduleRequest(text, draftId = null) {
     });
   } finally {
     skeleton.hidden = true;
+    if (spinner) spinner.hidden = true;
+    if (label) label.textContent = "Schedule Tasks";
     btn.disabled = false;
   }
 }
@@ -714,13 +906,18 @@ function exportIcsFile() {
   showToast("Exported study_schedule.ics");
 }
 
-// ---------------- Delete Currently Selected Scheduled Block ----------------
+// ---------------- Delete Currently Selected Scheduled Block with Smooth Collapse Animation ----------------
 async function deleteSelectedBlock() {
   const blk = state.selectedBlock;
   if (!blk || blk.kind !== "scheduled") return;
   closeBlockPopover();
+
+  // Animate matching DOM cards collapsing out before removing from DOM
+  const matchingCards = document.querySelectorAll(`[data-block-id="${CSS.escape(blk.block_id)}"]`);
+  matchingCards.forEach((node) => node.classList.add("is-deleting"));
+
   try {
-    await fetchJson("/api/block/delete", {
+    const deletePromise = fetchJson("/api/block/delete", {
       method: "POST",
       body: JSON.stringify({
         block_id: blk.block_id,
@@ -728,6 +925,10 @@ async function deleteSelectedBlock() {
         reference_now: effectiveReferenceNow(),
       }),
     });
+    if (matchingCards.length > 0) {
+      await new Promise((r) => setTimeout(r, 210));
+    }
+    await deletePromise;
     state.pinnedBlockIds.delete(blk.block_id);
     state.completedBlockIds.delete(blk.block_id);
     state.selectedBlock = null;
@@ -744,6 +945,9 @@ async function initPlanner() {
   updateLiveClock();
   setInterval(updateLiveClock, 15000);
 
+  // Attach cursor-tracking spotlight to the 3 Weekly Overview metric cards
+  document.querySelectorAll(".overview-card").forEach((card) => attachSpotlight(card));
+
   const todayIso = toLocalDateIso(new Date());
   const tomorrowIso = addDaysIso(todayIso, 1);
   if ($("#busy-date")) {
@@ -757,6 +961,10 @@ async function initPlanner() {
     applyTheme(state.theme === "dark" ? "light" : "dark", true);
   });
 
+  $("#schedule-btn").addEventListener("click", (e) => {
+    triggerButtonRipple($("#schedule-btn"), e);
+  });
+
   // Top-level prompt submission ALWAYS starts a fresh request (draftId = null)
   $("#schedule-form").addEventListener("submit", (e) => {
     e.preventDefault();
@@ -768,12 +976,18 @@ async function initPlanner() {
     $("#nl-input").focus();
   });
 
-  // Quick Suggestion Chips
+  // Quick Suggestion Chips with textarea populate highlight pulse
   document.querySelectorAll("[data-suggestion]").forEach((chip) => {
     chip.addEventListener("click", () => {
       const input = $("#nl-input");
+      const box = $("#schedule-form");
       input.value = chip.dataset.suggestion;
       input.focus();
+      if (box) {
+        box.classList.remove("is-pulsing");
+        void box.offsetWidth; // trigger reflow to restart pulse animation
+        box.classList.add("is-pulsing");
+      }
     });
   });
 
@@ -861,11 +1075,12 @@ async function initPlanner() {
   });
 
   window.addEventListener("resize", () => {
+    syncSegmentedSlider();
     const pop = $("#block-popover");
     if (pop && !pop.hidden && activeAnchorCardEl && document.body.contains(activeAnchorCardEl)) {
       positionBlockPopover(pop, activeAnchorCardEl);
     } else {
-      closeBlockPopover();
+      closeBlockPopover(true);
     }
   });
 
@@ -878,7 +1093,7 @@ async function initPlanner() {
       if (activeAnchorCardEl && document.body.contains(activeAnchorCardEl)) {
         positionBlockPopover(pop, activeAnchorCardEl);
       } else {
-        closeBlockPopover();
+        closeBlockPopover(true);
       }
     },
     { passive: true, capture: true },
@@ -922,7 +1137,7 @@ async function initPlanner() {
     }
   });
 
-  // Popover Pin, Complete, Delete & Fixed-Slot Hide
+  // Popover Pin (with spring bounce + flash), Complete (with SVG check draw), Delete & Fixed-Slot Hide
   $("#popover-pin-btn").addEventListener("click", async () => {
     const blk = state.selectedBlock;
     if (!blk || blk.kind !== "scheduled") return;
@@ -939,6 +1154,7 @@ async function initPlanner() {
       }),
     });
     state.pinnedBlockIds.add(blk.block_id);
+    state.justPinnedBlockId = blk.block_id;
     await loadWeekSchedule();
     showToast("Time slot pinned");
   });
@@ -1058,6 +1274,7 @@ async function initPlanner() {
         t.classList.toggle("is-active", active);
         t.setAttribute("aria-selected", String(active));
       });
+      syncSegmentedSlider();
       renderTimetable();
     });
   });
@@ -1078,6 +1295,7 @@ async function initPlanner() {
 
   $("#export-ics-btn").addEventListener("click", exportIcsFile);
 
+  syncSegmentedSlider();
   await loadWeekSchedule();
 }
 
