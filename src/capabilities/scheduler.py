@@ -1795,4 +1795,4 @@ if __name__ == "__main__":
             f"   * [{b.block_id:<12}] {b.start_time.strftime('%a %d/%m %H:%M')} -> "
             f"{b.end_time.strftime('%H:%M')} | {b.title} ({b.duration_minutes}m)"
         )
-    print("=" * 78)
+    print("=" * 78)

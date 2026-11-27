@@ -1013,4 +1013,4 @@ if __name__ == "__main__":
     total_sub_mins = sum(st.estimated_minutes or 0 for st in subtasks)
     for st in subtasks:
         print(f"  [{st.task_id}] {st.title} | mins={st.estimated_minutes} | parent={st.parent_task_id}")
-    print(f"  -> Conservation Check: Parent={big_task.estimated_minutes} mins | Subtasks Sum={total_sub_mins} mins")
+    print(f"  -> Conservation Check: Parent={big_task.estimated_minutes} mins | Subtasks Sum={total_sub_mins} mins")
