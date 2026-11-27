@@ -1,22 +1,26 @@
 /**
- * Smart Study Planner — V7 Notion Light/Dark Workspace + Fluid Motion & Micro-Interactions
+ * Smart Study Planner — V9 Balanced Notion Sidebar + Smart Notification & Reminder System
  *
- * V7 Motion & Visual Polish:
- *   - Spring physics (--ease-spring, --ease-smooth, --ease-exit)
- *   - Cursor-tracking rAF spotlight glow across Overview metric cards, 7-Day Board columns, and task cards
- *   - Diagonal wave entrance choreography (column delay + 35ms card stagger)
- *   - Living "Current Time" horizontal indicator line with pulsing dot in Today's column
- *   - Tactile card interactions: hover chevron hint, pin spring bounce + flash, SVG check draw, collapse-on-delete
- *   - Measured sliding pill switcher, button ripple wave + spinner, chip populate pulse, 450ms number roll-ups
- *   - Stacked spring toasts with animated SVG check icon and shrinking 3s progress bar
- *   - Smart viewport-aware auto-flip & clamped popover with spring entrance/exit transitions
+ * V9 Feature Highlights:
+ *   - Part 1: Balanced 3-zone Left Sidebar (Top NL Input + 3 Pastel Chips + Contextual Callout,
+ *             Middle dynamic "UP NEXT" card with "▶ Focus" launcher, Bottom 2x2 Color Legend & Ctrl+Enter hint)
+ *   - Part 2: Smart Notification & Reminder System:
+ *             - Top-bar Notification Bell with animated unread badge & Frosted-Glass Notification Center
+ *             - sessionStorage activity log persistence ("Mark all read", "Clear all", "⚡ Test Alert")
+ *             - Live 15-second Upcoming-Task Reminder Engine (10m before start & at start time)
+ *             - High-priority top-right Notion Reminder Banner + Native Desktop Notification support
+ *   - Floating 25:00 Pomodoro Focus Pill linked to "UP NEXT" and Reminder Banner
+ *   - Preserves V7 spring physics, spotlight hover glow, and V5/V6 viewport-aware auto-flip Task Popover
  */
 
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DAILY_LIMIT_HOURS = 6.0;
 const THEME_STORAGE_KEY = "notion_planner_theme";
+const NOTIF_STORAGE_KEY = "notion_planner_notifications_v9";
 const SVG_NS = "http://www.w3.org/2000/svg";
+
+const notifiedEvents = new Set();
 
 function pad2(n) {
   return String(n).padStart(2, "0");
@@ -45,11 +49,20 @@ const state = {
   activeDraftId: null,
   activeProposalId: null,
   selectedBlock: null,
+  upNextBlock: null,
   justPinnedBlockId: null,
   pinnedBlockIds: new Set(),
   completedBlockIds: new Set(),
   hiddenFixedCount: 0,
   weekData: null,
+  desktopAlertsEnabled: false,
+  notifications: [],
+  pomo: {
+    remainingSeconds: 25 * 60,
+    running: false,
+    timerId: null,
+    taskTitle: null,
+  },
   metricValues: {
     scheduledHours: 0,
     openFreeHours: 42.0,
@@ -106,6 +119,24 @@ function priorityInfo(importance) {
   if (imp >= 4) return { label: "High", cls: "priority-tag tag-high" };
   if (imp === 3) return { label: "Medium", cls: "priority-tag tag-medium" };
   return { label: "Low", cls: "priority-tag tag-low" };
+}
+
+/**
+ * Classifies a scheduled task title into one of the 3 user study/personal color categories
+ * shown in the bottom 2x2 Color Legend:
+ *   - "coding"   (Violet Purple: C++, Python, OOP, DSA, Lab, Code, Algorithm, Docker, FastAPI)
+ *   - "personal" (Emerald Teal: Đi chợ, Grocery, Shopping, Gym, Workout, Beach, Appointment, Errand)
+ *   - "study"    (Sapphire Blue: Calculus, Midterm, Exam, Read, Review, Lecture, Report, Slide)
+ */
+function classifyBlockCategory(title) {
+  const low = (title || "").toLowerCase();
+  if (/\b(c\+\+|python|java|oop|dsa|ctdl|lab|code|coding|debug|docker|fastapi|sql|git|thực hành|lập trình)\b/.test(low)) {
+    return { key: "coding", cardClass: "cat-coding", dotClass: "dot-coding", label: "Coding Lab" };
+  }
+  if (/\b(đi chợ|di cho|siêu thị|grocery|shopping|errand|laundry|beach|gym|workout|doctor|appointment|personal|mua đồ|giặt đồ)\b/.test(low)) {
+    return { key: "personal", cardClass: "cat-personal", dotClass: "dot-personal", label: "Personal" };
+  }
+  return { key: "study", cardClass: "cat-study", dotClass: "dot-study", label: "Study Prep" };
 }
 
 function addDaysIso(dateStr, offsetDays) {
@@ -226,8 +257,410 @@ async function fetchJson(url, options = {}) {
   return data;
 }
 
-// ---------------- Stacked Spring Toasts with Animated SVG Check & 3s Progress Bar ----------------
-function showToast(message) {
+// =====================================================================
+// PART 2: SMART NOTIFICATION CENTER, REMINDER ENGINE & POMODORO PILL
+// =====================================================================
+
+function loadStoredNotifications() {
+  try {
+    const raw = sessionStorage.getItem(NOTIF_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        state.notifications = parsed;
+      }
+    }
+  } catch (_) {
+    state.notifications = [];
+  }
+}
+
+function saveStoredNotifications() {
+  try {
+    sessionStorage.setItem(NOTIF_STORAGE_KEY, JSON.stringify(state.notifications.slice(0, 40)));
+  } catch (_) {
+    // ignore storage errors
+  }
+}
+
+function formatRelativeTime(epochMs) {
+  const diffSec = Math.max(0, Math.floor((Date.now() - epochMs) / 1000));
+  if (diffSec < 45) return "Just now";
+  const mins = Math.floor(diffSec / 60);
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  return `${Math.floor(hrs / 24)}d ago`;
+}
+
+function updateNotifBellBadge() {
+  const badge = $("#notif-unread-badge");
+  if (!badge) return;
+  const unreadCount = state.notifications.filter((n) => !n.read).length;
+  if (unreadCount > 0) {
+    badge.hidden = false;
+    badge.textContent = unreadCount > 9 ? "9+" : String(unreadCount);
+  } else {
+    badge.hidden = true;
+  }
+}
+
+function renderNotificationFeed() {
+  const listEl = $("#notif-feed-list");
+  if (!listEl) return;
+  clearNode(listEl);
+
+  if (!state.notifications.length) {
+    listEl.append(el("p", { class: "notif-empty" }, "No notifications yet. Schedule or update tasks to see activity logs here."));
+    updateNotifBellBadge();
+    return;
+  }
+
+  for (const item of state.notifications) {
+    const row = el(
+      "div",
+      {
+        class: `notif-item${item.read ? "" : " is-unread"}`,
+        onclick: () => {
+          item.read = true;
+          saveStoredNotifications();
+          renderNotificationFeed();
+        },
+      },
+      el(
+        "div",
+        { class: "notif-item-left" },
+        el("span", { class: "notif-item-title" }, item.title),
+        item.detail ? el("span", { class: "notif-item-sub" }, item.detail) : null,
+      ),
+      el("span", { class: "notif-item-time" }, formatRelativeTime(item.timestamp)),
+    );
+    listEl.append(row);
+  }
+  updateNotifBellBadge();
+}
+
+function logNotification(title, detail = "") {
+  state.notifications.unshift({
+    id: `N_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    title,
+    detail,
+    timestamp: Date.now(),
+    read: false,
+  });
+  if (state.notifications.length > 40) {
+    state.notifications.length = 40;
+  }
+  saveStoredNotifications();
+  renderNotificationFeed();
+}
+
+// Soft Web Audio chime for live task reminders (zero external audio files needed)
+function playReminderChime() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(587.33, ctx.currentTime); // D5
+    osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.18); // A5
+    gain.gain.setValueAtTime(0.08, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.45);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.46);
+  } catch (_) {
+    // AudioContext blocked until user gesture
+  }
+}
+
+function triggerReminderBanner(block, leadLabel = "Starts in 10m") {
+  const stack = $("#reminder-banner-stack");
+  if (!stack) return;
+
+  const timeRange = formatTimeRange(block.start_time, block.end_time);
+  logNotification(`${leadLabel}: ${block.title}`, `${timeRange} (${block.duration_minutes || 60} mins)`);
+  playReminderChime();
+
+  if (
+    state.desktopAlertsEnabled &&
+    "Notification" in window &&
+    Notification.permission === "granted"
+  ) {
+    try {
+      new Notification(`Up Next: ${block.title}`, {
+        body: `${leadLabel} · ${timeRange}`,
+      });
+    } catch (_) {
+      // ignore desktop notification errors
+    }
+  }
+
+  const card = el("div", { class: "reminder-banner-card" });
+  const dismissBtn = el(
+    "button",
+    {
+      type: "button",
+      class: "notion-btn notion-btn-subtle",
+      onclick: () => card.remove(),
+    },
+    "Dismiss",
+  );
+  const startFocusBtn = el(
+    "button",
+    {
+      type: "button",
+      class: "notion-btn notion-btn-primary",
+      onclick: () => {
+        startPomodoroForTask(block.title);
+        card.remove();
+      },
+    },
+    "▶ Start Focus",
+  );
+
+  card.append(
+    el(
+      "div",
+      { class: "reminder-banner-top" },
+      el("span", { class: "reminder-kicker" }, `🔔 ${leadLabel}`),
+      el(
+        "button",
+        {
+          type: "button",
+          class: "icon-close-btn",
+          "aria-label": "Close reminder",
+          onclick: () => card.remove(),
+        },
+        "×",
+      ),
+    ),
+    el("strong", { class: "reminder-title" }, block.title),
+    el("span", { class: "reminder-time" }, `${timeRange} · ${block.duration_minutes || 60} mins`),
+    el("div", { class: "reminder-actions" }, startFocusBtn, dismissBtn),
+  );
+
+  stack.prepend(card);
+  setTimeout(() => {
+    if (card.parentElement) card.remove();
+  }, 14000);
+}
+
+function checkUpcomingTaskReminders() {
+  if (!state.weekData || !Array.isArray(state.weekData.blocks)) return;
+  const now = new Date();
+  const todayIso = toLocalDateIso(now);
+  const nowMs = now.getTime();
+
+  for (const blk of state.weekData.blocks) {
+    if (state.completedBlockIds.has(blk.block_id)) continue;
+    if (blk.start_time.slice(0, 10) !== todayIso) continue;
+    const startMs = new Date(blk.start_time).getTime();
+    const diffMins = (startMs - nowMs) / 60000;
+
+    // 10 minutes before start (between 8.5 and 10.5 minutes out)
+    const key10m = `${blk.block_id}_10m`;
+    if (diffMins >= 8.5 && diffMins <= 10.5 && !notifiedEvents.has(key10m)) {
+      notifiedEvents.add(key10m);
+      triggerReminderBanner(blk, "Starts in 10m");
+    }
+
+    // Right at start time (between -0.8 and +0.8 minutes)
+    const keyStart = `${blk.block_id}_start`;
+    if (diffMins >= -0.8 && diffMins <= 0.8 && !notifiedEvents.has(keyStart)) {
+      notifiedEvents.add(keyStart);
+      triggerReminderBanner(blk, "Starting now");
+    }
+  }
+}
+
+function syncDesktopAlertsButton() {
+  const btn = $("#desktop-alerts-toggle");
+  const label = $("#desktop-alerts-label");
+  if (!btn || !label) return;
+  const granted = "Notification" in window && Notification.permission === "granted" && state.desktopAlertsEnabled;
+  btn.classList.toggle("is-enabled", granted);
+  label.textContent = granted ? "Desktop Alerts: On" : "Desktop Alerts: Off";
+}
+
+async function toggleDesktopAlerts() {
+  if (!("Notification" in window)) {
+    showToast("Desktop notifications are not supported in this browser", { log: false });
+    return;
+  }
+  if (Notification.permission === "granted") {
+    state.desktopAlertsEnabled = !state.desktopAlertsEnabled;
+    syncDesktopAlertsButton();
+    showToast(state.desktopAlertsEnabled ? "Desktop alerts enabled" : "Desktop alerts muted", { log: false });
+    return;
+  }
+  try {
+    const perm = await Notification.requestPermission();
+    state.desktopAlertsEnabled = perm === "granted";
+    syncDesktopAlertsButton();
+    showToast(
+      perm === "granted" ? "Desktop alerts enabled" : "Desktop alert permission declined",
+      { log: false },
+    );
+  } catch (_) {
+    showToast("Could not request notification permission", { log: false });
+  }
+}
+
+function positionNotifPopover() {
+  const pop = $("#notif-popover");
+  const btn = $("#notif-bell-btn");
+  if (!pop || !btn) return;
+  if (pop.parentElement !== document.body) {
+    document.body.appendChild(pop);
+  }
+  pop.style.visibility = "hidden";
+  pop.style.display = "block";
+  pop.hidden = false;
+
+  const popRect = pop.getBoundingClientRect();
+  const btnRect = btn.getBoundingClientRect();
+  const vw = window.innerWidth;
+  const top = Math.max(54, btnRect.bottom + 8);
+  const left = Math.max(16, Math.min(btnRect.right - popRect.width, vw - popRect.width - 16));
+
+  pop.style.top = `${Math.round(top)}px`;
+  pop.style.left = `${Math.round(left)}px`;
+  pop.style.display = "";
+  pop.style.visibility = "visible";
+}
+
+// ---------------- Pomodoro 25:00 Focus Pill ----------------
+function renderPomodoroDisplay() {
+  const timeEl = $("#pomo-time-display");
+  const iconEl = $("#pomo-toggle-icon");
+  const resetBtn = $("#pomo-reset-btn");
+  const pill = $("#pomodoro-pill");
+  const taskLabel = $("#pomo-task-label");
+  if (!timeEl) return;
+
+  const mins = Math.floor(state.pomo.remainingSeconds / 60);
+  const secs = state.pomo.remainingSeconds % 60;
+  timeEl.textContent = `${pad2(mins)}:${pad2(secs)}`;
+  if (iconEl) iconEl.textContent = state.pomo.running ? "⏸" : "▶";
+  if (resetBtn) resetBtn.hidden = state.pomo.remainingSeconds === 25 * 60 && !state.pomo.running;
+  if (pill) pill.classList.toggle("is-running", state.pomo.running);
+  if (taskLabel) {
+    if (state.pomo.taskTitle) {
+      taskLabel.hidden = false;
+      taskLabel.textContent = state.pomo.taskTitle;
+    } else {
+      taskLabel.hidden = true;
+    }
+  }
+}
+
+function togglePomodoroTimer() {
+  if (state.pomo.running) {
+    clearInterval(state.pomo.timerId);
+    state.pomo.timerId = null;
+    state.pomo.running = false;
+    renderPomodoroDisplay();
+    return;
+  }
+  state.pomo.running = true;
+  renderPomodoroDisplay();
+  state.pomo.timerId = setInterval(() => {
+    if (state.pomo.remainingSeconds > 0) {
+      state.pomo.remainingSeconds -= 1;
+      renderPomodoroDisplay();
+    } else {
+      clearInterval(state.pomo.timerId);
+      state.pomo.timerId = null;
+      state.pomo.running = false;
+      state.pomo.remainingSeconds = 25 * 60;
+      renderPomodoroDisplay();
+      playReminderChime();
+      showToast("25:00 Focus session completed! Take a 5-minute break.");
+    }
+  }, 1000);
+}
+
+function resetPomodoroTimer() {
+  if (state.pomo.timerId) {
+    clearInterval(state.pomo.timerId);
+    state.pomo.timerId = null;
+  }
+  state.pomo.running = false;
+  state.pomo.remainingSeconds = 25 * 60;
+  renderPomodoroDisplay();
+}
+
+function startPomodoroForTask(taskTitle) {
+  state.pomo.taskTitle = taskTitle || "Study Session";
+  state.pomo.remainingSeconds = 25 * 60;
+  if (!state.pomo.running) {
+    togglePomodoroTimer();
+  } else {
+    renderPomodoroDisplay();
+  }
+  showToast(`Started 25:00 focus session: ${state.pomo.taskTitle}`);
+}
+
+// ---------------- PART 1.2: Dynamic "UP NEXT" Sidebar Card ----------------
+function updateUpNextCard(days) {
+  const titleEl = $("#up-next-title");
+  const metaEl = $("#up-next-meta");
+  const dotEl = $("#up-next-dot");
+  const focusBtn = $("#up-next-focus-btn");
+  if (!titleEl || !metaEl || !dotEl || !focusBtn) return;
+
+  const nowIso = toLocalDateTimeIso(new Date());
+  let earliest = null;
+  let earliestDay = null;
+
+  for (const day of days) {
+    for (const item of day.items) {
+      if (item.kind !== "scheduled") continue;
+      if (state.completedBlockIds.has(item.block_id)) continue;
+      if (item.end_time >= nowIso) {
+        if (!earliest || item.start_time.localeCompare(earliest.start_time) < 0) {
+          earliest = item;
+          earliestDay = day;
+        }
+      }
+    }
+  }
+
+  state.upNextBlock = earliest;
+
+  if (!earliest) {
+    titleEl.textContent = "No upcoming tasks today";
+    metaEl.textContent = "No upcoming tasks today — enjoy your free time";
+    dotEl.className = "legend-dot dot-study";
+    focusBtn.hidden = true;
+    return;
+  }
+
+  const cat = classifyBlockCategory(earliest.title);
+  const startClock = earliest.start_time.slice(11, 16);
+  const partMatch = earliest.title.match(/\((?:Part|Buổi|Phần)\s+[^)]+\)/i);
+  const cleanTitle = earliest.title.replace(/\s*\((?:Part|Buổi|Phần)\s+[^)]+\)/i, "").trim();
+
+  const [y, m, d] = earliestDay.dateKey.split("-").map(Number);
+  const dateLabel = `${earliestDay.dayName}, ${SHORT_MONTHS[(m || 1) - 1]} ${d}`;
+  const partSuffix = partMatch ? ` ${partMatch[0]}` : ` · ${cat.label}`;
+
+  dotEl.className = `legend-dot ${cat.dotClass}`;
+  titleEl.textContent = `${startClock} · ${cleanTitle}`;
+  metaEl.textContent = `${dateLabel}${partSuffix}`;
+  focusBtn.hidden = false;
+}
+
+// ---------------- Stacked Spring Toasts + Unified Activity Feed Logging ----------------
+function showToast(message, options = {}) {
+  const { detail = "", log = true } = options;
+  if (log) {
+    logNotification(message, detail);
+  }
   const stack = $("#toast-stack");
   if (!stack) return;
   const toast = el(
@@ -268,7 +701,11 @@ function renderContextualCallout(resp) {
   const status = resp.status;
   if (status === "OK") {
     hideContextualCallout();
-    showToast(resp.committed ? "Schedule updated" : (resp.message || "Schedule updated"));
+    const blocks = (resp.schedule_result && resp.schedule_result.scheduled_blocks) || [];
+    const detail = blocks.length
+      ? `Scheduled ${blocks.length} block(s) · 0 conflicts`
+      : (resp.message || "");
+    showToast(resp.committed ? "Schedule updated" : (resp.message || "Schedule updated"), { detail });
     return;
   }
 
@@ -593,6 +1030,9 @@ function closeBlockPopover(immediate = false) {
 
 function openBlockPopover(item, event) {
   event.stopPropagation();
+  const notifPop = $("#notif-popover");
+  if (notifPop) notifPop.hidden = true;
+
   state.selectedBlock = item;
   activeAnchorCardEl = event.currentTarget;
 
@@ -627,6 +1067,8 @@ function renderTimetable() {
   if (!state.weekData) return;
   const days = buildDayItems(state.weekData);
   updateOverviewStrip(days);
+  updateUpNextCard(days);
+  checkUpcomingTaskReminders();
 
   const weekEnd = addDaysIso(state.weekData.week_start, 6);
   $("#week-range-label").textContent = `${state.weekData.week_start} – ${weekEnd}`;
@@ -669,6 +1111,7 @@ function renderTimetable() {
         const isCompleted = isScheduled && state.completedBlockIds.has(item.block_id);
         const isPinned = isScheduled && state.pinnedBlockIds.has(item.block_id);
         const isJustPinned = isScheduled && state.justPinnedBlockId === item.block_id;
+        const catInfo = isScheduled ? classifyBlockCategory(item.title) : null;
 
         const tags = [el("span", { class: "duration-pill" }, `${item.duration_minutes}m`)];
         if (isScheduled) {
@@ -707,7 +1150,7 @@ function renderTimetable() {
           {
             class: [
               "timetable-card",
-              isScheduled ? "card-study-block" : "card-fixed-slot",
+              isScheduled ? `card-study-block ${catInfo.cardClass}` : "card-fixed-slot",
               isCompleted ? "is-completed" : "",
               isPinned ? "is-pinned" : "",
               isJustPinned ? "is-just-pinned" : "",
@@ -738,7 +1181,7 @@ function renderTimetable() {
     });
   }
 
-  // 2. 7-Day Board View (Diagonal Wave + Cursor Spotlight + Living Current-Time Line in Today's Column)
+  // 2. 7-Day Board View (Diagonal Wave + Cursor Spotlight + Category Colors + Living Current-Time Line)
   const gridEl = clearNode($("#grid-view"));
   days.forEach((day, colIdx) => {
     const dayDateLabel = day.dateKey.slice(5);
@@ -768,6 +1211,7 @@ function renderTimetable() {
       const isCompleted = isScheduled && state.completedBlockIds.has(item.block_id);
       const isPinned = isScheduled && state.pinnedBlockIds.has(item.block_id);
       const isJustPinned = isScheduled && state.justPinnedBlockId === item.block_id;
+      const catInfo = isScheduled ? classifyBlockCategory(item.title) : null;
       const delayMs = colIdx * 35 + cardIdx * 35;
 
       const topRowChildren = [
@@ -791,7 +1235,7 @@ function renderTimetable() {
         {
           class: [
             "board-card",
-            isScheduled ? "card-study-block" : "card-fixed-slot",
+            isScheduled ? `card-study-block ${catInfo.cardClass}` : "card-fixed-slot",
             isCompleted ? "is-completed" : "",
             isPinned ? "is-pinned" : "",
             isJustPinned ? "is-just-pinned" : "",
@@ -903,7 +1347,7 @@ function exportIcsFile() {
   a.download = "study_schedule.ics";
   a.click();
   URL.revokeObjectURL(url);
-  showToast("Exported study_schedule.ics");
+  showToast("Exported study_schedule.ics", { detail: `${blocks.length} study session(s) exported` });
 }
 
 // ---------------- Delete Currently Selected Scheduled Block with Smooth Collapse Animation ----------------
@@ -912,7 +1356,6 @@ async function deleteSelectedBlock() {
   if (!blk || blk.kind !== "scheduled") return;
   closeBlockPopover();
 
-  // Animate matching DOM cards collapsing out before removing from DOM
   const matchingCards = document.querySelectorAll(`[data-block-id="${CSS.escape(blk.block_id)}"]`);
   matchingCards.forEach((node) => node.classList.add("is-deleting"));
 
@@ -933,17 +1376,28 @@ async function deleteSelectedBlock() {
     state.completedBlockIds.delete(blk.block_id);
     state.selectedBlock = null;
     await loadWeekSchedule();
-    showToast("Task deleted");
+    showToast(`Deleted '${blk.title}'`, { detail: formatTimeRange(blk.start_time, blk.end_time) });
   } catch (err) {
-    showToast(err.message);
+    showToast(err.message, { log: false });
   }
 }
 
 // ---------------- Initialize Event Listeners ----------------
 async function initPlanner() {
   initTheme();
+  loadStoredNotifications();
+  renderNotificationFeed();
+  syncDesktopAlertsButton();
+  renderPomodoroDisplay();
+
   updateLiveClock();
-  setInterval(updateLiveClock, 15000);
+  setInterval(() => {
+    updateLiveClock();
+    checkUpcomingTaskReminders();
+    if ($("#notif-popover") && !$("#notif-popover").hidden) {
+      renderNotificationFeed();
+    }
+  }, 15000);
 
   // Attach cursor-tracking spotlight to the 3 Weekly Overview metric cards
   document.querySelectorAll(".overview-card").forEach((card) => attachSpotlight(card));
@@ -961,8 +1415,75 @@ async function initPlanner() {
     applyTheme(state.theme === "dark" ? "light" : "dark", true);
   });
 
+  // Notification Bell & Notification Center Popover controls
+  $("#notif-bell-btn").addEventListener("click", (e) => {
+    e.stopPropagation();
+    closeBlockPopover(true);
+    const pop = $("#notif-popover");
+    if (!pop.hidden) {
+      pop.hidden = true;
+      $("#notif-bell-btn").setAttribute("aria-expanded", "false");
+    } else {
+      renderNotificationFeed();
+      positionNotifPopover();
+      $("#notif-bell-btn").setAttribute("aria-expanded", "true");
+    }
+  });
+
+  $("#desktop-alerts-toggle").addEventListener("click", () => {
+    toggleDesktopAlerts();
+  });
+
+  $("#notif-mark-read-btn").addEventListener("click", () => {
+    state.notifications.forEach((n) => {
+      n.read = true;
+    });
+    saveStoredNotifications();
+    renderNotificationFeed();
+  });
+
+  $("#notif-clear-all-btn").addEventListener("click", () => {
+    state.notifications = [];
+    saveStoredNotifications();
+    renderNotificationFeed();
+  });
+
+  $("#notif-test-alert-btn").addEventListener("click", () => {
+    const sample = state.upNextBlock || {
+      block_id: "DEMO_REMINDER",
+      title: "Calculus midterm prep (Part 2/3)",
+      start_time: `${toLocalDateIso(new Date())}T19:00:00`,
+      end_time: `${toLocalDateIso(new Date())}T20:30:00`,
+      duration_minutes: 90,
+    };
+    triggerReminderBanner(sample, "Starts in 10m");
+  });
+
+  // UP NEXT "▶ Focus" & Floating 25:00 Pomodoro Pill controls
+  $("#up-next-focus-btn").addEventListener("click", () => {
+    const title = state.upNextBlock ? state.upNextBlock.title : "Study Session";
+    startPomodoroForTask(title);
+  });
+
+  $("#pomo-toggle-btn").addEventListener("click", () => {
+    togglePomodoroTimer();
+  });
+
+  $("#pomo-reset-btn").addEventListener("click", () => {
+    resetPomodoroTimer();
+  });
+
   $("#schedule-btn").addEventListener("click", (e) => {
     triggerButtonRipple($("#schedule-btn"), e);
+  });
+
+  // Ctrl + Enter (or Cmd + Enter) inside #nl-input schedules immediately
+  $("#nl-input").addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+      e.preventDefault();
+      triggerButtonRipple($("#schedule-btn"), null);
+      submitScheduleRequest($("#nl-input").value, null);
+    }
   });
 
   // Top-level prompt submission ALWAYS starts a fresh request (draftId = null)
@@ -985,7 +1506,7 @@ async function initPlanner() {
       input.focus();
       if (box) {
         box.classList.remove("is-pulsing");
-        void box.offsetWidth; // trigger reflow to restart pulse animation
+        void box.offsetWidth;
         box.classList.add("is-pulsing");
       }
     });
@@ -1082,18 +1603,22 @@ async function initPlanner() {
     } else {
       closeBlockPopover(true);
     }
+    const notifPop = $("#notif-popover");
+    if (notifPop && !notifPop.hidden) {
+      positionNotifPopover();
+    }
   });
 
   window.addEventListener(
     "scroll",
     (e) => {
       const pop = $("#block-popover");
-      if (!pop || pop.hidden) return;
-      if (e.target === pop || pop.contains(e.target)) return;
-      if (activeAnchorCardEl && document.body.contains(activeAnchorCardEl)) {
-        positionBlockPopover(pop, activeAnchorCardEl);
-      } else {
-        closeBlockPopover(true);
+      if (pop && !pop.hidden && e.target !== pop && !pop.contains(e.target)) {
+        if (activeAnchorCardEl && document.body.contains(activeAnchorCardEl)) {
+          positionBlockPopover(pop, activeAnchorCardEl);
+        } else {
+          closeBlockPopover(true);
+        }
       }
     },
     { passive: true, capture: true },
@@ -1101,9 +1626,18 @@ async function initPlanner() {
 
   document.addEventListener("click", (e) => {
     const pop = $("#block-popover");
-    if (!pop || pop.hidden) return;
-    if (!pop.contains(e.target) && (!activeAnchorCardEl || !activeAnchorCardEl.contains(e.target))) {
-      closeBlockPopover();
+    if (pop && !pop.hidden) {
+      if (!pop.contains(e.target) && (!activeAnchorCardEl || !activeAnchorCardEl.contains(e.target))) {
+        closeBlockPopover();
+      }
+    }
+    const notifPop = $("#notif-popover");
+    const bellBtn = $("#notif-bell-btn");
+    if (notifPop && !notifPop.hidden) {
+      if (!notifPop.contains(e.target) && (!bellBtn || !bellBtn.contains(e.target))) {
+        notifPop.hidden = true;
+        if (bellBtn) bellBtn.setAttribute("aria-expanded", "false");
+      }
     }
   });
 
@@ -1131,13 +1665,13 @@ async function initPlanner() {
       });
       closeBlockPopover();
       await loadWeekSchedule();
-      showToast("Task updated");
+      showToast(`Updated '${newTitle}'`, { detail: `${newStart} (${newDuration} mins)` });
     } catch (err) {
-      showToast(err.message);
+      showToast(err.message, { log: false });
     }
   });
 
-  // Popover Pin (with spring bounce + flash), Complete (with SVG check draw), Delete & Fixed-Slot Hide
+  // Popover Pin, Complete, Delete & Fixed-Slot Hide
   $("#popover-pin-btn").addEventListener("click", async () => {
     const blk = state.selectedBlock;
     if (!blk || blk.kind !== "scheduled") return;
@@ -1156,7 +1690,7 @@ async function initPlanner() {
     state.pinnedBlockIds.add(blk.block_id);
     state.justPinnedBlockId = blk.block_id;
     await loadWeekSchedule();
-    showToast("Time slot pinned");
+    showToast(`Pinned '${blk.title}'`, { detail: formatTimeRange(blk.start_time, blk.end_time) });
   });
 
   $("#popover-complete-btn").addEventListener("click", async () => {
@@ -1173,7 +1707,7 @@ async function initPlanner() {
     });
     state.completedBlockIds.add(blk.block_id);
     renderTimetable();
-    showToast("Task completed — capacity freed");
+    showToast(`Completed '${blk.title}'`, { detail: "Capacity freed for new tasks" });
   });
 
   $("#popover-delete-btn").addEventListener("click", () => {
@@ -1194,7 +1728,7 @@ async function initPlanner() {
     });
     state.hiddenFixedCount += 1;
     await loadWeekSchedule();
-    showToast(`Removed '${item.title}' for this week`);
+    showToast(`Removed '${item.title}' for this week`, { detail: formatTimeRange(item.start_time, item.end_time) });
   });
 
   $("#clear-completed-btn").addEventListener("click", async () => {
@@ -1208,7 +1742,7 @@ async function initPlanner() {
     await fetchJson("/api/fixed-slot/restore", { method: "POST" });
     state.hiddenFixedCount = 0;
     await loadWeekSchedule();
-    showToast("Restored default slots");
+    showToast("Restored default routine & class slots");
   });
 
   // "+ Block Busy Time" Modal (POST /api/disrupt)
@@ -1248,13 +1782,15 @@ async function initPlanner() {
       }),
     });
     await loadWeekSchedule();
-    showToast("Schedule updated");
+    showToast(`Blocked '${title}'`, { detail: `${date} · ${startTime}–${endTime}` });
   });
 
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       busyModal.hidden = true;
       closeBlockPopover();
+      const notifPop = $("#notif-popover");
+      if (notifPop) notifPop.hidden = true;
     } else if ((e.key === "Delete" || e.key === "Backspace") && !$("#block-popover").hidden) {
       const tag = (document.activeElement && document.activeElement.tagName) || "";
       if (tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT") {

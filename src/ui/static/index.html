@@ -28,6 +28,22 @@
         <span id="live-clock-text" class="clock-mono">Live Clock</span>
       </div>
 
+      <!-- PART 2.1: Notification Bell & Unread Badge -->
+      <button
+        type="button"
+        id="notif-bell-btn"
+        class="notion-btn notion-btn-subtle notif-bell-btn"
+        aria-label="Open Notification Center"
+        aria-expanded="false"
+        title="Notifications & Upcoming Task Reminders"
+      >
+        <svg class="notif-bell-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/>
+          <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+        </svg>
+        <span id="notif-unread-badge" class="notif-unread-badge" hidden>0</span>
+      </button>
+
       <button type="button" id="block-busy-btn" class="notion-btn notion-btn-subtle">
         + Block Busy Time
       </button>
@@ -59,101 +75,163 @@
 
   <!-- Main Workspace Layout: 360px Left Command Panel + Main Canvas -->
   <div class="notion-workspace">
-    <!-- Left Command Panel (360px fixed width on desktop) -->
+    <!-- PART 1: Balanced, Minimalist Left Sidebar (Top Input + Middle UP NEXT + Bottom Color Legend & Shortcut) -->
     <aside class="command-sidebar" aria-label="Task Planner Panel">
-      <div class="sidebar-block">
-        <h2 class="sidebar-heading">Add Study Tasks</h2>
-        <p class="sidebar-caption">Write naturally in English or Vietnamese. We'll find conflict-free slots around your classes.</p>
+      <!-- 1. TOP ZONE: Natural Language Input + 3 Pastel Chips + Contextual Callout -->
+      <div class="sidebar-top-zone">
+        <div class="sidebar-block">
+          <h2 class="sidebar-heading">Add Study Tasks</h2>
+          <p class="sidebar-caption">Write naturally in English or Vietnamese. We'll find conflict-free slots around your classes.</p>
 
-        <!-- Notion Callout-Style Input Box with Animated Focus Aura -->
-        <form id="schedule-form" class="callout-input-box" novalidate>
-          <label for="nl-input" class="sr-only">What do you need to get done?</label>
-          <textarea
-            id="nl-input"
-            class="notion-textarea"
-            rows="3"
-            maxlength="2000"
-            placeholder="What do you need to get done? e.g., Finish OOP Homework tonight at 8pm, 90 minutes..."
-          ></textarea>
+          <!-- Notion Callout-Style Input Box with Animated Focus Aura -->
+          <form id="schedule-form" class="callout-input-box" novalidate>
+            <label for="nl-input" class="sr-only">What do you need to get done?</label>
+            <textarea
+              id="nl-input"
+              class="notion-textarea"
+              rows="3"
+              maxlength="2000"
+              placeholder="What do you need to get done? e.g., Finish OOP Homework tonight at 8pm, 90 minutes..."
+            ></textarea>
 
-          <div class="prompt-actions">
-            <button type="submit" id="schedule-btn" class="notion-btn notion-btn-primary has-ripple">
-              <span id="schedule-btn-spinner" class="btn-spinner" hidden aria-hidden="true"></span>
-              <span id="schedule-btn-label">Schedule Tasks</span>
+            <div class="prompt-actions">
+              <button type="submit" id="schedule-btn" class="notion-btn notion-btn-primary has-ripple">
+                <span id="schedule-btn-spinner" class="btn-spinner" hidden aria-hidden="true"></span>
+                <span id="schedule-btn-label">Schedule Tasks</span>
+              </button>
+              <button type="button" id="clear-input-btn" class="notion-btn notion-btn-ghost">
+                Clear
+              </button>
+            </div>
+          </form>
+
+          <!-- 3 Compact Pastel Suggestion Chips -->
+          <div class="suggestion-chips" aria-label="Quick Suggestion Chips">
+            <button type="button" class="notion-chip chip-blue" data-suggestion="Đi chợ ngày mai">
+              Đi chợ ngày mai
             </button>
-            <button type="button" id="clear-input-btn" class="notion-btn notion-btn-ghost">
-              Clear
+            <button type="button" class="notion-chip chip-orange" data-suggestion="Finish OOP Homework tonight at 8pm, 90 minutes">
+              OOP Homework tonight 8pm (90m)
+            </button>
+            <button type="button" class="notion-chip chip-green" data-suggestion="Prepare for my DSA presentation tomorrow afternoon">
+              DSA presentation tomorrow afternoon
             </button>
           </div>
-        </form>
+        </div>
 
-        <!-- Quick Suggestion Chips with Shimmer Sweep -->
-        <div class="suggestion-chips" aria-label="Quick Suggestion Chips">
-          <button type="button" class="notion-chip chip-blue" data-suggestion="Đi chợ ngày mai">
-            Đi chợ ngày mai
-          </button>
-          <button type="button" class="notion-chip chip-orange" data-suggestion="Finish OOP Homework tonight at 8pm, 90 minutes">
-            OOP Homework tonight 8pm (90m)
-          </button>
-          <button type="button" class="notion-chip chip-green" data-suggestion="Prepare for my DSA presentation tomorrow afternoon">
-            DSA presentation tomorrow afternoon
-          </button>
-          <button type="button" class="notion-chip chip-grey" data-suggestion="Đi chợ ngày mai, and I need 4 hours for Calculus midterm prep before Friday at 6pm">
-            Đi chợ + 4h Calculus prep
-          </button>
+        <!-- Contextual Action Callout (Slides down ONLY on CLARIFICATION_NEEDED, OVERLOAD, PENDING_APPROVAL, FALLBACK, or REJECTED) -->
+        <div id="contextual-action-card" class="notion-callout-card" hidden>
+          <div class="callout-header">
+            <span id="action-status-badge" class="priority-tag tag-medium">Needs Input</span>
+            <button type="button" id="action-dismiss-btn" class="icon-close-btn" aria-label="Close">&times;</button>
+          </div>
+          <h3 id="action-card-title" class="callout-title">A quick detail is needed</h3>
+          <p id="action-card-message" class="callout-message"></p>
+
+          <!-- 1. Clarification Reply Input -->
+          <div id="panel-clarify" class="callout-subpanel" hidden>
+            <div class="inline-form-row">
+              <input type="text" id="clarify-input" class="notion-input" placeholder="e.g., tomorrow at 18:00, 90 minutes">
+              <button type="button" id="clarify-submit-btn" class="notion-btn notion-btn-primary">Reply</button>
+            </div>
+          </div>
+
+          <!-- 2. Large Task Split Approval -->
+          <div id="panel-approval" class="callout-subpanel" hidden>
+            <div class="btn-row">
+              <button type="button" id="proposal-approve-btn" class="notion-btn notion-btn-primary">Save Study Sessions</button>
+              <button type="button" id="proposal-reject-btn" class="notion-btn notion-btn-subtle">Cancel</button>
+            </div>
+          </div>
+
+          <!-- 3. Overload Trade-off Choices -->
+          <div id="panel-overload" class="callout-subpanel" hidden>
+            <div class="btn-row">
+              <button type="button" class="notion-btn notion-btn-primary" data-overload-action="partial_fit">Fit Available Hours</button>
+              <button type="button" class="notion-btn notion-btn-subtle" data-overload-action="defer_lowest">Defer Lower-Priority</button>
+              <button type="button" class="notion-btn notion-btn-subtle" data-overload-action="extend_horizon">Extend Deadline (+3d)</button>
+            </div>
+          </div>
+
+          <!-- 4. Manual Task Entry Form -->
+          <div id="panel-manual" class="callout-subpanel" hidden>
+            <div class="form-stack">
+              <input type="text" id="manual-title" class="notion-input" placeholder="Task title">
+              <div class="split-2">
+                <input type="number" id="manual-minutes" class="notion-input" placeholder="Duration (mins)" min="15" max="720" value="60">
+                <select id="manual-importance" class="notion-input">
+                  <option value="2">Low Priority</option>
+                  <option value="3" selected>Medium Priority</option>
+                  <option value="4">High Priority</option>
+                  <option value="5">Urgent Priority</option>
+                </select>
+              </div>
+              <input type="datetime-local" id="manual-deadline" class="notion-input">
+              <button type="button" id="manual-submit-btn" class="notion-btn notion-btn-primary">Add to Planner</button>
+            </div>
+          </div>
         </div>
       </div>
 
-      <!-- Contextual Action Callout (Hidden by default; animated slide-down when user input is needed) -->
-      <div id="contextual-action-card" class="notion-callout-card" hidden>
-        <div class="callout-header">
-          <span id="action-status-badge" class="priority-tag tag-medium">Needs Input</span>
-          <button type="button" id="action-dismiss-btn" class="icon-close-btn" aria-label="Close">&times;</button>
-        </div>
-        <h3 id="action-card-title" class="callout-title">A quick detail is needed</h3>
-        <p id="action-card-message" class="callout-message"></p>
-
-        <!-- 1. Clarification Reply Input -->
-        <div id="panel-clarify" class="callout-subpanel" hidden>
-          <div class="inline-form-row">
-            <input type="text" id="clarify-input" class="notion-input" placeholder="e.g., tomorrow at 18:00, 90 minutes">
-            <button type="button" id="clarify-submit-btn" class="notion-btn notion-btn-primary">Reply</button>
+      <!-- 2. MIDDLE ZONE: Dynamic "UP NEXT" Callout Card -->
+      <section class="up-next-shell" aria-label="Up Next Session">
+        <div class="up-next-header">
+          <div class="up-next-heading-group">
+            <svg class="up-next-clock-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="9"/>
+              <path d="M12 7v5l3 2"/>
+            </svg>
+            <span class="up-next-kicker">UP NEXT</span>
           </div>
+          <button type="button" id="up-next-focus-btn" class="up-next-focus-btn" title="Start 25:00 Focus Timer" hidden>
+            &#9654; Focus
+          </button>
         </div>
 
-        <!-- 2. Large Task Split Approval -->
-        <div id="panel-approval" class="callout-subpanel" hidden>
-          <div class="btn-row">
-            <button type="button" id="proposal-approve-btn" class="notion-btn notion-btn-primary">Save Study Sessions</button>
-            <button type="button" id="proposal-reject-btn" class="notion-btn notion-btn-subtle">Cancel</button>
+        <div id="up-next-body" class="up-next-inner-card">
+          <div class="up-next-main-row">
+            <span id="up-next-dot" class="legend-dot dot-study" aria-hidden="true"></span>
+            <strong id="up-next-title" class="up-next-title">No upcoming tasks today</strong>
           </div>
+          <p id="up-next-meta" class="up-next-meta">No upcoming tasks today — enjoy your free time</p>
         </div>
+      </section>
 
-        <!-- 3. Overload Trade-off Choices -->
-        <div id="panel-overload" class="callout-subpanel" hidden>
-          <div class="btn-row">
-            <button type="button" class="notion-btn notion-btn-primary" data-overload-action="partial_fit">Fit Available Hours</button>
-            <button type="button" class="notion-btn notion-btn-subtle" data-overload-action="defer_lowest">Defer Lower-Priority</button>
-            <button type="button" class="notion-btn notion-btn-subtle" data-overload-action="extend_horizon">Extend Deadline (+3d)</button>
-          </div>
-        </div>
-
-        <!-- 4. Manual Task Entry Form -->
-        <div id="panel-manual" class="callout-subpanel" hidden>
-          <div class="form-stack">
-            <input type="text" id="manual-title" class="notion-input" placeholder="Task title">
-            <div class="split-2">
-              <input type="number" id="manual-minutes" class="notion-input" placeholder="Duration (mins)" min="15" max="720" value="60">
-              <select id="manual-importance" class="notion-input">
-                <option value="2">Low Priority</option>
-                <option value="3" selected>Medium Priority</option>
-                <option value="4">High Priority</option>
-                <option value="5">Urgent Priority</option>
-              </select>
+      <!-- 3. BOTTOM ZONE: Compact 2x2 Color Legend & Keyboard Shortcut Hint -->
+      <div class="sidebar-bottom-zone">
+        <div class="color-legend-section">
+          <span class="legend-kicker">COLOR LEGEND</span>
+          <div class="legend-grid">
+            <div class="legend-pill legend-pill-study">
+              <span class="legend-dot dot-study" aria-hidden="true"></span>
+              <span>Study Prep</span>
             </div>
-            <input type="datetime-local" id="manual-deadline" class="notion-input">
-            <button type="button" id="manual-submit-btn" class="notion-btn notion-btn-primary">Add to Planner</button>
+            <div class="legend-pill legend-pill-coding">
+              <span class="legend-dot dot-coding" aria-hidden="true"></span>
+              <span>Coding Lab</span>
+            </div>
+            <div class="legend-pill legend-pill-personal">
+              <span class="legend-dot dot-personal" aria-hidden="true"></span>
+              <span>Personal</span>
+            </div>
+            <div class="legend-pill legend-pill-fixed">
+              <span class="legend-dot dot-fixed" aria-hidden="true"></span>
+              <span>Fixed Class</span>
+            </div>
           </div>
+        </div>
+
+        <div class="shortcut-hint-bar" aria-label="Keyboard Shortcuts">
+          <div class="shortcut-keys">
+            <kbd class="kbd-key">Ctrl</kbd>
+            <span>+</span>
+            <kbd class="kbd-key">Enter</kbd>
+            <span class="shortcut-label">to schedule</span>
+            <span class="shortcut-sep">&middot;</span>
+            <kbd class="kbd-key">Esc</kbd>
+            <span class="shortcut-label">to close</span>
+          </div>
+          <span class="shortcut-return-icon" aria-hidden="true">&crarr;</span>
         </div>
       </div>
     </aside>
@@ -226,6 +304,50 @@
       <!-- View 2: 7-Day Board -->
       <div id="grid-view" class="board-view" hidden></div>
     </main>
+  </div>
+
+  <!-- PART 2.1: Frosted-Glass Notification Center Popover -->
+  <div id="notif-popover" class="notion-popover notif-center-popover" role="dialog" aria-label="Notification Center" hidden>
+    <div class="notif-center-header">
+      <div class="notif-title-row">
+        <h3 class="popover-title">Notifications</h3>
+        <button type="button" id="desktop-alerts-toggle" class="desktop-alerts-pill" title="Enable or mute native browser notifications">
+          <span id="desktop-alerts-dot" class="alerts-status-dot" aria-hidden="true"></span>
+          <span id="desktop-alerts-label">Desktop Alerts: Off</span>
+        </button>
+      </div>
+      <div class="notif-toolbar-row">
+        <button type="button" id="notif-test-alert-btn" class="notif-link-btn notif-test-btn">
+          &#9889; Test Alert
+        </button>
+        <div class="notif-toolbar-right">
+          <button type="button" id="notif-mark-read-btn" class="notif-link-btn">Mark all read</button>
+          <span class="shortcut-sep">&middot;</span>
+          <button type="button" id="notif-clear-all-btn" class="notif-link-btn">Clear all</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="notif-feed-list" class="notif-feed-list"></div>
+  </div>
+
+  <!-- PART 2.2: High-Priority Floating Upcoming-Task Reminder Banner Stack (Top-Right below header) -->
+  <div id="reminder-banner-stack" class="reminder-banner-stack" aria-live="assertive"></div>
+
+  <!-- Floating Bottom-Center 25:00 Pomodoro Focus Pill -->
+  <div id="pomodoro-pill" class="pomodoro-focus-pill" aria-label="Pomodoro Focus Timer">
+    <svg class="pomo-timer-icon" viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="12" cy="13" r="8"/>
+      <path d="M12 9v4l2.5 1.5M9 2h6M12 2v3"/>
+    </svg>
+    <span id="pomo-time-display" class="pomo-time-display">25:00</span>
+    <span id="pomo-task-label" class="pomo-task-label" hidden>Focus</span>
+    <button type="button" id="pomo-toggle-btn" class="pomo-play-btn" aria-label="Start or pause 25 minute focus timer" title="Start / Pause Focus Timer">
+      <span id="pomo-toggle-icon">&#9654;</span>
+    </button>
+    <button type="button" id="pomo-reset-btn" class="pomo-reset-btn" aria-label="Reset focus timer" title="Reset 25:00" hidden>
+      &#8634;
+    </button>
   </div>
 
   <!-- Full CRUD Task & Routine Slot Floating Glassy Popover -->

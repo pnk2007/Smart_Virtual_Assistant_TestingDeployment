@@ -24,6 +24,14 @@
   --block-study-text: #1D6F9A;
   --block-study-accent: #2383E2;
 
+  --block-coding-bg: #F3ECFA;
+  --block-coding-text: #6B3FA0;
+  --block-coding-accent: #9065B0;
+
+  --block-personal-bg: #E8F6F3;
+  --block-personal-text: #1E7E6B;
+  --block-personal-accent: #2AA188;
+
   --block-fixed-bg: #F1F1EF;
   --block-fixed-text: #5A5955;
   --block-fixed-accent: #C7C6C2;
@@ -94,6 +102,14 @@
   --block-study-bg: rgba(45, 136, 216, 0.16);
   --block-study-text: #79C0FF;
   --block-study-accent: #529CCA;
+
+  --block-coding-bg: rgba(154, 109, 215, 0.18);
+  --block-coding-text: #D2A8FF;
+  --block-coding-accent: #A371F7;
+
+  --block-personal-bg: rgba(42, 161, 136, 0.18);
+  --block-personal-text: #6EE7B7;
+  --block-personal-accent: #34D399;
 
   --block-fixed-bg: #262626;
   --block-fixed-text: #9B9A97;
@@ -442,10 +458,247 @@ h1, h2, h3, p {
 .command-sidebar {
   background: var(--bg-sidebar);
   border-right: 1px solid var(--border-hairline);
-  padding: 22px 18px;
+  padding: 20px 18px 16px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.sidebar-top-zone {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* ---------------- PART 1.2: Middle Zone — Dynamic "UP NEXT" Callout Card ---------------- */
+.up-next-shell {
+  background: var(--bg-card);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-lg);
+  padding: 12px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  box-shadow: var(--glass-inner-highlight);
+  margin: auto 0;
+  transition:
+    border-color 220ms var(--ease-smooth),
+    box-shadow 220ms var(--ease-smooth),
+    transform 220ms var(--ease-spring),
+    background-color 350ms var(--ease-theme);
+}
+
+.up-next-shell:hover {
+  border-color: var(--border-hover);
+  box-shadow: var(--shadow-elevated);
+}
+
+.up-next-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.up-next-heading-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+}
+
+.up-next-clock-icon {
+  width: 13.5px;
+  height: 13.5px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.up-next-kicker {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--text-secondary);
+}
+
+.up-next-focus-btn {
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-sidebar);
+  color: var(--accent-blue);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+  opacity: 0.88;
+  transition:
+    opacity 160ms ease,
+    transform 180ms var(--ease-spring),
+    background-color 160ms ease,
+    border-color 160ms ease;
+}
+
+.up-next-focus-btn:hover {
+  opacity: 1;
+  background: var(--block-study-bg);
+  border-color: var(--accent-blue);
+  transform: scale(1.04);
+}
+
+.up-next-inner-card {
+  background: var(--bg-sidebar);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.up-next-main-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.up-next-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.up-next-meta {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+/* ---------------- PART 1.3: Bottom Zone — 2x2 Color Legend & Shortcut Hint ---------------- */
+.sidebar-bottom-zone {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.color-legend-section {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.legend-kicker {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--text-secondary);
+}
+
+.legend-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+}
+
+.legend-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-hairline);
+  font-size: 11.5px;
+  font-weight: 500;
+  transition: transform 160ms var(--ease-spring), border-color 160ms ease;
+}
+
+.legend-pill:hover {
+  transform: translateY(-1px);
+  border-color: var(--border-hover);
+}
+
+.legend-pill-study {
+  background: var(--block-study-bg);
+  color: var(--block-study-text);
+}
+
+.legend-pill-coding {
+  background: var(--block-coding-bg);
+  color: var(--block-coding-text);
+}
+
+.legend-pill-personal {
+  background: var(--block-personal-bg);
+  color: var(--block-personal-text);
+}
+
+.legend-pill-fixed {
+  background: var(--block-fixed-bg);
+  color: var(--block-fixed-text);
+}
+
+.legend-dot {
+  width: 7.5px;
+  height: 7.5px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.dot-study { background: var(--block-study-accent); box-shadow: 0 0 6px rgba(82, 156, 202, 0.45); }
+.dot-coding { background: var(--block-coding-accent); box-shadow: 0 0 6px rgba(163, 113, 247, 0.45); }
+.dot-personal { background: var(--block-personal-accent); box-shadow: 0 0 6px rgba(52, 211, 153, 0.45); }
+.dot-fixed { background: var(--block-fixed-accent); }
+
+.shortcut-hint-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-hairline);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.shortcut-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.kbd-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-hairline);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  box-shadow: 0 1px 0 var(--border-hairline);
+}
+
+.shortcut-sep {
+  color: var(--text-faint);
+  margin: 0 2px;
+}
+
+.shortcut-return-icon {
+  font-size: 12px;
+  color: var(--text-faint);
 }
 
 .sidebar-block {
@@ -1070,12 +1323,24 @@ h1, h2, h3, p {
   transform: scale(0.98) !important;
 }
 
-/* Scheduled Study Block */
+/* Scheduled Study Block & Category Color Variants (Study Prep, Coding Lab, Personal) */
 .card-study-block {
   background: var(--block-study-bg);
   color: var(--block-study-text);
   border-left: 3px solid var(--block-study-accent);
   cursor: pointer;
+}
+
+.card-study-block.cat-coding {
+  background: var(--block-coding-bg);
+  color: var(--block-coding-text);
+  border-left-color: var(--block-coding-accent);
+}
+
+.card-study-block.cat-personal {
+  background: var(--block-personal-bg);
+  color: var(--block-personal-text);
+  border-left-color: var(--block-personal-accent);
 }
 
 .card-study-block:hover {
@@ -1639,6 +1904,365 @@ h1, h2, h3, p {
   padding: 36px 16px;
   color: var(--text-secondary);
   font-size: 13px;
+}
+
+/* ---------------- PART 2.1: Notification Bell & Frosted-Glass Notification Center ---------------- */
+.notif-bell-btn {
+  position: relative;
+  padding: 6px 9px;
+  overflow: visible;
+}
+
+.notif-bell-icon {
+  width: 15.5px;
+  height: 15.5px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 240ms var(--ease-spring);
+}
+
+.notif-bell-btn:hover .notif-bell-icon {
+  transform: rotate(12deg) scale(1.06);
+}
+
+@keyframes badgePopIn {
+  0% { transform: scale(0.4); opacity: 0; }
+  70% { transform: scale(1.18); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+.notif-unread-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #EB5757;
+  color: #FFFFFF;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 0 2px var(--bg-canvas);
+  animation: badgePopIn 260ms var(--ease-spring);
+}
+
+.notif-center-popover {
+  width: 345px;
+  max-height: 360px;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 14px;
+}
+
+.notif-center-header {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.notif-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.desktop-alerts-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-sidebar);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.desktop-alerts-pill:hover {
+  border-color: var(--accent-blue);
+  color: var(--text-primary);
+}
+
+.alerts-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-faint);
+}
+
+.desktop-alerts-pill.is-enabled .alerts-status-dot {
+  background: #34D399;
+  box-shadow: 0 0 6px rgba(52, 211, 153, 0.7);
+}
+
+.notif-toolbar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.notif-toolbar-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.notif-link-btn {
+  border: none;
+  background: transparent;
+  padding: 2px 5px;
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: color 150ms ease, background-color 150ms ease;
+}
+
+.notif-link-btn:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+.notif-test-btn {
+  color: var(--accent-blue);
+  font-weight: 600;
+  background: var(--block-study-bg);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.notif-test-btn:hover {
+  color: var(--accent-blue-hover);
+}
+
+.notif-feed-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  overflow-y: auto;
+  max-height: 270px;
+}
+
+.notif-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-sidebar);
+  font-size: 12px;
+  transition: background-color 180ms ease, border-color 180ms ease;
+}
+
+.notif-item.is-unread {
+  border-left: 3px solid var(--accent-blue);
+  background: var(--bg-card);
+}
+
+.notif-item-left {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.notif-item-title {
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.35;
+}
+
+.notif-item-sub {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.notif-item-time {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-faint);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.notif-empty {
+  text-align: center;
+  padding: 22px 10px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+/* ---------------- PART 2.2: Floating High-Priority Reminder Card (Top-Right below header) ---------------- */
+.reminder-banner-stack {
+  position: fixed;
+  top: 60px;
+  right: 20px;
+  z-index: 95;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 325px;
+  max-width: calc(100vw - 32px);
+  pointer-events: none;
+}
+
+@keyframes reminderPulseGlow {
+  0%, 100% { box-shadow: var(--shadow-popover), 0 0 0 0 rgba(82, 156, 202, 0.35); }
+  50% { box-shadow: var(--shadow-popover), 0 0 0 5px rgba(82, 156, 202, 0); }
+}
+
+.reminder-banner-card {
+  pointer-events: auto;
+  background: var(--popover-glass-bg);
+  backdrop-filter: blur(16px) saturate(180%);
+  -webkit-backdrop-filter: blur(16px) saturate(180%);
+  border: 1px solid var(--accent-blue);
+  border-left: 4px solid var(--accent-blue);
+  border-radius: var(--radius-lg);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  animation: popoverSpringDown 240ms var(--ease-spring), reminderPulseGlow 2.4s infinite ease-in-out;
+}
+
+.reminder-banner-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.reminder-kicker {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--accent-blue);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.reminder-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.reminder-time {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.reminder-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+/* ---------------- Floating Bottom-Center 25:00 Pomodoro Focus Pill ---------------- */
+.pomodoro-focus-pill {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 75;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: var(--popover-glass-bg);
+  backdrop-filter: blur(16px) saturate(180%);
+  -webkit-backdrop-filter: blur(16px) saturate(180%);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-popover), var(--glass-inner-highlight);
+  transition:
+    transform 220ms var(--ease-spring),
+    border-color 200ms ease,
+    box-shadow 200ms ease;
+}
+
+.pomodoro-focus-pill:hover {
+  transform: translateX(-50%) translateY(-1.5px);
+  border-color: var(--border-hover);
+}
+
+.pomodoro-focus-pill.is-running {
+  border-color: #EB5757;
+}
+
+.pomo-timer-icon {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: #EB5757;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.pomo-time-display {
+  font-family: var(--font-mono);
+  font-size: 16px;
+  font-weight: 700;
+  color: #EB5757;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+.pomo-task-label {
+  max-width: 150px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.pomo-play-btn,
+.pomo-reset-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-sidebar);
+  color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  cursor: pointer;
+  transition: transform 160ms var(--ease-spring), background-color 160ms ease;
+}
+
+.pomo-play-btn:hover,
+.pomo-reset-btn:hover {
+  background: var(--bg-hover);
+  transform: scale(1.08);
 }
 
 /* ---------------- Accessibility: Reduced Motion ---------------- */
