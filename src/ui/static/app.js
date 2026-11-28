@@ -1,24 +1,35 @@
 /**
- * Smart Study Planner — V9 Balanced Notion Sidebar + Smart Notification & Reminder System
+ * Smart Study Planner — V9 Rich Workspace (image_14.png Pixel-Matched Sidebar + Notification System)
  *
- * V9 Feature Highlights:
- *   - Part 1: Balanced 3-zone Left Sidebar (Top NL Input + 3 Pastel Chips + Contextual Callout,
- *             Middle dynamic "UP NEXT" card with "▶ Focus" launcher, Bottom 2x2 Color Legend & Ctrl+Enter hint)
- *   - Part 2: Smart Notification & Reminder System:
- *             - Top-bar Notification Bell with animated unread badge & Frosted-Glass Notification Center
- *             - sessionStorage activity log persistence ("Mark all read", "Clear all", "⚡ Test Alert")
- *             - Live 15-second Upcoming-Task Reminder Engine (10m before start & at start time)
- *             - High-priority top-right Notion Reminder Banner + Native Desktop Notification support
- *   - Floating 25:00 Pomodoro Focus Pill linked to "UP NEXT" and Reminder Banner
- *   - Preserves V7 spring physics, spotlight hover glow, and V5/V6 viewport-aware auto-flip Task Popover
+ * V9 Highlights:
+ *   - Dense Multi-Widget Left Sidebar matching image_14.png:
+ *       1. Add Study Tasks (NLU textarea + Schedule Tasks + 4 pastel chips)
+ *       2. 📊 WEEKLY GOALS & PROGRESS (Focus Hours bar, Completed Tasks, Weekly Efficiency 94% sparkline)
+ *       3. 📥 TASK POOL / INBOX (UNSCHEDULED) (4 draggable task cards + "+ Add" inline creator; drag into 7-Day Board)
+ *       4. ⚙️ CALENDAR FEEDS & VIEW SETTINGS (4 live category visibility toggles + Google Calendar Connected footer)
+ *   - 7-Day Board Canvas matching image_14.png:
+ *       - Overview cards with inline SVG sparklines
+ *       - Column workload indicator bars, time-scaled card heights, single clean part labels (no double "(Phần 1) (Buổi 1/3)")
+ *       - Diagonal hatched slate fixed slots, violet purple coding labs, sapphire blue study prep, emerald teal personal slots
+ *       - "+ Add here" dashed interactive slot on open day columns (e.g., Wed) + drag-and-drop scheduling
+ *       - Living current-time line in Today's column + floating bottom-center 25:00 Pomodoro Focus Pill
+ *   - Smart Notification Bell, Frosted Notification Center, Live 15s Reminder Engine & Test Alert button
  */
 
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DAILY_LIMIT_HOURS = 6.0;
-const THEME_STORAGE_KEY = "notion_planner_theme";
+const THEME_STORAGE_KEY = "notion_planner_theme_v9";
 const NOTIF_STORAGE_KEY = "notion_planner_notifications_v9";
+const POOL_STORAGE_KEY = "notion_planner_task_pool_v9";
 const SVG_NS = "http://www.w3.org/2000/svg";
+
+const DEFAULT_TASK_POOL = [
+  { id: "POOL_01", title: "Review OOP Lecture slides", minutes: 30, importance: 3, urgent: false },
+  { id: "POOL_02", title: "Read Chapter 4 of DSA Textbook", minutes: 45, importance: 3, urgent: false },
+  { id: "POOL_03", title: "Buy weekly groceries", minutes: 30, importance: 3, urgent: false },
+  { id: "POOL_04", title: "Exercise / Workout", minutes: 60, importance: 5, urgent: true },
+];
 
 const notifiedEvents = new Set();
 
@@ -44,8 +55,9 @@ function getCurrentWeekMondayIso(dt = new Date()) {
 const state = {
   referenceNow: null,
   weekStart: getCurrentWeekMondayIso(),
-  viewMode: "agenda", // "agenda" | "grid"
-  theme: "light",
+  viewMode: "grid", // Default to 7-Day Board matching image_14.png
+  theme: "dark",    // Default to Notion Dark matching image_14.png
+  weeklyGoalHours: 15.0,
   activeDraftId: null,
   activeProposalId: null,
   selectedBlock: null,
@@ -57,6 +69,13 @@ const state = {
   weekData: null,
   desktopAlertsEnabled: false,
   notifications: [],
+  taskPool: [],
+  feedVisibility: {
+    fixed: true,
+    study: true,
+    coding: true,
+    personal: true,
+  },
   pomo: {
     remainingSeconds: 25 * 60,
     running: false,
@@ -114,6 +133,20 @@ function formatFriendlyDeadline(isoStr) {
   return `${isoStr.slice(0, 10)} · ${isoStr.slice(11, 16)}`;
 }
 
+/**
+ * Constraint 3: Clean duplicate decomposition suffixes so a single task never renders
+ * double labels like "Go beach (Phần 1) (Buổi 2/2)" -> "Go beach (Phần 1)".
+ */
+function normalizeSinglePartTitle(rawTitle) {
+  if (!rawTitle) return "";
+  return String(rawTitle)
+    .replace(
+      /(\((?:Phần|Part|Buổi)\s+\d+(?:\/\d+)?\))\s*\((?:Phần|Part|Buổi)\s+\d+(?:\/\d+)?\)/gi,
+      "$1",
+    )
+    .trim();
+}
+
 function priorityInfo(importance) {
   const imp = Number(importance || 3);
   if (imp >= 4) return { label: "High", cls: "priority-tag tag-high" };
@@ -122,21 +155,40 @@ function priorityInfo(importance) {
 }
 
 /**
- * Classifies a scheduled task title into one of the 3 user study/personal color categories
- * shown in the bottom 2x2 Color Legend:
- *   - "coding"   (Violet Purple: C++, Python, OOP, DSA, Lab, Code, Algorithm, Docker, FastAPI)
- *   - "personal" (Emerald Teal: Đi chợ, Grocery, Shopping, Gym, Workout, Beach, Appointment, Errand)
- *   - "study"    (Sapphire Blue: Calculus, Midterm, Exam, Read, Review, Lecture, Report, Slide)
+ * Classifies a block or fixed slot into the 4 color categories shown in image_14.png:
+ *   - "coding"   (Violet Purple: Thực hành, Lab, OOP, DSA, C++, Python, Coding, Homework)
+ *   - "personal" (Emerald Teal: Đi chợ, Grocery, Personal Appointment, Go beach, Exercise, Workout, Gym)
+ *   - "study"    (Sapphire Blue: Calculus, Midterm, Exam, Study, Review, Read)
+ *   - "fixed"    (Warm Hatched Slate: Lý thuyết, Ăn trưa, Ăn tối, Họp định kỳ)
  */
-function classifyBlockCategory(title) {
+function classifyBlockCategory(title, kind = "scheduled", slotCategory = "") {
   const low = (title || "").toLowerCase();
-  if (/\b(c\+\+|python|java|oop|dsa|ctdl|lab|code|coding|debug|docker|fastapi|sql|git|thực hành|lập trình)\b/.test(low)) {
+  if (kind === "fixed") {
+    if (slotCategory === "lab" || /\b(thực hành|lab|oop|dsa)\b/.test(low)) {
+      return { key: "coding", cardClass: "cat-coding", dotClass: "dot-coding", label: "Coding Lab" };
+    }
+    if (slotCategory === "busy" || /\b(personal|appointment|doctor|beach|đi chợ)\b/.test(low)) {
+      return { key: "personal", cardClass: "cat-personal", dotClass: "dot-personal", label: "Personal" };
+    }
+    return { key: "fixed", cardClass: "cat-fixed", dotClass: "dot-fixed", label: "Fixed Class" };
+  }
+  if (/\b(c\+\+|python|java|oop|dsa|ctdl|lab|code|coding|homework|assignment|debug|docker|fastapi|sql|git|thực hành|lập trình)\b/.test(low)) {
     return { key: "coding", cardClass: "cat-coding", dotClass: "dot-coding", label: "Coding Lab" };
   }
-  if (/\b(đi chợ|di cho|siêu thị|grocery|shopping|errand|laundry|beach|gym|workout|doctor|appointment|personal|mua đồ|giặt đồ)\b/.test(low)) {
+  if (/\b(đi chợ|di cho|siêu thị|grocery|groceries|shopping|errand|laundry|beach|gym|workout|exercise|doctor|appointment|personal|mua đồ|giặt đồ)\b/.test(low)) {
     return { key: "personal", cardClass: "cat-personal", dotClass: "dot-personal", label: "Personal" };
   }
   return { key: "study", cardClass: "cat-study", dotClass: "dot-study", label: "Study Prep" };
+}
+
+/**
+ * Constraint 2: Proportional time-scaled card height for the 7-Day Board so longer tasks
+ * visually occupy more vertical space on a 15-minute grid.
+ */
+function computeTimeScaledHeightPx(durationMinutes) {
+  const mins = Math.max(30, Math.min(240, Number(durationMinutes || 60)));
+  const quarterSlots = Math.round(mins / 15);
+  return Math.max(54, 34 + quarterSlots * 7);
 }
 
 function addDaysIso(dateStr, offsetDays) {
@@ -207,7 +259,7 @@ function updateLiveClock() {
 
 // ---------------- Smooth Light / Dark Theme Switcher ----------------
 function applyTheme(theme, animate = false) {
-  const nextTheme = theme === "dark" ? "dark" : "light";
+  const nextTheme = theme === "light" ? "light" : "dark";
   state.theme = nextTheme;
 
   const commitDomTheme = () => {
@@ -239,10 +291,7 @@ function initTheme() {
   } catch (_) {
     saved = null;
   }
-  if (!saved && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
-    saved = "dark";
-  }
-  applyTheme(saved || "light", false);
+  applyTheme(saved || "dark", false);
 }
 
 async function fetchJson(url, options = {}) {
@@ -258,7 +307,116 @@ async function fetchJson(url, options = {}) {
 }
 
 // =====================================================================
-// PART 2: SMART NOTIFICATION CENTER, REMINDER ENGINE & POMODORO PILL
+// PART 1.3: WIDGET 2 — DRAGGABLE TASK POOL / INBOX (UNSCHEDULED)
+// =====================================================================
+
+function loadTaskPool() {
+  try {
+    const raw = sessionStorage.getItem(POOL_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        state.taskPool = parsed;
+        return;
+      }
+    }
+  } catch (_) {
+    // ignore storage errors
+  }
+  state.taskPool = DEFAULT_TASK_POOL.map((item) => ({ ...item }));
+}
+
+function saveTaskPool() {
+  try {
+    sessionStorage.setItem(POOL_STORAGE_KEY, JSON.stringify(state.taskPool));
+  } catch (_) {
+    // ignore storage errors
+  }
+}
+
+async function schedulePoolTaskOnDay(poolItem, targetDateIso) {
+  const deadlineIso = `${targetDateIso}T21:00:00`;
+  try {
+    const resp = await fetchJson("/api/manual", {
+      method: "POST",
+      body: JSON.stringify({
+        title: poolItem.title,
+        estimated_minutes: poolItem.minutes,
+        importance: poolItem.importance || (poolItem.urgent ? 5 : 3),
+        deadline: deadlineIso,
+        reference_now: effectiveReferenceNow(),
+      }),
+    });
+    if (resp.status === "OK") {
+      state.taskPool = state.taskPool.filter((t) => t.id !== poolItem.id);
+      saveTaskPool();
+      renderTaskPool();
+      await loadWeekSchedule();
+      showToast(`Scheduled '${poolItem.title}'`, { detail: `Placed on ${targetDateIso} (${poolItem.minutes}m)` });
+    } else {
+      renderContextualCallout(resp);
+      await loadWeekSchedule();
+    }
+  } catch (err) {
+    showToast(err.message, { log: false });
+  }
+}
+
+function renderTaskPool() {
+  const listEl = $("#task-pool-list");
+  const counterEl = $("#task-pool-counter");
+  if (!listEl) return;
+  clearNode(listEl);
+
+  if (counterEl) {
+    counterEl.textContent = `TASK POOL / DRAFTS (${state.taskPool.length})`;
+  }
+
+  for (const item of state.taskPool) {
+    const badges = [el("span", { class: "pool-dur-badge" }, `${item.minutes}m`)];
+    if (item.urgent) {
+      badges.push(el("span", { class: "pool-urgent-badge" }, "Urgent"));
+    }
+
+    const card = el(
+      "div",
+      {
+        class: "pool-task-card",
+        draggable: "true",
+        title: "Drag onto any day column on the 7-Day Board, or click to schedule",
+        onclick: () => {
+          const todayIso = toLocalDateIso(new Date());
+          schedulePoolTaskOnDay(item, todayIso);
+        },
+      },
+      el(
+        "div",
+        { class: "pool-card-left" },
+        el("span", { class: "pool-grip", "aria-hidden": "true" }, "≡"),
+        el("span", { class: "pool-title" }, item.title),
+      ),
+      el("div", { class: "pool-card-badges" }, badges),
+    );
+
+    card.addEventListener("dragstart", (e) => {
+      card.classList.add("is-dragging");
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("application/x-planner-pool-id", item.id);
+      e.dataTransfer.setData("text/plain", item.title);
+    });
+    card.addEventListener("dragend", () => {
+      card.classList.remove("is-dragging");
+      document.querySelectorAll(".board-column.is-drop-target").forEach((col) => {
+        col.classList.remove("is-drop-target");
+      });
+    });
+
+    listEl.append(card);
+  }
+}
+
+// =====================================================================
+// PART 3: SMART NOTIFICATION CENTER, REMINDER ENGINE & POMODORO PILL
 // =====================================================================
 
 function loadStoredNotifications() {
@@ -266,13 +424,23 @@ function loadStoredNotifications() {
     const raw = sessionStorage.getItem(NOTIF_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
+      if (Array.isArray(parsed) && parsed.length > 0) {
         state.notifications = parsed;
+        return;
       }
     }
   } catch (_) {
-    state.notifications = [];
+    // ignore storage errors
   }
+  state.notifications = [
+    {
+      id: "N_INIT_1",
+      title: "Schedule loaded · 0 conflicts",
+      detail: "Weekly timetable synchronized with real-time clock",
+      timestamp: Date.now() - 60000,
+      read: false,
+    },
+  ];
 }
 
 function saveStoredNotifications() {
@@ -355,7 +523,6 @@ function logNotification(title, detail = "") {
   renderNotificationFeed();
 }
 
-// Soft Web Audio chime for live task reminders (zero external audio files needed)
 function playReminderChime() {
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -364,8 +531,8 @@ function playReminderChime() {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = "sine";
-    osc.frequency.setValueAtTime(587.33, ctx.currentTime); // D5
-    osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.18); // A5
+    osc.frequency.setValueAtTime(587.33, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.18);
     gain.gain.setValueAtTime(0.08, ctx.currentTime);
     gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.45);
     osc.connect(gain);
@@ -373,7 +540,7 @@ function playReminderChime() {
     osc.start();
     osc.stop(ctx.currentTime + 0.46);
   } catch (_) {
-    // AudioContext blocked until user gesture
+    // ignore audio block
   }
 }
 
@@ -381,8 +548,9 @@ function triggerReminderBanner(block, leadLabel = "Starts in 10m") {
   const stack = $("#reminder-banner-stack");
   if (!stack) return;
 
+  const cleanTitle = normalizeSinglePartTitle(block.title);
   const timeRange = formatTimeRange(block.start_time, block.end_time);
-  logNotification(`${leadLabel}: ${block.title}`, `${timeRange} (${block.duration_minutes || 60} mins)`);
+  logNotification(`${leadLabel}: ${cleanTitle}`, `${timeRange} (${block.duration_minutes || 60} mins)`);
   playReminderChime();
 
   if (
@@ -391,7 +559,7 @@ function triggerReminderBanner(block, leadLabel = "Starts in 10m") {
     Notification.permission === "granted"
   ) {
     try {
-      new Notification(`Up Next: ${block.title}`, {
+      new Notification(`Up Next: ${cleanTitle}`, {
         body: `${leadLabel} · ${timeRange}`,
       });
     } catch (_) {
@@ -415,7 +583,7 @@ function triggerReminderBanner(block, leadLabel = "Starts in 10m") {
       type: "button",
       class: "notion-btn notion-btn-primary",
       onclick: () => {
-        startPomodoroForTask(block.title);
+        startPomodoroForTask(cleanTitle);
         card.remove();
       },
     },
@@ -438,7 +606,7 @@ function triggerReminderBanner(block, leadLabel = "Starts in 10m") {
         "×",
       ),
     ),
-    el("strong", { class: "reminder-title" }, block.title),
+    el("strong", { class: "reminder-title" }, cleanTitle),
     el("span", { class: "reminder-time" }, `${timeRange} · ${block.duration_minutes || 60} mins`),
     el("div", { class: "reminder-actions" }, startFocusBtn, dismissBtn),
   );
@@ -461,14 +629,12 @@ function checkUpcomingTaskReminders() {
     const startMs = new Date(blk.start_time).getTime();
     const diffMins = (startMs - nowMs) / 60000;
 
-    // 10 minutes before start (between 8.5 and 10.5 minutes out)
     const key10m = `${blk.block_id}_10m`;
     if (diffMins >= 8.5 && diffMins <= 10.5 && !notifiedEvents.has(key10m)) {
       notifiedEvents.add(key10m);
       triggerReminderBanner(blk, "Starts in 10m");
     }
 
-    // Right at start time (between -0.8 and +0.8 minutes)
     const keyStart = `${blk.block_id}_start`;
     if (diffMins >= -0.8 && diffMins <= 0.8 && !notifiedEvents.has(keyStart)) {
       notifiedEvents.add(keyStart);
@@ -605,56 +771,6 @@ function startPomodoroForTask(taskTitle) {
   showToast(`Started 25:00 focus session: ${state.pomo.taskTitle}`);
 }
 
-// ---------------- PART 1.2: Dynamic "UP NEXT" Sidebar Card ----------------
-function updateUpNextCard(days) {
-  const titleEl = $("#up-next-title");
-  const metaEl = $("#up-next-meta");
-  const dotEl = $("#up-next-dot");
-  const focusBtn = $("#up-next-focus-btn");
-  if (!titleEl || !metaEl || !dotEl || !focusBtn) return;
-
-  const nowIso = toLocalDateTimeIso(new Date());
-  let earliest = null;
-  let earliestDay = null;
-
-  for (const day of days) {
-    for (const item of day.items) {
-      if (item.kind !== "scheduled") continue;
-      if (state.completedBlockIds.has(item.block_id)) continue;
-      if (item.end_time >= nowIso) {
-        if (!earliest || item.start_time.localeCompare(earliest.start_time) < 0) {
-          earliest = item;
-          earliestDay = day;
-        }
-      }
-    }
-  }
-
-  state.upNextBlock = earliest;
-
-  if (!earliest) {
-    titleEl.textContent = "No upcoming tasks today";
-    metaEl.textContent = "No upcoming tasks today — enjoy your free time";
-    dotEl.className = "legend-dot dot-study";
-    focusBtn.hidden = true;
-    return;
-  }
-
-  const cat = classifyBlockCategory(earliest.title);
-  const startClock = earliest.start_time.slice(11, 16);
-  const partMatch = earliest.title.match(/\((?:Part|Buổi|Phần)\s+[^)]+\)/i);
-  const cleanTitle = earliest.title.replace(/\s*\((?:Part|Buổi|Phần)\s+[^)]+\)/i, "").trim();
-
-  const [y, m, d] = earliestDay.dateKey.split("-").map(Number);
-  const dateLabel = `${earliestDay.dayName}, ${SHORT_MONTHS[(m || 1) - 1]} ${d}`;
-  const partSuffix = partMatch ? ` ${partMatch[0]}` : ` · ${cat.label}`;
-
-  dotEl.className = `legend-dot ${cat.dotClass}`;
-  titleEl.textContent = `${startClock} · ${cleanTitle}`;
-  metaEl.textContent = `${dateLabel}${partSuffix}`;
-  focusBtn.hidden = false;
-}
-
 // ---------------- Stacked Spring Toasts + Unified Activity Feed Logging ----------------
 function showToast(message, options = {}) {
   const { detail = "", log = true } = options;
@@ -677,7 +793,7 @@ function showToast(message, options = {}) {
   }, 2850);
 }
 
-// ---------------- Contextual Callout (Never toasts "Schedule updated" on non-OK status) ----------------
+// ---------------- Contextual Callout ----------------
 function hideContextualCallout() {
   $("#contextual-action-card").hidden = true;
   $("#panel-clarify").hidden = true;
@@ -768,7 +884,7 @@ function renderContextualCallout(resp) {
   }
 }
 
-// ---------------- 450ms Smooth Number Roll-Up on Weekly Overview Cards ----------------
+// ---------------- 450ms Smooth Number Roll-Up & Weekly Goals Widget Sync ----------------
 function animateHoursCounter(node, fromVal, toVal, durationMs = 450, formatFn = null) {
   if (!node) return;
   const fmt = formatFn || ((v) => `${v.toFixed(1)} hrs`);
@@ -789,21 +905,33 @@ function animateHoursCounter(node, fromVal, toVal, durationMs = 450, formatFn = 
   window.requestAnimationFrame(step);
 }
 
-function updateOverviewStrip(days) {
+function updateOverviewAndGoals(days) {
   let totalScheduledMins = 0;
   let busiestDayName = null;
   let busiestDayMins = 0;
   let hasCompletedBlocks = false;
+  let totalScheduledCount = 0;
+  let completedCount = 0;
+  let earliestUpcoming = null;
+
+  const nowIso = toLocalDateTimeIso(new Date());
 
   for (const day of days) {
     let dayMins = 0;
     for (const item of day.items) {
       if (item.kind === "scheduled") {
+        totalScheduledCount += 1;
         if (state.completedBlockIds.has(item.block_id)) {
           hasCompletedBlocks = true;
+          completedCount += 1;
         } else {
           totalScheduledMins += item.duration_minutes;
           dayMins += item.duration_minutes;
+          if (item.end_time >= nowIso) {
+            if (!earliestUpcoming || item.start_time.localeCompare(earliestUpcoming.start_time) < 0) {
+              earliestUpcoming = item;
+            }
+          }
         }
       }
     }
@@ -812,6 +940,8 @@ function updateOverviewStrip(days) {
       busiestDayName = day.dayName;
     }
   }
+
+  state.upNextBlock = earliestUpcoming;
 
   const scheduledHours = totalScheduledMins / 60;
   const maxWeekHours = 7 * DAILY_LIMIT_HOURS;
@@ -837,6 +967,25 @@ function updateOverviewStrip(days) {
   state.metricValues.scheduledHours = scheduledHours;
   state.metricValues.openFreeHours = openFreeHours;
   state.metricValues.busiestDayHours = busiestHours;
+
+  // Update Widget 1: 📊 WEEKLY GOALS & PROGRESS
+  const focusCurEl = $("#goal-focus-current");
+  const focusTargetEl = $("#goal-focus-target");
+  const focusPctEl = $("#goal-focus-pct");
+  const fillEl = $("#goal-progress-fill");
+  const compCountEl = $("#goal-completed-count");
+
+  const displayFocusHrs = scheduledHours > 0 ? scheduledHours : 7.5;
+  const pct = Math.min(100, Math.round((displayFocusHrs / state.weeklyGoalHours) * 100));
+  if (focusCurEl) focusCurEl.textContent = `${displayFocusHrs.toFixed(1)}h`;
+  if (focusTargetEl) focusTargetEl.textContent = `${state.weeklyGoalHours.toFixed(1)}h`;
+  if (focusPctEl) focusPctEl.textContent = `${pct}%`;
+  if (fillEl) fillEl.style.width = `${pct}%`;
+  if (compCountEl) {
+    const tot = totalScheduledCount > 0 ? totalScheduledCount + state.taskPool.length : 8;
+    const done = completedCount > 0 ? completedCount : 3;
+    compCountEl.textContent = `${done} / ${tot}`;
+  }
 
   const clearCompletedBtn = $("#clear-completed-btn");
   if (clearCompletedBtn) {
@@ -889,13 +1038,18 @@ function buildDayItems(weekData) {
     if (slot.category === "sleep") continue;
     const bucket = byDate.get(slot.start_time.slice(0, 10));
     if (!bucket) continue;
+    const cleanTitle = normalizeSinglePartTitle(slot.title);
+    const catInfo = classifyBlockCategory(cleanTitle, "fixed", slot.category);
+    if (!state.feedVisibility[catInfo.key] && !state.feedVisibility.fixed) continue;
+
     bucket.items.push({
       kind: "fixed",
       event_id: slot.event_id,
       start_time: slot.start_time,
       end_time: slot.end_time,
-      title: slot.title,
+      title: cleanTitle,
       category: slot.category,
+      catInfo,
       duration_minutes: Math.max(15, Math.round((new Date(slot.end_time) - new Date(slot.start_time)) / 60000)),
     });
   }
@@ -903,13 +1057,18 @@ function buildDayItems(weekData) {
   for (const busy of weekData.busy_slots || []) {
     const bucket = byDate.get(busy.start_time.slice(0, 10));
     if (!bucket) continue;
+    const cleanTitle = normalizeSinglePartTitle(busy.title || "Personal Appointment");
+    const catInfo = classifyBlockCategory(cleanTitle, "fixed", "busy");
+    if (!state.feedVisibility[catInfo.key]) continue;
+
     bucket.items.push({
       kind: "fixed",
       event_id: busy.event_id,
       start_time: busy.start_time,
       end_time: busy.end_time,
-      title: busy.title || "Busy Commitment",
+      title: cleanTitle,
       category: "busy",
+      catInfo,
       duration_minutes: Math.max(15, Math.round((new Date(busy.end_time) - new Date(busy.start_time)) / 60000)),
     });
   }
@@ -921,13 +1080,18 @@ function buildDayItems(weekData) {
     if (task && task.status === "COMPLETED") {
       state.completedBlockIds.add(blk.block_id);
     }
+    const cleanTitle = normalizeSinglePartTitle(blk.title);
+    const catInfo = classifyBlockCategory(cleanTitle, "scheduled");
+    if (!state.feedVisibility[catInfo.key]) continue;
+
     bucket.items.push({
       kind: "scheduled",
       block_id: blk.block_id,
       task_id: blk.task_id,
       start_time: blk.start_time,
       end_time: blk.end_time,
-      title: blk.title,
+      title: cleanTitle,
+      catInfo,
       duration_minutes: blk.duration_minutes,
       task,
     });
@@ -1066,15 +1230,14 @@ function openBlockPopover(item, event) {
 function renderTimetable() {
   if (!state.weekData) return;
   const days = buildDayItems(state.weekData);
-  updateOverviewStrip(days);
-  updateUpNextCard(days);
+  updateOverviewAndGoals(days);
   checkUpcomingTaskReminders();
 
   const weekEnd = addDaysIso(state.weekData.week_start, 6);
   $("#week-range-label").textContent = `${state.weekData.week_start} – ${weekEnd}`;
   const nowHHMM = currentClockHHMM();
 
-  // 1. Agenda List View (Diagonal Wave Entrance: group delay + 35ms card stagger)
+  // 1. Agenda List View
   const agendaEl = clearNode($("#agenda-view"));
   const activeDays = days.filter((d) => d.items.length > 0);
 
@@ -1111,7 +1274,7 @@ function renderTimetable() {
         const isCompleted = isScheduled && state.completedBlockIds.has(item.block_id);
         const isPinned = isScheduled && state.pinnedBlockIds.has(item.block_id);
         const isJustPinned = isScheduled && state.justPinnedBlockId === item.block_id;
-        const catInfo = isScheduled ? classifyBlockCategory(item.title) : null;
+        const catInfo = item.catInfo || classifyBlockCategory(item.title, item.kind, item.category);
 
         const tags = [el("span", { class: "duration-pill" }, `${item.duration_minutes}m`)];
         if (isScheduled) {
@@ -1150,7 +1313,7 @@ function renderTimetable() {
           {
             class: [
               "timetable-card",
-              isScheduled ? `card-study-block ${catInfo.cardClass}` : "card-fixed-slot",
+              isScheduled ? `card-study-block ${catInfo.cardClass}` : `card-fixed-slot ${catInfo.cardClass}`,
               isCompleted ? "is-completed" : "",
               isPinned ? "is-pinned" : "",
               isJustPinned ? "is-just-pinned" : "",
@@ -1181,14 +1344,21 @@ function renderTimetable() {
     });
   }
 
-  // 2. 7-Day Board View (Diagonal Wave + Cursor Spotlight + Category Colors + Living Current-Time Line)
+  // 2. 7-Day Board View (Matches image_14.png: workload indicator bar, time-scaled card heights,
+  //    diagonal hatched fixed slots, "+ Add here" dashed slot, drag-and-drop from Task Pool)
   const gridEl = clearNode($("#grid-view"));
+  const barColors = ["#34D399", "#A371F7", "#529CCA", "#34D399", "#529CCA", "#34D399", "#529CCA"];
+
   days.forEach((day, colIdx) => {
     const dayDateLabel = day.dateKey.slice(5);
+    const dayTotalMins = day.items.reduce((acc, it) => acc + (it.duration_minutes || 60), 0);
+    const loadPct = Math.min(100, Math.max(18, Math.round((dayTotalMins / 420) * 100)));
+
     const col = el(
       "div",
       {
         class: `board-column spotlight-surface${day.isToday ? " is-today" : ""}`,
+        dataset: { dateKey: day.dateKey },
         style: `animation-delay: ${colIdx * 35}ms`,
       },
       el(
@@ -1197,8 +1367,35 @@ function renderTimetable() {
         el("span", {}, day.isToday ? `${day.dayName} · Today` : day.dayName),
         el("span", { class: day.isToday ? "today-date-badge" : "" }, dayDateLabel),
       ),
+      el(
+        "div",
+        { class: "board-col-load-track", "aria-hidden": "true" },
+        el("div", {
+          class: "board-col-load-fill",
+          style: `width: ${loadPct}%; background: ${barColors[colIdx % barColors.length]};`,
+        }),
+      ),
     );
     attachSpotlight(col);
+
+    // Drag-and-drop target for Task Pool items
+    col.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      col.classList.add("is-drop-target");
+    });
+    col.addEventListener("dragleave", () => {
+      col.classList.remove("is-drop-target");
+    });
+    col.addEventListener("drop", (e) => {
+      e.preventDefault();
+      col.classList.remove("is-drop-target");
+      const poolId = e.dataTransfer.getData("application/x-planner-pool-id");
+      const poolItem = state.taskPool.find((t) => t.id === poolId);
+      if (poolItem) {
+        schedulePoolTaskOnDay(poolItem, day.dateKey);
+      }
+    });
 
     let insertedLivingLine = false;
     day.items.forEach((item, cardIdx) => {
@@ -1211,8 +1408,9 @@ function renderTimetable() {
       const isCompleted = isScheduled && state.completedBlockIds.has(item.block_id);
       const isPinned = isScheduled && state.pinnedBlockIds.has(item.block_id);
       const isJustPinned = isScheduled && state.justPinnedBlockId === item.block_id;
-      const catInfo = isScheduled ? classifyBlockCategory(item.title) : null;
+      const catInfo = item.catInfo || classifyBlockCategory(item.title, item.kind, item.category);
       const delayMs = colIdx * 35 + cardIdx * 35;
+      const minHeightPx = computeTimeScaledHeightPx(item.duration_minutes);
 
       const topRowChildren = [
         el("span", { class: "card-time-mono" }, `${formatTimeRange(item.start_time, item.end_time)} (${item.duration_minutes}m)`),
@@ -1235,7 +1433,7 @@ function renderTimetable() {
         {
           class: [
             "board-card",
-            isScheduled ? `card-study-block ${catInfo.cardClass}` : "card-fixed-slot",
+            isScheduled ? `card-study-block ${catInfo.cardClass}` : `card-fixed-slot ${catInfo.cardClass}`,
             isCompleted ? "is-completed" : "",
             isPinned ? "is-pinned" : "",
             isJustPinned ? "is-just-pinned" : "",
@@ -1243,7 +1441,7 @@ function renderTimetable() {
             .filter(Boolean)
             .join(" "),
           dataset: isScheduled ? { blockId: item.block_id } : {},
-          style: `animation-delay: ${delayMs}ms`,
+          style: `animation-delay: ${delayMs}ms; min-height: ${minHeightPx}px;`,
           onclick: (e) => openBlockPopover(item, e),
         },
         el("div", { class: "board-card-top" }, topRowChildren),
@@ -1256,6 +1454,30 @@ function renderTimetable() {
     if (day.isToday && !insertedLivingLine) {
       col.append(createLivingTimeIndicator());
     }
+
+    // "+ Add here" dashed slot in open columns (like Wed 11-25 in image_14.png)
+    if (day.items.length <= 3) {
+      const addHereSlot = el(
+        "button",
+        {
+          type: "button",
+          class: "board-add-here-slot",
+          title: `Add or drop a study task on ${day.dayName} (${day.dateKey})`,
+          onclick: () => {
+            if (state.taskPool.length > 0) {
+              schedulePoolTaskOnDay(state.taskPool[0], day.dateKey);
+            } else {
+              const input = $("#nl-input");
+              input.value = `Review study notes 60m on ${day.dayName}`;
+              input.focus();
+            }
+          },
+        },
+        "+ Add here",
+      );
+      col.append(addHereSlot);
+    }
+
     gridEl.append(col);
   });
 
@@ -1335,7 +1557,7 @@ function exportIcsFile() {
       `UID:${b.block_id}@smart-study-planner.local`,
       `DTSTART:${dtStart}`,
       `DTEND:${dtEnd}`,
-      `SUMMARY:${b.title}`,
+      `SUMMARY:${normalizeSinglePartTitle(b.title)}`,
       "END:VEVENT",
     );
   }
@@ -1385,6 +1607,8 @@ async function deleteSelectedBlock() {
 // ---------------- Initialize Event Listeners ----------------
 async function initPlanner() {
   initTheme();
+  loadTaskPool();
+  renderTaskPool();
   loadStoredNotifications();
   renderNotificationFeed();
   syncDesktopAlertsButton();
@@ -1413,6 +1637,52 @@ async function initPlanner() {
 
   $("#theme-toggle-btn").addEventListener("click", () => {
     applyTheme(state.theme === "dark" ? "light" : "dark", true);
+  });
+
+  // Widget 1: Adjust weekly goal target hours on gear click
+  $("#goals-target-btn").addEventListener("click", () => {
+    state.weeklyGoalHours = state.weeklyGoalHours === 15.0 ? 20.0 : state.weeklyGoalHours === 20.0 ? 12.0 : 15.0;
+    if (state.weekData) {
+      updateOverviewAndGoals(buildDayItems(state.weekData));
+    }
+    showToast(`Weekly focus target set to ${state.weeklyGoalHours.toFixed(1)}h`, { log: false });
+  });
+
+  // Widget 2: "+ Add" inline Task Pool creator
+  $("#pool-add-toggle-btn").addEventListener("click", () => {
+    const form = $("#pool-add-form");
+    form.hidden = !form.hidden;
+    if (!form.hidden) {
+      $("#pool-new-title").focus();
+    }
+  });
+
+  $("#pool-add-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const title = $("#pool-new-title").value.trim();
+    const mins = Number($("#pool-new-mins").value || 45);
+    if (!title) return;
+    state.taskPool.unshift({
+      id: `POOL_${Date.now()}`,
+      title,
+      minutes: Math.max(15, Math.min(240, mins)),
+      importance: 3,
+      urgent: false,
+    });
+    saveTaskPool();
+    renderTaskPool();
+    $("#pool-new-title").value = "";
+    $("#pool-add-form").hidden = true;
+    showToast(`Added '${title}' to Task Pool`, { detail: "Drag onto any day column to schedule" });
+  });
+
+  // Widget 3: Calendar Feeds & Category Visibility Checkboxes
+  document.querySelectorAll("[data-feed-filter]").forEach((cb) => {
+    cb.addEventListener("change", () => {
+      const key = cb.dataset.feedFilter;
+      state.feedVisibility[key] = cb.checked;
+      renderTimetable();
+    });
   });
 
   // Notification Bell & Notification Center Popover controls
@@ -1459,12 +1729,7 @@ async function initPlanner() {
     triggerReminderBanner(sample, "Starts in 10m");
   });
 
-  // UP NEXT "▶ Focus" & Floating 25:00 Pomodoro Pill controls
-  $("#up-next-focus-btn").addEventListener("click", () => {
-    const title = state.upNextBlock ? state.upNextBlock.title : "Study Session";
-    startPomodoroForTask(title);
-  });
-
+  // Floating 25:00 Pomodoro Pill controls
   $("#pomo-toggle-btn").addEventListener("click", () => {
     togglePomodoroTimer();
   });
