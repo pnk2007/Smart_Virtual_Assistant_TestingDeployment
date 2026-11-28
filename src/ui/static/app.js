@@ -20,9 +20,9 @@ const FULL_MONTHS = [
   "July", "August", "September", "October", "November", "December",
 ];
 const DAILY_LIMIT_HOURS = 6.0;
-const GRID_START_HOUR = 6;
-const GRID_END_HOUR = 23;
-const PX_PER_HOUR = 56; // 14px per 15-minute slot
+const GRID_START_HOUR = 0;
+const GRID_END_HOUR = 24;
+const PX_PER_HOUR = 56; // 14px per 15-minute slot (24 * 56 = 1344px total height)
 
 const THEME_STORAGE_KEY = "appa_theme_v10";
 const NOTIF_STORAGE_KEY = "appa_notifications_v10";
@@ -138,6 +138,8 @@ const state = {
     openFreeHours: 42.0,
     busiestDayHours: 0,
   },
+  copiedTask: null, // For Context Menu Copy & Paste
+  hasAutoScrolledGrid: false,
 };
 
 const $ = (sel) => document.querySelector(sel);
@@ -586,7 +588,303 @@ function renderTaskPool() {
 }
 
 // =====================================================================
-// PART 2.2: QUICK-CREATE POPOVER (FOR "+ ADD HERE" & 2D GRID SLOT CLICK)
+// UNIFIED RIGHT-CLICK CONTEXT MENU CONTROLLER
+// =====================================================================
+
+let activeContextMenuTarget = null;
+
+function closeContextMenu() {
+  const menu = $("#calendar-context-menu");
+  if (menu) {
+    menu.hidden = true;
+    menu.querySelectorAll(".ctx-item").forEach((it) => it.classList.remove("is-selected"));
+  }
+  activeContextMenuTarget = null;
+}
+
+function openContextMenu({ clientX, clientY, type, payload }) {
+  closeBlockPopover(true);
+  closeQuickCreatePopover();
+  const notifPop = $("#notif-popover");
+  if (notifPop) notifPop.hidden = true;
+
+  const menu = $("#calendar-context-menu");
+  if (!menu) return;
+  if (menu.parentElement !== document.body) {
+    document.body.appendChild(menu);
+  }
+
+  activeContextMenuTarget = { type, payload };
+
+  const emptyGroup = $("#ctx-empty-group");
+  const schedGroup = $("#ctx-scheduled-group");
+  const fixedGroup = $("#ctx-fixed-group");
+
+  emptyGroup.hidden = type !== "empty";
+  schedGroup.hidden = type !== "scheduled";
+  fixedGroup.hidden = type !== "fixed";
+
+  if (type === "empty") {
+    const pasteBtn = $("#ctx-paste-btn");
+    const pasteLbl = $("#ctx-paste-label");
+    if (state.copiedTask) {
+      pasteBtn.hidden = false;
+      pasteLbl.textContent = `Paste '${state.copiedTask.title.slice(0, 18)}'`;
+    } else {
+      pasteBtn.hidden = true;
+    }
+  } else if (type === "scheduled") {
+    const isCompleted = state.completedBlockIds.has(payload.block_id);
+    const isPinned = state.pinnedBlockIds.has(payload.block_id);
+    const compLbl = $("#ctx-complete-label");
+    const pinLbl = $("#ctx-pin-label");
+    const chainLbl = $("#ctx-chain-label");
+    if (compLbl) compLbl.textContent = isCompleted ? "Reopen task" : "Mark completed";
+    if (pinLbl) pinLbl.textContent = isPinned ? "Unpin time slot" : "Pin time slot";
+    if (chainLbl) chainLbl.textContent = payload.group_id ? "Unlink sequence chain" : "Link to next task";
+  }
+
+  menu.style.visibility = "hidden";
+  menu.style.display = "flex";
+  menu.hidden = false;
+
+  const rect = menu.getBoundingClientRect();
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+
+  let left = clientX;
+  let top = clientY;
+
+  // Horizontal clamping & auto-flip
+  if (left + rect.width > vw - 12) {
+    left = Math.max(12, clientX - rect.width);
+  }
+  // Vertical clamping & auto-flip
+  if (top + rect.height > vh - 12) {
+    top = Math.max(12, clientY - rect.height);
+  }
+
+  menu.style.left = `${Math.round(left)}px`;
+  menu.style.top = `${Math.round(top)}px`;
+  menu.style.display = "";
+  menu.style.visibility = "visible";
+}
+
+async function handleContextMenuAction(action) {
+  const target = activeContextMenuTarget;
+  closeContextMenu();
+  if (!target) return;
+
+  const { type, payload } = target;
+
+  if (type === "empty") {
+    const { dateIso, startHHMM, clientX, clientY } = payload;
+    if (action === "create-event") {
+      openQuickCreatePopover({ dateIso, startHHMM, clientX, clientY });
+    } else if (action === "block-busy") {
+      const startMin = hhmmToMinutes(startHHMM);
+      const endMin = Math.min(24 * 60, startMin + 60);
+      try {
+        await fetchJson("/api/disrupt", {
+          method: "POST",
+          body: JSON.stringify({
+            title: "Personal Appointment",
+            day: dateIso,
+            start_time: startHHMM,
+            end_time: minutesToHHMM(endMin),
+            reference_now: effectiveReferenceNow(),
+          }),
+        });
+        await loadActiveScheduleView();
+        showToast("Blocked 1-hour busy time and adjusted schedule", {
+          detail: `${dateIso} · ${startHHMM} – ${minutesToHHMM(endMin)}`,
+        });
+      } catch (err) {
+        showToast(err.message, { log: false });
+      }
+    } else if (action === "paste-task") {
+      if (!state.copiedTask) return;
+      const t = state.copiedTask;
+      try {
+        const resp = await fetchJson("/api/block/create", {
+          method: "POST",
+          body: JSON.stringify({
+            title: t.title,
+            date: dateIso,
+            start_time: startHHMM,
+            duration_minutes: t.duration_minutes || 60,
+            importance: (t.task && t.task.importance) || 3,
+            allow_overlap: true,
+            auto_slot: false,
+            reference_now: effectiveReferenceNow(),
+          }),
+        });
+        await loadActiveScheduleView();
+        showToast(resp.message || `Pasted '${t.title}' at ${startHHMM}`);
+      } catch (err) {
+        showToast(err.message, { log: false });
+      }
+    }
+  } else if (type === "scheduled") {
+    const blk = payload;
+    if (action === "edit-block") {
+      openBlockPopover(blk, document.querySelector(`[data-block-id="${CSS.escape(blk.block_id)}"]`));
+    } else if (action === "toggle-complete") {
+      try {
+        const res = await fetchJson("/api/block/complete", {
+          method: "POST",
+          body: JSON.stringify({
+            block_id: blk.block_id,
+            task_id: blk.task_id,
+            reference_now: effectiveReferenceNow(),
+          }),
+        });
+        if (res.completed) {
+          state.completedBlockIds.add(blk.block_id);
+        } else {
+          state.completedBlockIds.delete(blk.block_id);
+        }
+        await loadActiveScheduleView();
+        showToast(res.message || (res.completed ? `Completed '${blk.title}'` : `Reopened '${blk.title}'`));
+      } catch (err) {
+        showToast(err.message, { log: false });
+      }
+    } else if (action === "toggle-pin") {
+      try {
+        const res = await fetchJson("/api/block/pin", {
+          method: "POST",
+          body: JSON.stringify({
+            block_id: blk.block_id,
+            task_id: blk.task_id,
+            start_time: blk.start_time,
+            end_time: blk.end_time,
+            title: blk.title,
+            reference_now: effectiveReferenceNow(),
+          }),
+        });
+        if (res.pinned) {
+          state.pinnedBlockIds.add(blk.block_id);
+        } else {
+          state.pinnedBlockIds.delete(blk.block_id);
+        }
+        await loadActiveScheduleView();
+        showToast(res.message || (res.pinned ? `Pinned '${blk.title}'` : `Unpinned '${blk.title}'`));
+      } catch (err) {
+        showToast(err.message, { log: false });
+      }
+    } else if (action === "start-focus") {
+      startPomodoroFocus(blk.title);
+    } else if (action === "toggle-chain") {
+      if (blk.group_id) {
+        // Unlink
+        try {
+          await fetchJson("/api/block/update", {
+            method: "POST",
+            body: JSON.stringify({
+              block_id: blk.block_id,
+              task_id: blk.task_id,
+              title: blk.title,
+              date: blk.start_time.slice(0, 10),
+              start_time: blk.start_time.slice(11, 16),
+              duration_minutes: blk.duration_minutes,
+              group_id: "",
+              group_order: 1,
+              reference_now: effectiveReferenceNow(),
+            }),
+          });
+          await loadActiveScheduleView();
+          showToast(`Unlinked '${blk.title}' from sequential chain`);
+        } catch (err) {
+          showToast(err.message, { log: false });
+        }
+      } else {
+        openBlockPopover(blk, document.querySelector(`[data-block-id="${CSS.escape(blk.block_id)}"]`));
+        const linkSel = $("#popover-link-target");
+        if (linkSel) linkSel.focus();
+      }
+    } else if (action === "duplicate-task") {
+      state.copiedTask = { ...blk };
+      showToast(`Copied '${blk.title}'`, {
+        detail: "Right-click any empty slot or date cell and choose 'Paste task'",
+      });
+    } else if (action === "delete-task") {
+      const deletedCopy = { ...blk };
+      try {
+        await fetchJson("/api/block/delete", {
+          method: "POST",
+          body: JSON.stringify({
+            block_id: blk.block_id,
+            task_id: blk.task_id,
+            delete_mode: "single",
+            reference_now: effectiveReferenceNow(),
+          }),
+        });
+        state.pinnedBlockIds.delete(blk.block_id);
+        state.completedBlockIds.delete(blk.block_id);
+        await loadActiveScheduleView();
+
+        showToast(`Deleted '${deletedCopy.title}'`, {
+          detail: formatTimeRange(deletedCopy.start_time, deletedCopy.end_time),
+          duration: 5000,
+          action: {
+            label: "Undo",
+            onClick: async () => {
+              try {
+                await fetchJson("/api/block/create", {
+                  method: "POST",
+                  body: JSON.stringify({
+                    title: deletedCopy.title,
+                    date: deletedCopy.start_time.slice(0, 10),
+                    start_time: deletedCopy.start_time.slice(11, 16),
+                    duration_minutes: deletedCopy.duration_minutes,
+                    importance: (deletedCopy.task && deletedCopy.task.importance) || 3,
+                    allow_overlap: true,
+                    reference_now: effectiveReferenceNow(),
+                  }),
+                });
+                await loadActiveScheduleView();
+                showToast(`Restored '${deletedCopy.title}'`);
+              } catch (undoErr) {
+                showToast(undoErr.message, { log: false });
+              }
+            },
+          },
+        });
+      } catch (err) {
+        showToast(err.message, { log: false });
+      }
+    }
+  } else if (type === "fixed") {
+    const slot = payload;
+    if (action === "view-fixed") {
+      openBlockPopover(slot, document.querySelector(`[data-event-id="${CSS.escape(slot.event_id || "")}"]`));
+    } else if (action === "study-after-fixed") {
+      const fixedEndIso = slot.end_time;
+      const targetDate = fixedEndIso.slice(0, 10);
+      const targetStart = fixedEndIso.slice(11, 16);
+      openQuickCreatePopover({ dateIso: targetDate, startHHMM: targetStart });
+    } else if (action === "skip-fixed") {
+      try {
+        await fetchJson("/api/fixed-slot/toggle", {
+          method: "POST",
+          body: JSON.stringify({
+            event_id: slot.event_id || "",
+            start_time: slot.start_time,
+            title: slot.title,
+          }),
+        });
+        state.hiddenFixedCount += 1;
+        await loadActiveScheduleView();
+        showToast(`Removed '${slot.title}' for this week`);
+      } catch (err) {
+        showToast(err.message, { log: false });
+      }
+    }
+  }
+}
+
+// =====================================================================
+// PART 2.2: QUICK-CREATE POPOVER (FOR 2D GRID & MONTH RIGHT-CLICK QUICK-CREATE)
 // =====================================================================
 
 let activeQuickCreateAnchor = null;
@@ -1080,24 +1378,54 @@ function startPomodoroForTask(taskTitle) {
 
 // ---------------- Stacked Spring Toasts ----------------
 function showToast(message, options = {}) {
-  const { detail = "", log = true } = options;
+  const { detail = "", log = true, action = null, duration = 2850 } = options;
   if (log) {
     logNotification(message, detail);
   }
   const stack = $("#toast-stack");
   if (!stack) return;
+
+  const children = [
+    createCheckSvg("toast-icon-svg"),
+    el("span", {}, message),
+  ];
+
+  if (action && action.label && typeof action.onClick === "function") {
+    const actionBtn = el(
+      "button",
+      {
+        type: "button",
+        class: "notif-link-btn",
+        style: "color: #529CCA; font-weight: 700; margin-left: 6px; cursor: pointer; text-decoration: underline;",
+        onclick: (e) => {
+          e.stopPropagation();
+          action.onClick();
+          toast.remove();
+        },
+      },
+      action.label,
+    );
+    children.push(actionBtn);
+  }
+
+  const progressBar = el("span", {
+    class: "toast-progress-bar",
+    "aria-hidden": "true",
+    style: `animation-duration: ${duration}ms;`,
+  });
+  children.push(progressBar);
+
   const toast = el(
     "div",
     { class: "notion-toast" },
-    createCheckSvg("toast-icon-svg"),
-    el("span", {}, message),
-    el("span", { class: "toast-progress-bar", "aria-hidden": "true" }),
+    ...children,
   );
   stack.append(toast);
+
   setTimeout(() => {
     toast.classList.add("is-exiting");
     setTimeout(() => toast.remove(), 170);
-  }, 2850);
+  }, duration);
 }
 
 // ---------------- Contextual Callout ----------------
@@ -1226,6 +1554,32 @@ function animateHoursCounter(node, fromVal, toVal, durationMs = 450, formatFn = 
   window.requestAnimationFrame(step);
 }
 
+function generateSparklineSvgPath(values, width = 84, height = 28, padding = 3) {
+  if (!values || values.length === 0) {
+    const baselineY = height - padding;
+    return {
+      line: `M${padding} ${baselineY} L${width - padding} ${baselineY}`,
+      area: `M${padding} ${baselineY} L${width - padding} ${baselineY} L${width - padding} ${height} L${padding} ${height} Z`,
+    };
+  }
+  const minVal = 0;
+  const maxVal = Math.max(...values, 0.5);
+  const n = values.length;
+  const innerW = width - padding * 2;
+  const innerH = height - padding * 2;
+
+  const points = values.map((v, i) => {
+    const x = padding + (n > 1 ? (i / (n - 1)) * innerW : innerW / 2);
+    const norm = (v - minVal) / (maxVal - minVal);
+    const y = height - padding - norm * innerH;
+    return [Math.round(x * 10) / 10, Math.round(y * 10) / 10];
+  });
+
+  const lineD = points.map((p, idx) => `${idx === 0 ? "M" : "L"}${p[0]} ${p[1]}`).join(" ");
+  const areaD = `${lineD} L${points[points.length - 1][0]} ${height} L${points[0][0]} ${height} Z`;
+  return { line: lineD, area: areaD };
+}
+
 function updateOverviewAndGoals(days) {
   let totalScheduledMins = 0;
   let busiestDayName = null;
@@ -1237,8 +1591,13 @@ function updateOverviewAndGoals(days) {
 
   const nowIso = toLocalDateTimeIso(new Date());
 
+  const studyHoursPerDay = [];
+  const freeHoursPerDay = [];
+  const busiestWorkloadPerDay = [];
+
   for (const day of days) {
-    let dayMins = 0;
+    let dayStudyMins = 0;
+    let dayFixedMins = 0;
     for (const item of day.items) {
       if (item.kind === "scheduled") {
         totalScheduledCount += 1;
@@ -1247,26 +1606,34 @@ function updateOverviewAndGoals(days) {
           completedCount += 1;
         } else {
           totalScheduledMins += item.duration_minutes;
-          dayMins += item.duration_minutes;
+          dayStudyMins += item.duration_minutes;
           if (item.end_time >= nowIso) {
             if (!earliestUpcoming || item.start_time.localeCompare(earliestUpcoming.start_time) < 0) {
               earliestUpcoming = item;
             }
           }
         }
+      } else {
+        dayFixedMins += item.duration_minutes;
       }
     }
-    if (dayMins > busiestDayMins) {
-      busiestDayMins = dayMins;
+    const dayTotalMins = dayStudyMins + dayFixedMins;
+    if (dayStudyMins > busiestDayMins) {
+      busiestDayMins = dayStudyMins;
       busiestDayName = day.dayName;
     }
+    const dayStudyHrs = dayStudyMins / 60;
+    const dayFreeHrs = Math.max(0, DAILY_LIMIT_HOURS - dayStudyHrs);
+    studyHoursPerDay.push(dayStudyHrs);
+    freeHoursPerDay.push(dayFreeHrs);
+    busiestWorkloadPerDay.push(dayTotalMins / 60);
   }
 
   state.upNextBlock = earliestUpcoming;
 
   const scheduledHours = totalScheduledMins / 60;
-  const maxWeekHours = 7 * DAILY_LIMIT_HOURS;
-  const openFreeHours = Math.max(0, maxWeekHours - scheduledHours);
+  const maxPeriodHours = days.length * DAILY_LIMIT_HOURS;
+  const openFreeHours = Math.max(0, maxPeriodHours - scheduledHours);
   const busiestHours = busiestDayMins / 60;
 
   animateHoursCounter($("#metric-scheduled-study"), state.metricValues.scheduledHours, scheduledHours, 450);
@@ -1283,6 +1650,34 @@ function updateOverviewAndGoals(days) {
       450,
       (v) => `${busiestDayName} (${v.toFixed(1)} hrs)`,
     );
+  }
+
+  // Update dynamic SVG sparkline paths for the 3 KPI cards
+  const sparkStudy = $("#spark-scheduled");
+  if (sparkStudy) {
+    const { line, area } = generateSparklineSvgPath(studyHoursPerDay);
+    const lineEl = sparkStudy.querySelector(".spark-line");
+    const areaEl = sparkStudy.querySelector(".spark-area");
+    if (lineEl) lineEl.setAttribute("d", line);
+    if (areaEl) areaEl.setAttribute("d", area);
+  }
+
+  const sparkFree = $("#spark-free");
+  if (sparkFree) {
+    const { line, area } = generateSparklineSvgPath(freeHoursPerDay);
+    const lineEl = sparkFree.querySelector(".spark-line");
+    const areaEl = sparkFree.querySelector(".spark-area");
+    if (lineEl) lineEl.setAttribute("d", line);
+    if (areaEl) areaEl.setAttribute("d", area);
+  }
+
+  const sparkBusiest = $("#spark-busiest");
+  if (sparkBusiest) {
+    const { line, area } = generateSparklineSvgPath(busiestWorkloadPerDay);
+    const lineEl = sparkBusiest.querySelector(".spark-line");
+    const areaEl = sparkBusiest.querySelector(".spark-area");
+    if (lineEl) lineEl.setAttribute("d", line);
+    if (areaEl) areaEl.setAttribute("d", area);
   }
 
   state.metricValues.scheduledHours = scheduledHours;
@@ -1474,18 +1869,20 @@ function setChainHighlight(groupId, active) {
 
 /**
  * Attaches direct pointer drag-to-move (vertical + horizontal across day columns)
- * and bottom-edge duration resize with 15-minute snapping and Esc cancellation.
+ * and bottom-edge duration resize with tactile physics, live snap previews,
+ * floating timestamp pill, and Esc cancellation.
  */
 function attachGridBlockInteractions(blockEl, item) {
   if (item.kind !== "scheduled") return;
   const resizeHandle = blockEl.querySelector(".block-resize-handle");
 
-  // 1. Bottom-Edge Duration Resize
+  // 1. Bottom-Edge Duration Resize with 15-minute increments & live duration pill
   if (resizeHandle) {
     resizeHandle.addEventListener("pointerdown", (e) => {
       e.stopPropagation();
       e.preventDefault();
       closeBlockPopover(true);
+      closeContextMenu();
       const colEl = blockEl.parentElement;
       if (!colEl) return;
 
@@ -1497,22 +1894,33 @@ function attachGridBlockInteractions(blockEl, item) {
 
       const timeLabelEl = blockEl.querySelector(".gcal-block-time");
 
+      // Floating live duration tooltip pill
+      const tooltipPill = el(
+        "div",
+        { class: "drag-timestamp-pill" },
+        `${minutesToHHMM(startMin)} – ${minutesToHHMM(startMin + origDuration)} (${origDuration}m)`,
+      );
+      blockEl.appendChild(tooltipPill);
+
       const onMove = (moveEv) => {
         if (cancelled) return;
         const deltaPx = moveEv.clientY - startY;
         const deltaMins = snapMinutes15((deltaPx / PX_PER_HOUR) * 60);
-        newDuration = Math.max(15, Math.min(23 * 60 - startMin, origDuration + deltaMins));
+        newDuration = Math.max(15, Math.min(24 * 60 - startMin, origDuration + deltaMins));
         const heightPx = Math.max(22, (newDuration / 60) * PX_PER_HOUR);
         blockEl.style.height = `${Math.round(heightPx)}px`;
+        const timeText = `${minutesToHHMM(startMin)} – ${minutesToHHMM(startMin + newDuration)} (${newDuration}m)`;
         if (timeLabelEl) {
-          timeLabelEl.textContent = `${minutesToHHMM(startMin)} – ${minutesToHHMM(startMin + newDuration)} (${newDuration}m)`;
+          timeLabelEl.textContent = timeText;
         }
+        tooltipPill.textContent = timeText;
       };
 
       const cleanup = () => {
         window.removeEventListener("pointermove", onMove);
         window.removeEventListener("pointerup", onUp);
         window.removeEventListener("keydown", onKey);
+        tooltipPill.remove();
       };
 
       const onKey = (keyEv) => {
@@ -1558,9 +1966,9 @@ function attachGridBlockInteractions(blockEl, item) {
     });
   }
 
-  // 2. Direct Drag-to-Move across time slots and day columns
+  // 2. Direct Pointer Drag-to-Move across 24h Grid (Lift, Magnetic Ghost, Live Pill, FLIP Drop)
   blockEl.addEventListener("pointerdown", (e) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0) return; // Only primary left-click drags
     if (e.target.closest(".block-resize-handle")) return;
 
     const startX = e.clientX;
@@ -1572,8 +1980,12 @@ function attachGridBlockInteractions(blockEl, item) {
     let isDragging = false;
     let cancelled = false;
     let ghostEl = null;
+    let timestampPill = null;
     let targetDateKey = origDateKey;
     let targetStartMin = origStartMin;
+    let autoScrollRaf = null;
+
+    const scrollContainer = document.querySelector(".gcal-week-container");
 
     const onMove = (moveEv) => {
       if (cancelled) return;
@@ -1584,11 +1996,32 @@ function attachGridBlockInteractions(blockEl, item) {
       if (!isDragging) {
         isDragging = true;
         closeBlockPopover(true);
-        blockEl.style.opacity = "0.45";
+        closeContextMenu();
+        blockEl.classList.add("is-drag-origin");
+
+        // Lift chained blocks if part of group_id
+        if (item.group_id) {
+          document.querySelectorAll(`[data-group-id="${CSS.escape(item.group_id)}"]`).forEach((n) => {
+            if (n !== blockEl) n.classList.add("is-chain-lifted");
+          });
+        }
+
         ghostEl = el("div", { class: "gcal-drag-ghost" });
+        timestampPill = el("div", { class: "drag-timestamp-pill" });
+        ghostEl.appendChild(timestampPill);
       }
 
-      // Identify which day column pointer is over
+      // Auto-scroll when near top or bottom 60px of the grid container
+      if (scrollContainer) {
+        const cRect = scrollContainer.getBoundingClientRect();
+        if (moveEv.clientY < cRect.top + 60) {
+          scrollContainer.scrollTop -= 10;
+        } else if (moveEv.clientY > cRect.bottom - 60) {
+          scrollContainer.scrollTop += 10;
+        }
+      }
+
+      // Identify which day column pointer is currently over
       const dayCols = Array.from(document.querySelectorAll(".gcal-day-col"));
       let hoveredCol = dayCols.find((col) => {
         const r = col.getBoundingClientRect();
@@ -1617,7 +2050,30 @@ function attachGridBlockInteractions(blockEl, item) {
       }
       ghostEl.style.top = `${Math.round(topPx)}px`;
       ghostEl.style.height = `${Math.round(heightPx)}px`;
-      ghostEl.textContent = `${minutesToHHMM(targetStartMin)} – ${minutesToHHMM(targetStartMin + durMins)} · ${ item.title }`;
+
+      // Check whether slot overlaps with any locked FixedSlot
+      const targetDayObj = state.weekData ? buildDayItems(state.weekData).find((d) => d.dateKey === targetDateKey) : null;
+      let hasConflictWithFixed = false;
+      if (targetDayObj) {
+        const candidateEnd = targetStartMin + durMins;
+        for (const it of targetDayObj.items) {
+          if (it.kind !== "scheduled") {
+            const fStart = isoToMinutesFromMidnight(it.start_time);
+            const fEnd = isoToMinutesFromMidnight(it.end_time);
+            if (Math.max(targetStartMin, fStart) < Math.min(candidateEnd, fEnd)) {
+              hasConflictWithFixed = true;
+              break;
+            }
+          }
+        }
+      }
+
+      ghostEl.classList.toggle("is-conflict", hasConflictWithFixed);
+      ghostEl.classList.toggle("is-valid", !hasConflictWithFixed);
+
+      const dayAbbr = targetDayObj ? targetDayObj.dayName : targetDateKey.slice(5);
+      const timeRangeText = `${dayAbbr} · ${minutesToHHMM(targetStartMin)} – ${minutesToHHMM(targetStartMin + durMins)} (${durMins}m)`;
+      timestampPill.textContent = hasConflictWithFixed ? `${timeRangeText} — Conflicts with fixed schedule` : timeRangeText;
     };
 
     const cleanup = () => {
@@ -1625,13 +2081,19 @@ function attachGridBlockInteractions(blockEl, item) {
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("keydown", onKey);
       if (ghostEl && ghostEl.parentElement) ghostEl.remove();
-      blockEl.style.opacity = "";
+      blockEl.classList.remove("is-drag-origin");
+      if (item.group_id) {
+        document.querySelectorAll(`[data-group-id="${CSS.escape(item.group_id)}"]`).forEach((n) => {
+          n.classList.remove("is-chain-lifted");
+        });
+      }
     };
 
     const onKey = (keyEv) => {
       if (keyEv.key === "Escape" && isDragging) {
         cancelled = true;
         cleanup();
+        renderTimetable();
       }
     };
 
@@ -1666,6 +2128,7 @@ function attachGridBlockInteractions(blockEl, item) {
         showToast(res.message || `Moved '${item.title}' to ${targetDateKey} · ${newStartHHMM}`);
       } catch (err) {
         showToast(err.message, { log: false });
+        renderTimetable();
       }
     };
 
@@ -1681,7 +2144,7 @@ function renderWeekTimeGrid(days) {
 
   const barColors = ["#34D399", "#A371F7", "#529CCA", "#34D399", "#529CCA", "#34D399", "#529CCA"];
 
-  // 1. Top Day Header Row (with workload bars + "+ Add here" button)
+  // 1. Top Day Header Row (with workload bars, NO overlapping "+ Add here" buttons)
   const headerRow = el(
     "div",
     { class: "gcal-header-row" },
@@ -1693,27 +2156,27 @@ function renderWeekTimeGrid(days) {
     const dayTotalMins = day.items.reduce((acc, it) => acc + (it.duration_minutes || 60), 0);
     const loadPct = Math.min(100, Math.max(14, Math.round((dayTotalMins / 420) * 100)));
 
-    const addHereBtn = el(
-      "button",
+    const dayHeader = el(
+      "div",
       {
-        type: "button",
-        class: "gcal-header-add-btn",
-        title: `Quick-add task on ${day.dayName} (${day.dateKey})`,
-        onclick: (e) => {
+        class: `gcal-day-header${day.isToday ? " is-today" : ""}`,
+        title: `Right-click empty space or click date header to add tasks on ${day.dayName}`,
+        oncontextmenu: (e) => {
+          e.preventDefault();
           e.stopPropagation();
-          openQuickCreatePopover({
-            dateIso: day.dateKey,
-            startHHMM: "09:00",
-            anchorEl: e.currentTarget,
+          openContextMenu({
+            clientX: e.clientX,
+            clientY: e.clientY,
+            type: "empty",
+            payload: {
+              dateIso: day.dateKey,
+              startHHMM: "09:00",
+              clientX: e.clientX,
+              clientY: e.clientY,
+            },
           });
         },
       },
-      "+ Add here",
-    );
-
-    const dayHeader = el(
-      "div",
-      { class: `gcal-day-header${day.isToday ? " is-today" : ""}` },
       el(
         "div",
         { class: "gcal-day-header-top" },
@@ -1728,7 +2191,6 @@ function renderWeekTimeGrid(days) {
           style: `width: ${loadPct}%; background: ${barColors[colIdx % barColors.length]};`,
         }),
       ),
-      addHereBtn,
     );
 
     // Allow dropping Task Pool cards onto the day header to auto-find an open slot on that day
@@ -1748,7 +2210,7 @@ function renderWeekTimeGrid(days) {
     headerRow.append(dayHeader);
   });
 
-  // 2. Proportional 2D Time-Grid Body (06:00 to 23:00)
+  // 2. Full 24-Hour Vertical Time Grid (00:00 to 24:00)
   const timeAxis = el("div", { class: "gcal-time-axis" });
   for (let h = GRID_START_HOUR; h <= GRID_END_HOUR; h += 1) {
     const topPx = (h - GRID_START_HOUR) * PX_PER_HOUR;
@@ -1769,11 +2231,36 @@ function renderWeekTimeGrid(days) {
     const dayCol = el("div", {
       class: `gcal-day-col${day.isToday ? " is-today" : ""}`,
       dataset: { dateKey: day.dateKey },
+      oncontextmenu: (e) => {
+        if (e.target !== dayCol) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const rect = dayCol.getBoundingClientRect();
+        const relY = Math.max(0, moveClamp(e.clientY - rect.top, 0, rect.height));
+        const minsFromGridStart = snapMinutes15((relY / PX_PER_HOUR) * 60);
+        const snappedStartMin = Math.max(
+          GRID_START_HOUR * 60,
+          Math.min((GRID_END_HOUR - 1) * 60, GRID_START_HOUR * 60 + minsFromGridStart),
+        );
+        const startHHMM = minutesToHHMM(snappedStartMin);
+        openContextMenu({
+          clientX: e.clientX,
+          clientY: e.clientY,
+          type: "empty",
+          payload: {
+            dateIso: day.dateKey,
+            startHHMM,
+            clientX: e.clientX,
+            clientY: e.clientY,
+          },
+        });
+      },
     });
 
     // Clicking any empty 15-minute slot on the 2D column opens Quick-Create Popover at that snapped time
     dayCol.addEventListener("click", (e) => {
       if (e.target !== dayCol) return;
+      closeContextMenu();
       const rect = dayCol.getBoundingClientRect();
       const relY = Math.max(0, moveClamp(e.clientY - rect.top, 0, rect.height));
       const minsFromGridStart = snapMinutes15((relY / PX_PER_HOUR) * 60);
@@ -1869,10 +2356,20 @@ function renderWeekTimeGrid(days) {
             .filter(Boolean)
             .join(" "),
           dataset: {
-            ...(isScheduled ? { blockId: item.block_id } : {}),
+            ...(isScheduled ? { blockId: item.block_id } : { eventId: item.event_id || "" }),
             ...(item.group_id ? { groupId: item.group_id } : {}),
           },
           style: `top: ${Math.round(topPx)}px; height: ${Math.round(heightPx)}px; left: ${leftCalc}; width: ${widthCalc};`,
+          oncontextmenu: (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            openContextMenu({
+              clientX: e.clientX,
+              clientY: e.clientY,
+              type: isScheduled ? "scheduled" : "fixed",
+              payload: item,
+            });
+          },
         },
         el(
           "div",
@@ -1901,9 +2398,9 @@ function renderWeekTimeGrid(days) {
       dayCol.append(blockNode);
     }
 
-    // Glowing live current-time line across Today's column
-    if (day.isToday && nowTotalMins >= GRID_START_HOUR * 60 && nowTotalMins <= GRID_END_HOUR * 60) {
-      const nowTopPx = ((nowTotalMins - GRID_START_HOUR * 60) / 60) * PX_PER_HOUR;
+    // Glowing live current-time line across Today's column (00:00 - 24:00 scale)
+    if (day.isToday && nowTotalMins >= 0 && nowTotalMins <= 1440) {
+      const nowTopPx = (nowTotalMins / 60) * PX_PER_HOUR;
       dayCol.append(
         el(
           "div",
@@ -1918,6 +2415,15 @@ function renderWeekTimeGrid(days) {
   });
 
   gridHost.append(headerRow, el("div", { class: "gcal-grid-scroll" }, gridBody));
+
+  // Auto-scroll smoothly to 06:30 on initial load so daytime hours are centered
+  if (!state.hasAutoScrolledGrid) {
+    state.hasAutoScrolledGrid = true;
+    requestAnimationFrame(() => {
+      const targetScrollPx = 6.5 * PX_PER_HOUR; // 06:30 = 364px
+      gridHost.scrollTo({ top: targetScrollPx, behavior: "smooth" });
+    });
+  }
 }
 
 function moveClamp(v, lo, hi) {
@@ -1945,6 +2451,47 @@ function renderMonthBoard() {
   const { year, month, grid_start: gridStart } = state.monthData;
   $("#canvas-main-title").textContent = `${FULL_MONTHS[month - 1]} ${year}`;
   $("#week-range-label").textContent = `${state.monthData.grid_start} – ${state.monthData.grid_end}`;
+
+  // Recalculate KPI summary metrics and sparklines for Month view
+  const monthDaysForKPI = [];
+  const daysInMonthCount = new Date(year, month, 0).getDate();
+  for (let d = 1; d <= daysInMonthCount; d += 1) {
+    const dk = `${year}-${pad2(month)}-${pad2(d)}`;
+    const dObj = new Date(dk + "T00:00:00");
+    const jsDay = dObj.getDay();
+    const dayName = DAY_NAMES[jsDay === 0 ? 6 : jsDay - 1];
+    monthDaysForKPI.push({
+      dateKey: dk,
+      dayName,
+      items: [],
+    });
+  }
+  const kpiMap = new Map(monthDaysForKPI.map((d) => [d.dateKey, d.items]));
+  for (const blk of state.monthData.blocks || []) {
+    const dk = blk.start_time.slice(0, 10);
+    if (kpiMap.has(dk)) {
+      kpiMap.get(dk).push({
+        kind: "scheduled",
+        block_id: blk.block_id,
+        duration_minutes: blk.duration_minutes,
+        start_time: blk.start_time,
+        end_time: blk.end_time,
+      });
+    }
+  }
+  for (const slot of state.monthData.fixed_slots || []) {
+    if (slot.category === "sleep") continue;
+    const dk = slot.start_time.slice(0, 10);
+    if (kpiMap.has(dk)) {
+      kpiMap.get(dk).push({
+        kind: "fixed",
+        duration_minutes: Math.max(15, Math.round((new Date(slot.end_time) - new Date(slot.start_time)) / 60000)),
+        start_time: slot.start_time,
+        end_time: slot.end_time,
+      });
+    }
+  }
+  updateOverviewAndGoals(monthDaysForKPI);
 
   const weekdaysHeader = el(
     "div",
@@ -2017,18 +2564,48 @@ function renderMonthBoard() {
 
     const pillsContainer = el("div", { class: "month-pills-list" });
     for (const item of visibleItems) {
+      const isSched = item.kind === "scheduled";
       const pill = el(
         "div",
         {
           class: `month-task-pill ${item.catInfo.cardClass}`,
-          title: `${formatTimeRange(item.start_time, item.end_time)} · ${item.title}`,
+          title: `${formatTimeRange(item.start_time, item.end_time)} · ${item.title} (Right-click for options)`,
+          draggable: isSched ? "true" : "false",
           onclick: (e) => {
             e.stopPropagation();
+            closeContextMenu();
             openBlockPopover(item, e.currentTarget, e);
+          },
+          oncontextmenu: (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            openContextMenu({
+              clientX: e.clientX,
+              clientY: e.clientY,
+              type: isSched ? "scheduled" : "fixed",
+              payload: item,
+            });
           },
         },
         `${item.start_time.slice(11, 16)} ${item.title}`,
       );
+
+      if (isSched) {
+        pill.addEventListener("dragstart", (e) => {
+          e.stopPropagation();
+          e.dataTransfer.effectAllowed = "move";
+          e.dataTransfer.setData("application/x-planner-block-id", item.block_id);
+          e.dataTransfer.setData("application/x-planner-block-item", JSON.stringify({
+            block_id: item.block_id,
+            task_id: item.task_id,
+            title: item.title,
+            duration_minutes: item.duration_minutes,
+            origDate: item.start_time.slice(0, 10),
+            origStart: item.start_time.slice(11, 16),
+          }));
+        });
+      }
+
       pillsContainer.append(pill);
     }
 
@@ -2061,7 +2638,23 @@ function renderMonthBoard() {
           .filter(Boolean)
           .join(" "),
         dataset: { dateKey },
+        oncontextmenu: (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          openContextMenu({
+            clientX: e.clientX,
+            clientY: e.clientY,
+            type: "empty",
+            payload: {
+              dateIso: dateKey,
+              startHHMM: "09:00",
+              clientX: e.clientX,
+              clientY: e.clientY,
+            },
+          });
+        },
         onclick: (e) => {
+          closeContextMenu();
           openQuickCreatePopover({
             dateIso: dateKey,
             startHHMM: "09:00",
@@ -2073,7 +2666,17 @@ function renderMonthBoard() {
       },
       el(
         "div",
-        { class: "month-day-top" },
+        {
+          class: "month-day-top",
+          title: "Click date number to jump to Week view for this date",
+          onclick: (e) => {
+            e.stopPropagation();
+            closeContextMenu();
+            const cellDate = new Date(dateKey + "T00:00:00");
+            state.weekStart = getCurrentWeekMondayIso(cellDate);
+            switchCalendarViewMode("grid");
+          },
+        },
         el("span", { class: "month-day-num" }, dateKey.slice(8, 10)),
         items.length ? el("span", {}, `${items.length}`) : null,
       ),
@@ -2087,9 +2690,39 @@ function renderMonthBoard() {
     cell.addEventListener("dragleave", () => {
       cell.classList.remove("is-drop-target");
     });
-    cell.addEventListener("drop", (e) => {
+    cell.addEventListener("drop", async (e) => {
       e.preventDefault();
       cell.classList.remove("is-drop-target");
+
+      // Check if dragging an existing block pill from month view
+      const blockItemRaw = e.dataTransfer.getData("application/x-planner-block-item");
+      if (blockItemRaw) {
+        try {
+          const bInfo = JSON.parse(blockItemRaw);
+          if (bInfo.origDate !== dateKey) {
+            await fetchJson("/api/block/update", {
+              method: "POST",
+              body: JSON.stringify({
+                block_id: bInfo.block_id,
+                task_id: bInfo.task_id,
+                title: bInfo.title,
+                date: dateKey,
+                start_time: bInfo.origStart,
+                duration_minutes: bInfo.duration_minutes,
+                ripple_group: true,
+                allow_overlap: true,
+                reference_now: effectiveReferenceNow(),
+              }),
+            });
+            await loadMonthSchedule();
+            showToast(`Moved '${bInfo.title}' to ${dateKey}`);
+          }
+        } catch (err) {
+          showToast(err.message, { log: false });
+        }
+        return;
+      }
+
       const poolId = e.dataTransfer.getData("application/x-planner-pool-id");
       const poolItem = state.taskPool.find((t) => t.id === poolId);
       if (poolItem) {
@@ -2286,7 +2919,24 @@ function renderAgendaList(days) {
       },
       el(
         "div",
-        { class: "agenda-day-header" },
+        {
+          class: "agenda-day-header",
+          oncontextmenu: (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            openContextMenu({
+              clientX: e.clientX,
+              clientY: e.clientY,
+              type: "empty",
+              payload: {
+                dateIso: day.dateKey,
+                startHHMM: "09:00",
+                clientX: e.clientX,
+                clientY: e.clientY,
+              },
+            });
+          },
+        },
         el("span", {}, dayTitleChildren),
         el("span", {}, `${day.items.length} item(s)`),
       ),
@@ -2331,7 +2981,20 @@ function renderAgendaList(days) {
             .join(" "),
           dataset: isScheduled ? { blockId: item.block_id } : {},
           style: `animation-delay: ${groupIdx * 35 + cardIdx * 35}ms`,
-          onclick: (e) => openBlockPopover(item, e.currentTarget, e),
+          onclick: (e) => {
+            closeContextMenu();
+            openBlockPopover(item, e.currentTarget, e);
+          },
+          oncontextmenu: (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            openContextMenu({
+              clientX: e.clientX,
+              clientY: e.clientY,
+              type: isScheduled ? "scheduled" : "fixed",
+              payload: item,
+            });
+          },
         },
         el(
           "div",
@@ -3125,16 +3788,24 @@ async function initPlanner() {
 
   // Analytics Modal controls
   const analyticsModal = $("#analytics-modal-backdrop");
-  $("#analytics-open-btn").addEventListener("click", openAnalyticsModal);
-  $("#analytics-modal-close-btn").addEventListener("click", () => {
-    analyticsModal.hidden = true;
-  });
-  $("#analytics-close-footer-btn").addEventListener("click", () => {
-    analyticsModal.hidden = true;
-  });
-  analyticsModal.addEventListener("click", (e) => {
-    if (e.target === analyticsModal) analyticsModal.hidden = true;
-  });
+  if ($("#analytics-open-btn")) {
+    $("#analytics-open-btn").addEventListener("click", openAnalyticsModal);
+  }
+  if ($("#analytics-modal-close-btn")) {
+    $("#analytics-modal-close-btn").addEventListener("click", () => {
+      if (analyticsModal) analyticsModal.hidden = true;
+    });
+  }
+  if ($("#analytics-close-footer-btn")) {
+    $("#analytics-close-footer-btn").addEventListener("click", () => {
+      if (analyticsModal) analyticsModal.hidden = true;
+    });
+  }
+  if (analyticsModal) {
+    analyticsModal.addEventListener("click", (e) => {
+      if (e.target === analyticsModal) analyticsModal.hidden = true;
+    });
+  }
 
   // Weekly Goals target button
   $("#goals-target-btn").addEventListener("click", () => {
@@ -3777,6 +4448,58 @@ async function initPlanner() {
   });
 
   $("#export-ics-btn").addEventListener("click", exportIcsFile);
+
+  // Context menu actions and keyboard dismissal
+  const contextMenuEl = $("#calendar-context-menu");
+  if (contextMenuEl) {
+    contextMenuEl.addEventListener("click", (e) => {
+      const btn = e.target.closest(".ctx-item");
+      if (btn && btn.dataset.action) {
+        handleContextMenuAction(btn.dataset.action);
+      }
+    });
+  }
+
+  // Dismiss context menu on outside click, window scroll or Escape
+  window.addEventListener("click", (e) => {
+    if (!e.target.closest("#calendar-context-menu")) {
+      closeContextMenu();
+    }
+  });
+
+  window.addEventListener("scroll", () => closeContextMenu(), true);
+
+  window.addEventListener("keydown", (e) => {
+    const menu = $("#calendar-context-menu");
+    if (!menu || menu.hidden) return;
+
+    if (e.key === "Escape") {
+      closeContextMenu();
+      return;
+    }
+
+    const items = Array.from(menu.querySelectorAll(".ctx-group:not([hidden]) .ctx-item:not([hidden])"));
+    if (!items.length) return;
+
+    const currentIdx = items.findIndex((it) => it.classList.contains("is-selected"));
+
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      const nextIdx = currentIdx < items.length - 1 ? currentIdx + 1 : 0;
+      items.forEach((it, idx) => it.classList.toggle("is-selected", idx === nextIdx));
+      items[nextIdx].focus();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      const prevIdx = currentIdx > 0 ? currentIdx - 1 : items.length - 1;
+      items.forEach((it, idx) => it.classList.toggle("is-selected", idx === prevIdx));
+      items[prevIdx].focus();
+    } else if (e.key === "Enter") {
+      if (currentIdx >= 0) {
+        e.preventDefault();
+        items[currentIdx].click();
+      }
+    }
+  });
 
   syncSegmentedSlider();
   await loadWeekSchedule();
