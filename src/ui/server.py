@@ -153,10 +153,13 @@ class FixedSlotToggleRequest(BaseModel):
 
 
 class DisruptBusyRequest(BaseModel):
-    title: str = Field(default="Busy Commitment")
+    title: str = Field(default="Busy Time")
+    label: Optional[str] = None
     date: Optional[str] = None
+    day: Optional[str] = None
     start_time: str
-    end_time: str
+    end_time: Optional[str] = None
+    duration_minutes: int = Field(default=60, ge=15, le=720)
     reference_now: Optional[str] = None
 
 
@@ -1251,26 +1254,33 @@ def create_ui_app(settings: Optional[Settings] = None) -> FastAPI:
         }
 
     @app.post("/api/disrupt")
+    @app.post("/api/busy")
+    @app.post("/api/fixed/create")
     def api_disrupt(request: Request, body: DisruptBusyRequest = Body(...)) -> dict[str, Any]:
         """
-        Blocks off a busy commitment interval (title, date, start/end time) and automatically
+        Blocks off a busy commitment interval (title, date, start/end time or duration) and automatically
         shifts overlapping unpinned study blocks to open slots.
         """
         cfg = _get_cfg(request)
         now = _resolve_ref_now(request, body.reference_now)
         window_end = now + timedelta(days=PLANNING_HORIZON_DAYS)
         fallback_date = now.strftime("%Y-%m-%d")
+        target_date = body.date or body.day or fallback_date
 
         try:
-            busy_start = _parse_busy_datetime(body.date, body.start_time, fallback_date)
-            busy_end = _parse_busy_datetime(body.date, body.end_time, fallback_date)
+            busy_start = _parse_busy_datetime(target_date, body.start_time, fallback_date)
+            if body.end_time and body.end_time.strip():
+                busy_end = _parse_busy_datetime(target_date, body.end_time, fallback_date)
+            else:
+                dur = max(15, min(720, int(body.duration_minutes or 60)))
+                busy_end = busy_start + timedelta(minutes=dur)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=f"Invalid busy time format: {exc}") from exc
 
         if busy_end <= busy_start:
             raise HTTPException(status_code=422, detail="End time must be after start time.")
 
-        note = (body.title or "Busy Commitment").strip() or "Busy Commitment"
+        note = (body.label or body.title or "Busy Time").strip() or "Busy Time"
 
         with deps.open_store(cfg) as store:
             busy_slot = store.add_busy_slot(busy_start, busy_end, note)
@@ -1279,6 +1289,9 @@ def create_ui_app(settings: Optional[Settings] = None) -> FastAPI:
             plan = block_out(busy_start, busy_end, fixed, existing_blocks, existing_tasks, now, window_end)
             if plan.ok and (plan.removed_block_ids or plan.new_blocks):
                 store.replace_blocks(plan.removed_block_ids, plan.new_blocks)
+            session = SESSION_MANAGER.get()
+            session.scheduled_blocks = [session.apply_block_metadata(b) for b in store.blocks()]
+            session.active_tasks = [session.apply_task_metadata(t) for t in store.tasks()]
 
         return {
             "blocked": True,

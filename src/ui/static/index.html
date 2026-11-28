@@ -337,46 +337,65 @@
 
     <!-- Main Calendar Canvas -->
     <main class="main-canvas" aria-label="Academic Schedule">
-      <!-- Weekly Study Overview Strip (3 Metric Cards with Inline Sparklines) -->
+      <!-- Weekly Study Overview Strip (3 Metric Cards with Full-Width Interactive Charts) -->
       <section class="overview-strip" aria-label="Weekly Study Overview">
-        <div class="overview-card spotlight-surface">
-          <div class="overview-card-body">
+        <div class="overview-card spotlight-surface" id="kpi-card-scheduled">
+          <div class="overview-card-top">
             <div class="overview-metric-col">
               <span class="overview-label">Scheduled Study</span>
               <strong id="metric-scheduled-study" class="overview-value">0.0 hrs</strong>
-              <span id="metric-scheduled-sub" class="overview-sub">Planned this period</span>
             </div>
-            <svg id="spark-scheduled" class="overview-sparkline spark-blue" viewBox="0 0 84 28" aria-hidden="true">
-              <path class="spark-area" d="M2 25 L16 25 L28 22 L40 25 L54 24 L64 8 L72 23 L82 22 L82 28 L2 28 Z"/>
-              <path class="spark-line" d="M2 25 L16 25 L28 22 L40 25 L54 24 L64 8 L72 23 L82 22"/>
+            <span id="metric-scheduled-sub" class="overview-sub overview-scrub-badge">Planned this period</span>
+          </div>
+          <div class="overview-chart-host">
+            <svg id="spark-scheduled" class="overview-sparkline spark-blue" viewBox="0 0 240 44" preserveAspectRatio="none" aria-hidden="true">
+              <defs>
+                <linearGradient id="grad-spark-blue" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#529CCA" stop-opacity="0.34"/>
+                  <stop offset="100%" stop-color="#529CCA" stop-opacity="0.02"/>
+                </linearGradient>
+              </defs>
+              <path class="spark-area" fill="url(#grad-spark-blue)" d="M4 39 L42 39 L80 32 L118 39 L156 36 L194 12 L236 34 L236 44 L4 44 Z"/>
+              <path class="spark-line" d="M4 39 L42 39 L80 32 L118 39 L156 36 L194 12 L236 34"/>
+              <g class="spark-hover-layer"></g>
             </svg>
           </div>
         </div>
 
-        <div class="overview-card spotlight-surface">
-          <div class="overview-card-body">
+        <div class="overview-card spotlight-surface" id="kpi-card-free">
+          <div class="overview-card-top">
             <div class="overview-metric-col">
               <span class="overview-label">Open Free Time</span>
               <strong id="metric-open-free" class="overview-value">42.0 hrs</strong>
-              <span id="metric-free-sub" class="overview-sub">Available before daily limit</span>
             </div>
-            <svg id="spark-free" class="overview-sparkline spark-green" viewBox="0 0 84 28" aria-hidden="true">
-              <path class="spark-area" d="M2 25 L20 25 L36 25 L50 24 L60 11 L68 18 L75 10 L82 24 L82 28 L2 28 Z"/>
-              <path class="spark-line" d="M2 25 L20 25 L36 25 L50 24 L60 11 L68 18 L75 10 L82 24"/>
+            <span id="metric-free-sub" class="overview-sub overview-scrub-badge">Available before daily limit</span>
+          </div>
+          <div class="overview-chart-host">
+            <svg id="spark-free" class="overview-sparkline spark-green" viewBox="0 0 240 44" preserveAspectRatio="none" aria-hidden="true">
+              <defs>
+                <linearGradient id="grad-spark-green" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#34D399" stop-opacity="0.34"/>
+                  <stop offset="100%" stop-color="#34D399" stop-opacity="0.02"/>
+                </linearGradient>
+              </defs>
+              <path class="spark-area" fill="url(#grad-spark-green)" d="M4 14 L42 14 L80 18 L118 14 L156 16 L194 34 L236 18 L236 44 L4 44 Z"/>
+              <path class="spark-line" d="M4 14 L42 14 L80 18 L118 14 L156 16 L194 34 L236 18"/>
+              <g class="spark-hover-layer"></g>
             </svg>
           </div>
         </div>
 
-        <div class="overview-card spotlight-surface">
-          <div class="overview-card-body">
+        <div class="overview-card spotlight-surface" id="kpi-card-busiest">
+          <div class="overview-card-top">
             <div class="overview-metric-col">
               <span class="overview-label">Busiest Day</span>
               <strong id="metric-busiest-day" class="overview-value">None yet</strong>
-              <span id="metric-busiest-sub" class="overview-sub">Heaviest daily workload</span>
             </div>
-            <svg id="spark-busiest" class="overview-sparkline spark-amber" viewBox="0 0 84 28" aria-hidden="true">
-              <path class="spark-area" d="M2 25 L18 25 L30 24 L42 25 L54 23 L62 25 L67 6 L71 25 L82 25 L82 28 L2 28 Z"/>
-              <path class="spark-line" d="M2 25 L18 25 L30 24 L42 25 L54 23 L62 25 L67 6 L71 25 L82 25"/>
+            <span id="metric-busiest-sub" class="overview-sub overview-scrub-badge">Heaviest daily workload</span>
+          </div>
+          <div class="overview-chart-host">
+            <svg id="spark-busiest" class="overview-sparkline spark-amber" viewBox="0 0 240 44" preserveAspectRatio="none" aria-hidden="true">
+              <g class="spark-bars-layer"></g>
             </svg>
           </div>
         </div>
@@ -632,9 +651,28 @@
 
       <div class="split-2">
         <div class="field-group">
-          <label for="qc-duration" class="field-label">Duration (mins)</label>
-          <input type="number" id="qc-duration" class="notion-input" min="15" max="480" step="15" value="60" required>
+          <label for="qc-duration" class="field-label">Duration</label>
+          <select id="qc-duration" class="notion-input" required>
+            <option value="15">15m</option>
+            <option value="30">30m</option>
+            <option value="45">45m</option>
+            <option value="60" selected>60m (1h)</option>
+            <option value="90">90m (1.5h)</option>
+            <option value="120">120m (2h)</option>
+            <option value="180">180m (3h)</option>
+          </select>
         </div>
+        <div class="field-group">
+          <label for="qc-category" class="field-label">Category</label>
+          <select id="qc-category" class="notion-input">
+            <option value="study" selected>Study Prep (Blue)</option>
+            <option value="coding">Coding Lab (Purple)</option>
+            <option value="personal">Personal (Teal)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="split-2">
         <div class="field-group">
           <label for="qc-importance" class="field-label">Priority</label>
           <select id="qc-importance" class="notion-input">
@@ -644,10 +682,6 @@
             <option value="5">Urgent</option>
           </select>
         </div>
-      </div>
-
-      <!-- PART 3.4: Recurring Tasks Selector -->
-      <div class="split-2">
         <div class="field-group">
           <label for="qc-recurrence" class="field-label">Repeat</label>
           <select id="qc-recurrence" class="notion-input">
@@ -658,11 +692,8 @@
             <option value="MONTHLY">Monthly</option>
           </select>
         </div>
-        <div class="field-group">
-          <label for="qc-recurrence-count" class="field-label">Occurrences</label>
-          <input type="number" id="qc-recurrence-count" class="notion-input" min="1" max="20" value="4">
-        </div>
       </div>
+      <input type="hidden" id="qc-recurrence-count" value="4">
 
       <div class="btn-row" style="margin-top: 4px;">
         <button type="submit" id="qc-save-btn" class="notion-btn notion-btn-primary" style="flex: 1;">

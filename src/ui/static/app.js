@@ -245,9 +245,6 @@ function classifyBlockCategory(title, kind = "scheduled", slotCategory = "") {
     if (slotCategory === "lab" || /\b(thực hành|lab|oop|dsa)\b/.test(low)) {
       return { key: "coding", cardClass: "cat-coding", dotClass: "dot-coding", label: "Coding Lab" };
     }
-    if (slotCategory === "busy" || /\b(personal|appointment|doctor|beach|đi chợ)\b/.test(low)) {
-      return { key: "personal", cardClass: "cat-personal", dotClass: "dot-personal", label: "Personal" };
-    }
     return { key: "fixed", cardClass: "cat-fixed", dotClass: "dot-fixed", label: "Fixed Class" };
   }
   if (/\b(c\+\+|python|java|oop|dsa|ctdl|lab|code|coding|homework|assignment|debug|docker|fastapi|sql|git|thực hành|lập trình)\b/.test(low)) {
@@ -280,6 +277,14 @@ function minutesToHHMM(totalMinutes) {
   const hh = Math.floor(clamped / 60);
   const mm = clamped % 60;
   return `${pad2(hh)}:${pad2(mm)}`;
+}
+
+function hhmmToMinutes(hhmmStr) {
+  if (!hhmmStr || typeof hhmmStr !== "string") return 9 * 60;
+  const parts = hhmmStr.trim().split(":");
+  const hh = Number(parts[0]) || 0;
+  const mm = Number(parts[1]) || 0;
+  return hh * 60 + mm;
 }
 
 function snapMinutes15(mins) {
@@ -671,9 +676,14 @@ function openContextMenu({ clientX, clientY, type, payload }) {
 }
 
 async function handleContextMenuAction(action) {
-  const target = activeContextMenuTarget;
+  const target = activeContextMenuTarget
+    ? {
+        type: activeContextMenuTarget.type,
+        payload: activeContextMenuTarget.payload ? { ...activeContextMenuTarget.payload } : null,
+      }
+    : null;
   closeContextMenu();
-  if (!target) return;
+  if (!target || !target.payload) return;
 
   const { type, payload } = target;
 
@@ -685,13 +695,16 @@ async function handleContextMenuAction(action) {
       const startMin = hhmmToMinutes(startHHMM);
       const endMin = Math.min(24 * 60, startMin + 60);
       try {
-        await fetchJson("/api/disrupt", {
+        await fetchJson("/api/busy", {
           method: "POST",
           body: JSON.stringify({
-            title: "Personal Appointment",
+            title: "Busy Time",
+            label: "Busy Time",
+            date: dateIso,
             day: dateIso,
             start_time: startHHMM,
             end_time: minutesToHHMM(endMin),
+            duration_minutes: 60,
             reference_now: effectiveReferenceNow(),
           }),
         });
@@ -888,6 +901,7 @@ async function handleContextMenuAction(action) {
 // =====================================================================
 
 let activeQuickCreateAnchor = null;
+let quickCreateOpenedAt = 0;
 
 function openQuickCreatePopover({ dateIso, startHHMM = "09:00", anchorEl = null, clientX = null, clientY = null }) {
   closeBlockPopover(true);
@@ -900,16 +914,19 @@ function openQuickCreatePopover({ dateIso, startHHMM = "09:00", anchorEl = null,
     document.body.appendChild(pop);
   }
 
+  quickCreateOpenedAt = Date.now();
   activeQuickCreateAnchor = anchorEl;
   $("#qc-slot-label").textContent = `${dateIso} · ${startHHMM}`;
   $("#qc-title").value = "";
   $("#qc-date").value = dateIso;
   $("#qc-start").value = startHHMM;
   $("#qc-duration").value = "60";
+  if ($("#qc-category")) $("#qc-category").value = "study";
   $("#qc-importance").value = "3";
   $("#qc-recurrence").value = "NONE";
-  $("#qc-recurrence-count").value = "4";
+  if ($("#qc-recurrence-count")) $("#qc-recurrence-count").value = "4";
 
+  pop.style.zIndex = "9999";
   pop.style.visibility = "hidden";
   pop.style.display = "block";
   pop.hidden = false;
@@ -940,7 +957,9 @@ function openQuickCreatePopover({ dateIso, startHHMM = "09:00", anchorEl = null,
   pop.style.left = `${Math.round(left)}px`;
   pop.style.display = "";
   pop.style.visibility = "visible";
-  $("#qc-title").focus();
+  setTimeout(() => {
+    if ($("#qc-title")) $("#qc-title").focus();
+  }, 15);
 }
 
 function closeQuickCreatePopover() {
@@ -1554,36 +1573,225 @@ function animateHoursCounter(node, fromVal, toVal, durationMs = 450, formatFn = 
   window.requestAnimationFrame(step);
 }
 
-function generateSparklineSvgPath(values, width = 84, height = 28, padding = 3) {
+function highlightCalendarDayByKey(dateKey, active) {
+  if (!dateKey) return;
+  document.querySelectorAll(`[data-date-key="${CSS.escape(dateKey)}"]`).forEach((elNode) => {
+    elNode.classList.toggle("is-kpi-highlighted", active);
+  });
+}
+
+function generateSparklineSvgPath(values, width = 240, height = 44, paddingX = 6, paddingY = 5) {
   if (!values || values.length === 0) {
-    const baselineY = height - padding;
+    const baselineY = height - paddingY;
     return {
-      line: `M${padding} ${baselineY} L${width - padding} ${baselineY}`,
-      area: `M${padding} ${baselineY} L${width - padding} ${baselineY} L${width - padding} ${height} L${padding} ${height} Z`,
+      line: `M${paddingX} ${baselineY} L${width - paddingX} ${baselineY}`,
+      area: `M${paddingX} ${baselineY} L${width - paddingX} ${baselineY} L${width - paddingX} ${height} L${paddingX} ${height} Z`,
+      points: [],
     };
   }
   const minVal = 0;
-  const maxVal = Math.max(...values, 0.5);
+  const maxVal = Math.max(...values, 1.0);
   const n = values.length;
-  const innerW = width - padding * 2;
-  const innerH = height - padding * 2;
+  const innerW = width - paddingX * 2;
+  const innerH = height - paddingY * 2;
 
   const points = values.map((v, i) => {
-    const x = padding + (n > 1 ? (i / (n - 1)) * innerW : innerW / 2);
+    const x = paddingX + (n > 1 ? (i / (n - 1)) * innerW : innerW / 2);
     const norm = (v - minVal) / (maxVal - minVal);
-    const y = height - padding - norm * innerH;
+    const y = height - paddingY - norm * innerH;
     return [Math.round(x * 10) / 10, Math.round(y * 10) / 10];
   });
 
-  const lineD = points.map((p, idx) => `${idx === 0 ? "M" : "L"}${p[0]} ${p[1]}`).join(" ");
+  // Smooth cubic bezier / Catmull-Rom curve for area & line charts
+  let lineD = "";
+  if (points.length === 1) {
+    lineD = `M${paddingX} ${points[0][1]} L${width - paddingX} ${points[0][1]}`;
+  } else {
+    lineD = `M${points[0][0]} ${points[0][1]}`;
+    for (let i = 0; i < points.length - 1; i += 1) {
+      const p0 = points[i];
+      const p1 = points[i + 1];
+      const midX = Math.round(((p0[0] + p1[0]) / 2) * 10) / 10;
+      lineD += ` C${midX} ${p0[1]}, ${midX} ${p1[1]}, ${p1[0]} ${p1[1]}`;
+    }
+  }
   const areaD = `${lineD} L${points[points.length - 1][0]} ${height} L${points[0][0]} ${height} Z`;
-  return { line: lineD, area: areaD };
+  return { line: lineD, area: areaD, points };
+}
+
+function renderInteractiveAreaKpiChart(svgNode, subBadgeEl, defaultSubText, days, values, colorHex, formatTooltip) {
+  if (!svgNode) return;
+  const width = 240;
+  const height = 44;
+  const { line, area, points } = generateSparklineSvgPath(values, width, height);
+  const lineEl = svgNode.querySelector(".spark-line");
+  const areaEl = svgNode.querySelector(".spark-area");
+  if (lineEl) lineEl.setAttribute("d", line);
+  if (areaEl) areaEl.setAttribute("d", area);
+
+  let hoverLayer = svgNode.querySelector(".spark-hover-layer");
+  if (!hoverLayer) {
+    hoverLayer = svgEl("g", { class: "spark-hover-layer" });
+    svgNode.appendChild(hoverLayer);
+  }
+  clearNode(hoverLayer);
+
+  if (subBadgeEl && !subBadgeEl.classList.contains("is-scrubbing")) {
+    subBadgeEl.textContent = defaultSubText;
+  }
+
+  const n = days.length;
+  if (!n || !points.length) return;
+  const colW = width / n;
+
+  days.forEach((day, idx) => {
+    const pt = points[idx] || [colW * idx + colW / 2, height - 6];
+    const guideLine = svgEl("line", {
+      x1: String(pt[0]),
+      y1: "2",
+      x2: String(pt[0]),
+      y2: String(height),
+      stroke: colorHex,
+      "stroke-width": "1",
+      "stroke-dasharray": "2 2",
+      opacity: "0",
+    });
+    const dot = svgEl("circle", {
+      class: "spark-scrub-dot",
+      cx: String(pt[0]),
+      cy: String(pt[1]),
+      r: n > 14 ? "2.4" : "3.4",
+      fill: colorHex,
+      stroke: "var(--bg-sidebar)",
+      "stroke-width": "1.5",
+      opacity: n <= 7 ? "0.85" : "0",
+    });
+    const hitRect = svgEl("rect", {
+      class: "spark-hit-col",
+      x: String(Math.round(idx * colW * 10) / 10),
+      y: "0",
+      width: String(Math.ceil(colW)),
+      height: String(height),
+    });
+
+    hitRect.addEventListener("mouseenter", () => {
+      dot.setAttribute("opacity", "1");
+      dot.setAttribute("r", "4.5");
+      guideLine.setAttribute("opacity", "0.55");
+      if (subBadgeEl) {
+        subBadgeEl.textContent = formatTooltip(day, values[idx]);
+        subBadgeEl.classList.add("is-scrubbing");
+      }
+      highlightCalendarDayByKey(day.dateKey, true);
+    });
+
+    hitRect.addEventListener("mouseleave", () => {
+      dot.setAttribute("opacity", n <= 7 ? "0.85" : "0");
+      dot.setAttribute("r", n > 14 ? "2.4" : "3.4");
+      guideLine.setAttribute("opacity", "0");
+      if (subBadgeEl) {
+        subBadgeEl.textContent = defaultSubText;
+        subBadgeEl.classList.remove("is-scrubbing");
+      }
+      highlightCalendarDayByKey(day.dateKey, false);
+    });
+
+    hitRect.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const targetEl = document.querySelector(`[data-date-key="${CSS.escape(day.dateKey)}"]`);
+      if (targetEl) {
+        targetEl.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+      }
+    });
+
+    hoverLayer.append(guideLine, dot, hitRect);
+  });
+}
+
+function renderInteractiveBarKpiChart(svgNode, subBadgeEl, defaultSubText, days, values, busiestIdx) {
+  if (!svgNode) return;
+  const width = 240;
+  const height = 44;
+  let barsLayer = svgNode.querySelector(".spark-bars-layer");
+  if (!barsLayer) {
+    barsLayer = svgEl("g", { class: "spark-bars-layer" });
+    svgNode.appendChild(barsLayer);
+  }
+  clearNode(barsLayer);
+
+  if (subBadgeEl && !subBadgeEl.classList.contains("is-scrubbing")) {
+    subBadgeEl.textContent = defaultSubText;
+  }
+
+  const n = days.length;
+  if (!n) return;
+  const maxVal = Math.max(...values, 1.0);
+  const gap = n <= 7 ? 6 : 1.5;
+  const totalGap = gap * (n - 1);
+  const barW = Math.max(2.5, (width - 12 - totalGap) / n);
+
+  days.forEach((day, idx) => {
+    const val = values[idx] || 0;
+    const norm = val / maxVal;
+    const barH = Math.max(4, Math.round(norm * (height - 10)));
+    const x = 6 + idx * (barW + gap);
+    const y = height - barH - 2;
+    const isBusiest = idx === busiestIdx && val > 0;
+
+    const barRect = svgEl("rect", {
+      class: `spark-bar-rect ${isBusiest ? "is-busiest" : "is-muted"}`,
+      x: String(Math.round(x * 10) / 10),
+      y: String(y),
+      width: String(Math.round(barW * 10) / 10),
+      height: String(barH),
+    });
+
+    const hitRect = svgEl("rect", {
+      class: "spark-hit-col",
+      x: String(Math.round((x - gap / 2) * 10) / 10),
+      y: "0",
+      width: String(Math.round((barW + gap) * 10) / 10),
+      height: String(height),
+    });
+
+    const onEnter = () => {
+      barRect.classList.add("is-hovered");
+      if (subBadgeEl) {
+        const labelDay = days.length > 7 ? `${day.dayName} ${day.dateKey.slice(8, 10)}` : day.dayName;
+        subBadgeEl.textContent = `${labelDay}: ${val.toFixed(1)} hrs total load`;
+        subBadgeEl.classList.add("is-scrubbing");
+      }
+      highlightCalendarDayByKey(day.dateKey, true);
+    };
+
+    const onLeave = () => {
+      barRect.classList.remove("is-hovered");
+      if (subBadgeEl) {
+        subBadgeEl.textContent = defaultSubText;
+        subBadgeEl.classList.remove("is-scrubbing");
+      }
+      highlightCalendarDayByKey(day.dateKey, false);
+    };
+
+    hitRect.addEventListener("mouseenter", onEnter);
+    hitRect.addEventListener("mouseleave", onLeave);
+    hitRect.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const targetEl = document.querySelector(`[data-date-key="${CSS.escape(day.dateKey)}"]`);
+      if (targetEl) {
+        targetEl.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+      }
+    });
+
+    barsLayer.append(barRect, hitRect);
+  });
 }
 
 function updateOverviewAndGoals(days) {
   let totalScheduledMins = 0;
   let busiestDayName = null;
   let busiestDayMins = 0;
+  let busiestDayIdx = -1;
   let hasCompletedBlocks = false;
   let totalScheduledCount = 0;
   let completedCount = 0;
@@ -1595,7 +1803,7 @@ function updateOverviewAndGoals(days) {
   const freeHoursPerDay = [];
   const busiestWorkloadPerDay = [];
 
-  for (const day of days) {
+  days.forEach((day, idx) => {
     let dayStudyMins = 0;
     let dayFixedMins = 0;
     for (const item of day.items) {
@@ -1618,16 +1826,17 @@ function updateOverviewAndGoals(days) {
       }
     }
     const dayTotalMins = dayStudyMins + dayFixedMins;
-    if (dayStudyMins > busiestDayMins) {
-      busiestDayMins = dayStudyMins;
-      busiestDayName = day.dayName;
+    if (dayTotalMins > busiestDayMins) {
+      busiestDayMins = dayTotalMins;
+      busiestDayName = days.length > 7 ? `${day.dayName} ${day.dateKey.slice(5)}` : day.dayName;
+      busiestDayIdx = idx;
     }
     const dayStudyHrs = dayStudyMins / 60;
     const dayFreeHrs = Math.max(0, DAILY_LIMIT_HOURS - dayStudyHrs);
     studyHoursPerDay.push(dayStudyHrs);
     freeHoursPerDay.push(dayFreeHrs);
     busiestWorkloadPerDay.push(dayTotalMins / 60);
-  }
+  });
 
   state.upNextBlock = earliestUpcoming;
 
@@ -1640,7 +1849,7 @@ function updateOverviewAndGoals(days) {
   animateHoursCounter($("#metric-open-free"), state.metricValues.openFreeHours, openFreeHours, 450);
 
   const busiestNode = $("#metric-busiest-day");
-  if (!busiestDayName) {
+  if (!busiestDayName || busiestHours === 0) {
     busiestNode.textContent = "None yet";
   } else {
     animateHoursCounter(
@@ -1652,33 +1861,45 @@ function updateOverviewAndGoals(days) {
     );
   }
 
-  // Update dynamic SVG sparkline paths for the 3 KPI cards
-  const sparkStudy = $("#spark-scheduled");
-  if (sparkStudy) {
-    const { line, area } = generateSparklineSvgPath(studyHoursPerDay);
-    const lineEl = sparkStudy.querySelector(".spark-line");
-    const areaEl = sparkStudy.querySelector(".spark-area");
-    if (lineEl) lineEl.setAttribute("d", line);
-    if (areaEl) areaEl.setAttribute("d", area);
-  }
+  const periodLabel = days.length > 7 ? "Planned this month" : "Planned this week";
 
-  const sparkFree = $("#spark-free");
-  if (sparkFree) {
-    const { line, area } = generateSparklineSvgPath(freeHoursPerDay);
-    const lineEl = sparkFree.querySelector(".spark-line");
-    const areaEl = sparkFree.querySelector(".spark-area");
-    if (lineEl) lineEl.setAttribute("d", line);
-    if (areaEl) areaEl.setAttribute("d", area);
-  }
+  // 1. Scheduled Study Full-Width Interactive Sapphire Blue Area Chart
+  renderInteractiveAreaKpiChart(
+    $("#spark-scheduled"),
+    $("#metric-scheduled-sub"),
+    periodLabel,
+    days,
+    studyHoursPerDay,
+    "#529CCA",
+    (d, val) => {
+      const labelDay = days.length > 7 ? `${d.dayName} ${d.dateKey.slice(8, 10)}` : d.dayName;
+      return `${labelDay}: ${val.toFixed(1)} hrs scheduled`;
+    },
+  );
 
-  const sparkBusiest = $("#spark-busiest");
-  if (sparkBusiest) {
-    const { line, area } = generateSparklineSvgPath(busiestWorkloadPerDay);
-    const lineEl = sparkBusiest.querySelector(".spark-line");
-    const areaEl = sparkBusiest.querySelector(".spark-area");
-    if (lineEl) lineEl.setAttribute("d", line);
-    if (areaEl) areaEl.setAttribute("d", area);
-  }
+  // 2. Open Free Time Full-Width Interactive Emerald Green Area Chart
+  renderInteractiveAreaKpiChart(
+    $("#spark-free"),
+    $("#metric-free-sub"),
+    "Available before daily limit",
+    days,
+    freeHoursPerDay,
+    "#34D399",
+    (d, val) => {
+      const labelDay = days.length > 7 ? `${d.dayName} ${d.dateKey.slice(8, 10)}` : d.dayName;
+      return `${labelDay}: ${val.toFixed(1)} hrs free`;
+    },
+  );
+
+  // 3. Busiest Day Full-Width Interactive Amber Orange Mini-Bar Chart
+  renderInteractiveBarKpiChart(
+    $("#spark-busiest"),
+    $("#metric-busiest-sub"),
+    "Heaviest daily workload",
+    days,
+    busiestWorkloadPerDay,
+    busiestDayIdx,
+  );
 
   state.metricValues.scheduledHours = scheduledHours;
   state.metricValues.openFreeHours = openFreeHours;
@@ -1750,9 +1971,9 @@ function buildDayItems(weekData) {
   for (const busy of weekData.busy_slots || []) {
     const bucket = byDate.get(busy.start_time.slice(0, 10));
     if (!bucket) continue;
-    const cleanTitle = normalizeSinglePartTitle(busy.title || "Personal Appointment");
+    const cleanTitle = normalizeSinglePartTitle(busy.title || "Busy Time");
     const catInfo = classifyBlockCategory(cleanTitle, "fixed", "busy");
-    if (!state.feedVisibility[catInfo.key]) continue;
+    if (!state.feedVisibility[catInfo.key] && !state.feedVisibility.fixed) continue;
 
     bucket.items.push({
       kind: "fixed",
@@ -2160,6 +2381,7 @@ function renderWeekTimeGrid(days) {
       "div",
       {
         class: `gcal-day-header${day.isToday ? " is-today" : ""}`,
+        dataset: { dateKey: day.dateKey },
         title: `Right-click empty space or click date header to add tasks on ${day.dayName}`,
         oncontextmenu: (e) => {
           e.preventDefault();
@@ -2491,6 +2713,17 @@ function renderMonthBoard() {
       });
     }
   }
+  for (const busy of state.monthData.busy_slots || []) {
+    const dk = busy.start_time.slice(0, 10);
+    if (kpiMap.has(dk)) {
+      kpiMap.get(dk).push({
+        kind: "fixed",
+        duration_minutes: Math.max(15, Math.round((new Date(busy.end_time) - new Date(busy.start_time)) / 60000)),
+        start_time: busy.start_time,
+        end_time: busy.end_time,
+      });
+    }
+  }
   updateOverviewAndGoals(monthDaysForKPI);
 
   const weekdaysHeader = el(
@@ -2523,6 +2756,24 @@ function renderMonthBoard() {
       category: slot.category,
       catInfo,
       duration_minutes: Math.max(15, Math.round((new Date(slot.end_time) - new Date(slot.start_time)) / 60000)),
+    });
+  }
+
+  for (const busy of state.monthData.busy_slots || []) {
+    const dk = busy.start_time.slice(0, 10);
+    if (!byDate.has(dk)) continue;
+    const cleanTitle = normalizeSinglePartTitle(busy.title || "Busy Time");
+    const catInfo = classifyBlockCategory(cleanTitle, "fixed", "busy");
+    if (!state.feedVisibility[catInfo.key] && !state.feedVisibility.fixed) continue;
+    byDate.get(dk).push({
+      kind: "fixed",
+      event_id: busy.event_id,
+      start_time: busy.start_time,
+      end_time: busy.end_time,
+      title: cleanTitle,
+      category: "busy",
+      catInfo,
+      duration_minutes: Math.max(15, Math.round((new Date(busy.end_time) - new Date(busy.start_time)) / 60000)),
     });
   }
 
@@ -2915,6 +3166,7 @@ function renderAgendaList(days) {
       "div",
       {
         class: `agenda-day-group${day.isToday ? " is-today" : ""}`,
+        dataset: { dateKey: day.dateKey },
         style: `animation-delay: ${groupIdx * 40}ms`,
       },
       el(
@@ -3845,18 +4097,36 @@ async function initPlanner() {
   });
 
   // Quick-Create Popover form (POST /api/block/create)
-  $("#qc-close-btn").addEventListener("click", closeQuickCreatePopover);
-  $("#qc-cancel-btn").addEventListener("click", closeQuickCreatePopover);
+  $("#qc-close-btn").addEventListener("click", (e) => {
+    e.stopPropagation();
+    closeQuickCreatePopover();
+  });
+  $("#qc-cancel-btn").addEventListener("click", (e) => {
+    e.stopPropagation();
+    closeQuickCreatePopover();
+  });
+  $("#quick-create-popover").addEventListener("click", (e) => {
+    e.stopPropagation();
+  });
   $("#quick-create-form").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const title = $("#qc-title").value.trim();
-    if (!title) return;
+    let title = $("#qc-title").value.trim();
+    if (!title) {
+      $("#qc-title").focus();
+      return;
+    }
+    const cat = ($("#qc-category") && $("#qc-category").value) || "study";
+    if (cat === "coding" && !/\b(lab|code|coding|oop|dsa|python|java|homework|assignment|thực hành|lập trình)\b/i.test(title)) {
+      title = `${title} (Lab)`;
+    } else if (cat === "personal" && !/\b(personal|appointment|workout|exercise|grocery|errand|beach|đi chợ)\b/i.test(title)) {
+      title = `${title} (Personal)`;
+    }
     const dateIso = $("#qc-date").value || toLocalDateIso(new Date());
     const startHHMM = $("#qc-start").value || "09:00";
     const durMins = Number($("#qc-duration").value || 60);
     const imp = Number($("#qc-importance").value || 3);
     const recurRule = $("#qc-recurrence").value || "NONE";
-    const recurCount = Number($("#qc-recurrence-count").value || 4);
+    const recurCount = Number(($("#qc-recurrence-count") && $("#qc-recurrence-count").value) || 4);
 
     closeQuickCreatePopover();
     try {
@@ -4072,6 +4342,8 @@ async function initPlanner() {
   });
 
   document.addEventListener("click", (e) => {
+    if (e.target.closest("#calendar-context-menu")) return;
+
     const pop = $("#block-popover");
     if (pop && !pop.hidden) {
       if (!pop.contains(e.target) && (!activeAnchorCardEl || !activeAnchorCardEl.contains(e.target))) {
@@ -4080,8 +4352,10 @@ async function initPlanner() {
     }
     const qcPop = $("#quick-create-popover");
     if (qcPop && !qcPop.hidden) {
-      if (!qcPop.contains(e.target) && (!activeQuickCreateAnchor || !activeQuickCreateAnchor.contains(e.target))) {
-        closeQuickCreatePopover();
+      if (Date.now() - quickCreateOpenedAt >= 120) {
+        if (!qcPop.contains(e.target) && (!activeQuickCreateAnchor || !activeQuickCreateAnchor.contains(e.target))) {
+          closeQuickCreatePopover();
+        }
       }
     }
     const notifPop = $("#notif-popover");
@@ -4272,23 +4546,29 @@ async function initPlanner() {
 
   $("#busy-form").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const title = $("#busy-title").value.trim() || "Busy Commitment";
+    const title = $("#busy-title").value.trim() || "Busy Time";
     const date = $("#busy-date").value || toLocalDateIso(new Date());
     const startTime = $("#busy-start").value || "14:00";
     const endTime = $("#busy-end").value || "16:00";
     busyModal.hidden = true;
-    await fetchJson("/api/disrupt", {
-      method: "POST",
-      body: JSON.stringify({
-        title,
-        date,
-        start_time: startTime,
-        end_time: endTime,
-        reference_now: effectiveReferenceNow(),
-      }),
-    });
-    await loadActiveScheduleView();
-    showToast(`Blocked '${title}'`, { detail: `${date} · ${startTime}–${endTime}` });
+    try {
+      await fetchJson("/api/busy", {
+        method: "POST",
+        body: JSON.stringify({
+          title,
+          label: title,
+          date,
+          day: date,
+          start_time: startTime,
+          end_time: endTime,
+          reference_now: effectiveReferenceNow(),
+        }),
+      });
+      await loadActiveScheduleView();
+      showToast(`Blocked '${title}'`, { detail: `${date} · ${startTime}–${endTime}` });
+    } catch (err) {
+      showToast(err.message, { log: false });
+    }
   });
 
   // Notes Workspace event listeners
@@ -4377,10 +4657,11 @@ async function initPlanner() {
     const inInput = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
 
     if (e.key === "Escape") {
-      busyModal.hidden = true;
-      analyticsModal.hidden = true;
+      if (busyModal) busyModal.hidden = true;
+      if (analyticsModal) analyticsModal.hidden = true;
       closeBlockPopover();
       closeQuickCreatePopover();
+      closeContextMenu();
       const notifPop = $("#notif-popover");
       if (notifPop) notifPop.hidden = true;
       return;
@@ -4453,6 +4734,7 @@ async function initPlanner() {
   const contextMenuEl = $("#calendar-context-menu");
   if (contextMenuEl) {
     contextMenuEl.addEventListener("click", (e) => {
+      e.stopPropagation();
       const btn = e.target.closest(".ctx-item");
       if (btn && btn.dataset.action) {
         handleContextMenuAction(btn.dataset.action);

@@ -1222,10 +1222,11 @@ h1, h2, h3, p {
   background: var(--bg-sidebar);
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-md);
-  padding: 13px 16px;
+  padding: 13px 16px 10px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  justify-content: space-between;
+  gap: 8px;
   box-shadow: var(--glass-inner-highlight);
   transition:
     transform 220ms var(--ease-spring),
@@ -1238,6 +1239,13 @@ h1, h2, h3, p {
   transform: translateY(-2px);
   border-color: var(--border-hover);
   box-shadow: var(--shadow-elevated);
+}
+
+.overview-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
 }
 
 .overview-card-body {
@@ -1253,25 +1261,70 @@ h1, h2, h3, p {
   gap: 2px;
 }
 
+.overview-chart-host {
+  width: 100%;
+  height: 44px;
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+}
+
 .overview-sparkline {
-  width: 82px;
-  height: 28px;
-  flex-shrink: 0;
+  width: 100%;
+  height: 44px;
+  display: block;
   overflow: visible;
+  cursor: crosshair;
 }
 
 .overview-sparkline .spark-line {
   fill: none;
-  stroke-width: 1.8;
+  stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  transition: d 260ms var(--ease-smooth);
+}
+
+.overview-sparkline .spark-area {
+  transition: d 260ms var(--ease-smooth);
 }
 
 .spark-blue .spark-line { stroke: #529CCA; }
-.spark-blue .spark-area { fill: rgba(82, 156, 202, 0.14); }
 .spark-green .spark-line { stroke: #34D399; }
-.spark-green .spark-area { fill: rgba(52, 211, 153, 0.14); }
 .spark-amber .spark-line { stroke: #F59E0B; }
+
+.spark-bar-rect {
+  rx: 2px;
+  ry: 2px;
+  transition: fill 150ms ease, opacity 150ms ease, y 260ms var(--ease-smooth), height 260ms var(--ease-smooth);
+  cursor: pointer;
+}
+
+.spark-bar-rect.is-busiest {
+  fill: #F59E0B;
+  opacity: 0.96;
+}
+
+.spark-bar-rect.is-muted {
+  fill: rgba(245, 158, 11, 0.36);
+}
+
+.spark-bar-rect:hover,
+.spark-bar-rect.is-hovered {
+  fill: #FBBF24 !important;
+  opacity: 1 !important;
+}
+
+.spark-scrub-dot {
+  transition: opacity 120ms ease, r 120ms ease;
+  pointer-events: none;
+}
+
+.spark-hit-col {
+  fill: transparent;
+  cursor: pointer;
+}
 
 .overview-label {
   font-size: 11.5px;
@@ -1290,6 +1343,32 @@ h1, h2, h3, p {
 .overview-sub {
   font-size: 11px;
   color: var(--text-faint);
+}
+
+.overview-scrub-badge {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(125, 125, 125, 0.08);
+  border: 1px solid transparent;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  white-space: nowrap;
+  transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease;
+}
+
+.overview-scrub-badge.is-scrubbing {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+  border-color: var(--border-hover);
+  font-weight: 600;
+}
+
+.gcal-day-col.is-kpi-highlighted,
+.gcal-day-header.is-kpi-highlighted,
+.month-day-cell.is-kpi-highlighted,
+.agenda-day-group.is-kpi-highlighted {
+  background-color: rgba(82, 156, 202, 0.09) !important;
+  box-shadow: inset 0 0 0 1.5px rgba(82, 156, 202, 0.45);
 }
 
 /* ---------------- Canvas Header & Morphing Segmented View Switcher ---------------- */
