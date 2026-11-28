@@ -1,27 +1,35 @@
 /**
- * Smart Study Planner — V9 Rich Workspace (image_14.png Pixel-Matched Sidebar + Notification System)
+ * Academic Personal Productivity Assistant — V10 Workspace Controller
  *
- * V9 Highlights:
- *   - Dense Multi-Widget Left Sidebar matching image_14.png:
- *       1. Add Study Tasks (NLU textarea + Schedule Tasks + 4 pastel chips)
- *       2. 📊 WEEKLY GOALS & PROGRESS (Focus Hours bar, Completed Tasks, Weekly Efficiency 94% sparkline)
- *       3. 📥 TASK POOL / INBOX (UNSCHEDULED) (4 draggable task cards + "+ Add" inline creator; drag into 7-Day Board)
- *       4. ⚙️ CALENDAR FEEDS & VIEW SETTINGS (4 live category visibility toggles + Google Calendar Connected footer)
- *   - 7-Day Board Canvas matching image_14.png:
- *       - Overview cards with inline SVG sparklines
- *       - Column workload indicator bars, time-scaled card heights, single clean part labels (no double "(Phần 1) (Buổi 1/3)")
- *       - Diagonal hatched slate fixed slots, violet purple coding labs, sapphire blue study prep, emerald teal personal slots
- *       - "+ Add here" dashed interactive slot on open day columns (e.g., Wed) + drag-and-drop scheduling
- *       - Living current-time line in Today's column + floating bottom-center 25:00 Pomodoro Focus Pill
- *   - Smart Notification Bell, Frosted Notification Center, Live 15s Reminder Engine & Test Alert button
+ * Implements:
+ *   - Part 1: Zero-emoji geometric design system, application rebranding, and conversational AI Chat Feed
+ *   - Part 2: Task Pool drag-and-drop -> POST /api/block/create & "+ Add here" / empty slot Quick-Create Popover
+ *   - Part 3: Google Calendar proportional 2D Time-Grid (06:00–23:00, 15m snap, overlap column splitting,
+ *             direct pointer drag-move & bottom-edge resize), Whole Month 7-column matrix view,
+ *             Sequential Task Grouping (linked chains + ripple shift), and Recurring Tasks
+ *   - Part 4: Notion-Style Rich Notes Workspace (H1/H2/H3, Bold/Italic/Underline/Strike,
+ *             UPPERCASE/lowercase/Title Case, Bullet/Numbered/To-Do Checkboxes/Quote/Divider, auto-save)
+ *   - Part 5: Configurable approach alerts (5/10/15/30/0m lead time, Study + Fixed scope, Web Audio two-tone chime)
+ *             and Interactive SVG Analytics Modal (Weekly Workload Bar Chart + Time Allocation Breakdown)
  */
 
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const FULL_MONTHS = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
 const DAILY_LIMIT_HOURS = 6.0;
-const THEME_STORAGE_KEY = "notion_planner_theme_v9";
-const NOTIF_STORAGE_KEY = "notion_planner_notifications_v9";
-const POOL_STORAGE_KEY = "notion_planner_task_pool_v9";
+const GRID_START_HOUR = 6;
+const GRID_END_HOUR = 23;
+const PX_PER_HOUR = 56; // 14px per 15-minute slot
+
+const THEME_STORAGE_KEY = "appa_theme_v10";
+const NOTIF_STORAGE_KEY = "appa_notifications_v10";
+const NOTIF_SETTINGS_KEY = "appa_notif_settings_v10";
+const POOL_STORAGE_KEY = "appa_task_pool_v10";
+const NOTES_STORAGE_KEY = "appa_rich_notes_v10";
+const CHAT_STORAGE_KEY = "appa_chat_feed_v10";
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 const DEFAULT_TASK_POOL = [
@@ -29,6 +37,33 @@ const DEFAULT_TASK_POOL = [
   { id: "POOL_02", title: "Read Chapter 4 of DSA Textbook", minutes: 45, importance: 3, urgent: false },
   { id: "POOL_03", title: "Buy weekly groceries", minutes: 30, importance: 3, urgent: false },
   { id: "POOL_04", title: "Exercise / Workout", minutes: 60, importance: 5, urgent: true },
+];
+
+const DEFAULT_NOTE_PAGES = [
+  {
+    id: "NOTE_01",
+    title: "Data Structures & Algorithms — Midterm Review",
+    updatedAt: Date.now() - 180000,
+    blocks: [
+      { id: "NB_1", type: "h1", text: "Trees, Heaps & Graph Traversals", bold: false, italic: false, underline: false, strike: false },
+      { id: "NB_2", type: "quote", text: "Focus on time complexity proofs and amortized analysis before Friday's lab.", bold: false, italic: true, underline: false, strike: false },
+      { id: "NB_3", type: "todo", text: "Implement AVL tree rotations and balance factor checks", checked: true, bold: false, italic: false, underline: false, strike: false },
+      { id: "NB_4", type: "todo", text: "Practice Dijkstra and Bellman-Ford shortest path problems (90m)", checked: false, bold: false, italic: false, underline: false, strike: false },
+      { id: "NB_5", type: "h2", text: "Key Complexity Summary", bold: false, italic: false, underline: false, strike: false },
+      { id: "NB_6", type: "bullet", text: "Binary Heap insert / extract-min: O(log V)", bold: false, italic: false, underline: false, strike: false },
+      { id: "NB_7", type: "bullet", text: "Breadth-First Search & Depth-First Search: O(V + E)", bold: false, italic: false, underline: false, strike: false },
+    ],
+  },
+  {
+    id: "NOTE_02",
+    title: "Calculus II & Linear Algebra Weekly Problem Set",
+    updatedAt: Date.now() - 3600000,
+    blocks: [
+      { id: "NB_21", type: "h1", text: "Eigenvalues, Orthogonality & Series Convergence", bold: false, italic: false, underline: false, strike: false },
+      { id: "NB_22", type: "number", text: "Complete Gram-Schmidt orthogonalization exercises 4.1 - 4.8", bold: false, italic: false, underline: false, strike: false },
+      { id: "NB_23", type: "number", text: "Verify Taylor series remainder bounds for midterm practice", bold: false, italic: false, underline: false, strike: false },
+    ],
+  },
 ];
 
 const notifiedEvents = new Set();
@@ -46,17 +81,21 @@ function toLocalDateTimeIso(dt = new Date()) {
 }
 
 function getCurrentWeekMondayIso(dt = new Date()) {
-  const jsDay = dt.getDay(); // 0=Sun..6=Sat
+  const jsDay = dt.getDay();
   const diffToMonday = jsDay === 0 ? -6 : 1 - jsDay;
   const monday = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate() + diffToMonday);
   return toLocalDateIso(monday);
 }
 
+const nowInit = new Date();
+
 const state = {
+  workspaceMode: "calendar", // "calendar" | "notes"
   referenceNow: null,
-  weekStart: getCurrentWeekMondayIso(),
-  viewMode: "grid", // Default to 7-Day Board matching image_14.png
-  theme: "dark",    // Default to Notion Dark matching image_14.png
+  weekStart: getCurrentWeekMondayIso(nowInit),
+  monthYear: { year: nowInit.getFullYear(), month: nowInit.getMonth() + 1 },
+  viewMode: "grid", // "grid" (Week) | "month" (Month) | "agenda" (Agenda)
+  theme: "dark",
   weeklyGoalHours: 15.0,
   activeDraftId: null,
   activeProposalId: null,
@@ -67,9 +106,21 @@ const state = {
   completedBlockIds: new Set(),
   hiddenFixedCount: 0,
   weekData: null,
+  monthData: null,
+  expandedMonthDates: new Set(),
   desktopAlertsEnabled: false,
+  notifSettings: {
+    leadMinutes: 10,
+    scope: "both", // "both" | "study" | "fixed"
+    soundEnabled: true,
+  },
   notifications: [],
+  chatMessages: [],
   taskPool: [],
+  notes: [],
+  activeNoteId: null,
+  activeNoteBlockId: null,
+  noteSearchQuery: "",
   feedVisibility: {
     fixed: true,
     study: true,
@@ -99,6 +150,7 @@ function el(tag, attrs = {}, ...children) {
     else if (k === "dataset") Object.assign(node.dataset, v);
     else if (k === "style" && typeof v === "string") node.setAttribute("style", v);
     else if (k.startsWith("on") && typeof v === "function") node.addEventListener(k.slice(2), v);
+    else if (k === "checked" && typeof v === "boolean") node.checked = v;
     else node.setAttribute(k, String(v));
   }
   for (const child of children.flat()) {
@@ -108,18 +160,53 @@ function el(tag, attrs = {}, ...children) {
   return node;
 }
 
+function svgEl(tag, attrs = {}, ...children) {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === null || v === undefined) continue;
+    node.setAttribute(k, String(v));
+  }
+  for (const child of children.flat()) {
+    if (child === null || child === undefined) continue;
+    node.append(typeof child === "string" ? document.createTextNode(child) : child);
+  }
+  return node;
+}
+
 function createCheckSvg(className = "complete-check-svg") {
-  const svg = document.createElementNS(SVG_NS, "svg");
-  svg.setAttribute("viewBox", "0 0 16 16");
-  svg.setAttribute("class", className);
-  svg.setAttribute("aria-hidden", "true");
-  const path = document.createElementNS(SVG_NS, "path");
-  path.setAttribute("d", "M3.2 8.4L6.6 11.8L12.8 4.6");
-  svg.appendChild(path);
-  return svg;
+  return svgEl(
+    "svg",
+    { viewBox: "0 0 16 16", class: className, "aria-hidden": "true" },
+    svgEl("path", { d: "M3.2 8.4L6.6 11.8L12.8 4.6" }),
+  );
+}
+
+function createGripSvg() {
+  return svgEl(
+    "svg",
+    { viewBox: "0 0 16 16", class: "mono-icon", "aria-hidden": "true" },
+    svgEl("path", { d: "M3 5h10M3 8h10M3 11h10" }),
+  );
+}
+
+function createRepeatSvg() {
+  return svgEl(
+    "svg",
+    { viewBox: "0 0 16 16", class: "mono-icon", style: "width:11px;height:11px;", "aria-hidden": "true" },
+    svgEl("path", { d: "M11 2l3 3-3 3M2 8V6a1 1 0 0 1 1-1h11M5 14l-3-3 3-3M14 8v2a1 1 0 0 1-1 1H2" }),
+  );
+}
+
+function createChainSvg() {
+  return svgEl(
+    "svg",
+    { viewBox: "0 0 16 16", class: "mono-icon", style: "width:11px;height:11px;", "aria-hidden": "true" },
+    svgEl("path", { d: "M6.5 9.5l3-3M5.5 11.5l-1.3 1.3a2 2 0 0 1-2.8-2.8l1.3-1.3M10.5 4.5l1.3-1.3a2 2 0 0 1 2.8 2.8l-1.3 1.3" }),
+  );
 }
 
 function clearNode(node) {
+  if (!node) return node;
   while (node.firstChild) node.removeChild(node.firstChild);
   return node;
 }
@@ -133,10 +220,6 @@ function formatFriendlyDeadline(isoStr) {
   return `${isoStr.slice(0, 10)} · ${isoStr.slice(11, 16)}`;
 }
 
-/**
- * Constraint 3: Clean duplicate decomposition suffixes so a single task never renders
- * double labels like "Go beach (Phần 1) (Buổi 2/2)" -> "Go beach (Phần 1)".
- */
 function normalizeSinglePartTitle(rawTitle) {
   if (!rawTitle) return "";
   return String(rawTitle)
@@ -154,13 +237,6 @@ function priorityInfo(importance) {
   return { label: "Low", cls: "priority-tag tag-low" };
 }
 
-/**
- * Classifies a block or fixed slot into the 4 color categories shown in image_14.png:
- *   - "coding"   (Violet Purple: Thực hành, Lab, OOP, DSA, C++, Python, Coding, Homework)
- *   - "personal" (Emerald Teal: Đi chợ, Grocery, Personal Appointment, Go beach, Exercise, Workout, Gym)
- *   - "study"    (Sapphire Blue: Calculus, Midterm, Exam, Study, Review, Read)
- *   - "fixed"    (Warm Hatched Slate: Lý thuyết, Ăn trưa, Ăn tối, Họp định kỳ)
- */
 function classifyBlockCategory(title, kind = "scheduled", slotCategory = "") {
   const low = (title || "").toLowerCase();
   if (kind === "fixed") {
@@ -181,16 +257,6 @@ function classifyBlockCategory(title, kind = "scheduled", slotCategory = "") {
   return { key: "study", cardClass: "cat-study", dotClass: "dot-study", label: "Study Prep" };
 }
 
-/**
- * Constraint 2: Proportional time-scaled card height for the 7-Day Board so longer tasks
- * visually occupy more vertical space on a 15-minute grid.
- */
-function computeTimeScaledHeightPx(durationMinutes) {
-  const mins = Math.max(30, Math.min(240, Number(durationMinutes || 60)));
-  const quarterSlots = Math.round(mins / 15);
-  return Math.max(54, 34 + quarterSlots * 7);
-}
-
 function addDaysIso(dateStr, offsetDays) {
   const [y, m, d] = dateStr.split("-").map(Number);
   const dt = new Date(y, m - 1, d + offsetDays);
@@ -201,7 +267,23 @@ function effectiveReferenceNow() {
   return state.referenceNow || toLocalDateTimeIso(new Date());
 }
 
-// ---------------- Cursor-Tracking Spotlight via requestAnimationFrame ----------------
+function isoToMinutesFromMidnight(isoStr) {
+  const hh = Number(isoStr.slice(11, 13));
+  const mm = Number(isoStr.slice(14, 16));
+  return hh * 60 + mm;
+}
+
+function minutesToHHMM(totalMinutes) {
+  const clamped = Math.max(0, Math.min(23 * 60 + 45, Math.round(totalMinutes)));
+  const hh = Math.floor(clamped / 60);
+  const mm = clamped % 60;
+  return `${pad2(hh)}:${pad2(mm)}`;
+}
+
+function snapMinutes15(mins) {
+  return Math.round(mins / 15) * 15;
+}
+
 function attachSpotlight(node) {
   if (!node) return;
   let rafId = null;
@@ -218,7 +300,6 @@ function attachSpotlight(node) {
   });
 }
 
-// ---------------- Button Ripple Effect ----------------
 function triggerButtonRipple(btn, event) {
   if (!btn) return;
   const rect = btn.getBoundingClientRect();
@@ -232,7 +313,6 @@ function triggerButtonRipple(btn, event) {
   setTimeout(() => ripple.remove(), 500);
 }
 
-// ---------------- Animated Sliding Pill Switcher Measurement ----------------
 function syncSegmentedSlider() {
   const switcher = $(".segmented-switcher");
   if (!switcher) return;
@@ -243,7 +323,6 @@ function syncSegmentedSlider() {
   switcher.style.setProperty("--slider-w", `${activeTab.offsetWidth}px`);
 }
 
-// ---------------- Live Header Clock Synchronization ----------------
 function updateLiveClock() {
   const clockEl = $("#live-clock-text");
   if (!clockEl) return;
@@ -254,10 +333,9 @@ function updateLiveClock() {
   const dayNum = now.getDate();
   const hh = pad2(now.getHours());
   const mm = pad2(now.getMinutes());
-  clockEl.textContent = `${dayName}, ${monthName} ${dayNum} • ${hh}:${mm}`;
+  clockEl.textContent = `${dayName}, ${monthName} ${dayNum} · ${hh}:${mm}`;
 }
 
-// ---------------- Smooth Light / Dark Theme Switcher ----------------
 function applyTheme(theme, animate = false) {
   const nextTheme = theme === "light" ? "light" : "dark";
   state.theme = nextTheme;
@@ -307,7 +385,93 @@ async function fetchJson(url, options = {}) {
 }
 
 // =====================================================================
-// PART 1.3: WIDGET 2 — DRAGGABLE TASK POOL / INBOX (UNSCHEDULED)
+// PART 1.4: LINEAR / NOTION-AI CONVERSATIONAL CHAT FEED
+// =====================================================================
+
+function loadChatFeed() {
+  try {
+    const raw = sessionStorage.getItem(CHAT_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        state.chatMessages = parsed;
+        return;
+      }
+    }
+  } catch (_) {
+    // ignore
+  }
+  state.chatMessages = [
+    {
+      id: "MSG_INIT",
+      role: "assistant",
+      tone: "ok",
+      label: "AI Assistant",
+      text: "Ready to plan your week. Ask me to schedule study blocks, split exam prep, or check your free capacity.",
+    },
+  ];
+}
+
+function saveChatFeed() {
+  try {
+    sessionStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(state.chatMessages.slice(-20)));
+  } catch (_) {
+    // ignore
+  }
+}
+
+function renderChatFeed(isThinking = false) {
+  const feedEl = $("#ai-chat-feed");
+  if (!feedEl) return;
+  clearNode(feedEl);
+
+  for (const msg of state.chatMessages.slice(-10)) {
+    if (msg.role === "user") {
+      feedEl.append(
+        el("div", { class: "chat-msg chat-msg-user" }, msg.text),
+      );
+    } else {
+      feedEl.append(
+        el(
+          "div",
+          {
+            class: "chat-msg chat-msg-assistant",
+            dataset: { tone: msg.tone || "ok" },
+          },
+          el("div", { class: "chat-msg-meta" }, el("span", {}, msg.label || "Assistant")),
+          el("div", {}, msg.text),
+        ),
+      );
+    }
+  }
+
+  if (isThinking) {
+    feedEl.append(
+      el(
+        "div",
+        { class: "chat-thinking-row" },
+        el("span", { class: "status-dot dot-blue" }),
+        el("span", {}, "Analyzing timetable constraints..."),
+      ),
+    );
+  }
+  feedEl.scrollTop = feedEl.scrollHeight;
+}
+
+function appendChatMessage(role, text, options = {}) {
+  state.chatMessages.push({
+    id: `MSG_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    role,
+    text,
+    tone: options.tone || "ok",
+    label: options.label || (role === "user" ? "You" : "Assistant"),
+  });
+  saveChatFeed();
+  renderChatFeed(false);
+}
+
+// =====================================================================
+// PART 2.1: TASK POOL / INBOX DRAG-AND-DROP -> POST /api/block/create
 // =====================================================================
 
 function loadTaskPool() {
@@ -315,13 +479,13 @@ function loadTaskPool() {
     const raw = sessionStorage.getItem(POOL_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) {
+      if (Array.isArray(parsed)) {
         state.taskPool = parsed;
         return;
       }
     }
   } catch (_) {
-    // ignore storage errors
+    // ignore
   }
   state.taskPool = DEFAULT_TASK_POOL.map((item) => ({ ...item }));
 }
@@ -330,20 +494,21 @@ function saveTaskPool() {
   try {
     sessionStorage.setItem(POOL_STORAGE_KEY, JSON.stringify(state.taskPool));
   } catch (_) {
-    // ignore storage errors
+    // ignore
   }
 }
 
-async function schedulePoolTaskOnDay(poolItem, targetDateIso) {
-  const deadlineIso = `${targetDateIso}T21:00:00`;
+async function schedulePoolTaskDirect(poolItem, targetDateIso, snappedStartHHMM = "auto") {
   try {
-    const resp = await fetchJson("/api/manual", {
+    const resp = await fetchJson("/api/block/create", {
       method: "POST",
       body: JSON.stringify({
         title: poolItem.title,
-        estimated_minutes: poolItem.minutes,
+        date: targetDateIso,
+        start_time: snappedStartHHMM,
+        duration_minutes: Number(poolItem.minutes || 45),
         importance: poolItem.importance || (poolItem.urgent ? 5 : 3),
-        deadline: deadlineIso,
+        auto_slot: snappedStartHHMM === "auto",
         reference_now: effectiveReferenceNow(),
       }),
     });
@@ -351,11 +516,16 @@ async function schedulePoolTaskOnDay(poolItem, targetDateIso) {
       state.taskPool = state.taskPool.filter((t) => t.id !== poolItem.id);
       saveTaskPool();
       renderTaskPool();
-      await loadWeekSchedule();
-      showToast(`Scheduled '${poolItem.title}'`, { detail: `Placed on ${targetDateIso} (${poolItem.minutes}m)` });
+      await loadActiveScheduleView();
+      const blocks = (resp.schedule_result && resp.schedule_result.scheduled_blocks) || [];
+      const created = blocks[0];
+      const timeLabel = created ? formatTimeRange(created.start_time, created.end_time) : snappedStartHHMM;
+      showToast(`Scheduled '${poolItem.title}'`, {
+        detail: `${targetDateIso} · ${timeLabel} (${poolItem.minutes}m)`,
+      });
     } else {
       renderContextualCallout(resp);
-      await loadWeekSchedule();
+      await loadActiveScheduleView();
     }
   } catch (err) {
     showToast(err.message, { log: false });
@@ -383,16 +553,16 @@ function renderTaskPool() {
       {
         class: "pool-task-card",
         draggable: "true",
-        title: "Drag onto any day column on the 7-Day Board, or click to schedule",
+        title: "Drag onto any day column or time slot on the calendar, or click to schedule today",
         onclick: () => {
           const todayIso = toLocalDateIso(new Date());
-          schedulePoolTaskOnDay(item, todayIso);
+          schedulePoolTaskDirect(item, todayIso, "auto");
         },
       },
       el(
         "div",
         { class: "pool-card-left" },
-        el("span", { class: "pool-grip", "aria-hidden": "true" }, "≡"),
+        el("span", { class: "pool-grip", "aria-hidden": "true" }, createGripSvg()),
         el("span", { class: "pool-title" }, item.title),
       ),
       el("div", { class: "pool-card-badges" }, badges),
@@ -406,7 +576,7 @@ function renderTaskPool() {
     });
     card.addEventListener("dragend", () => {
       card.classList.remove("is-dragging");
-      document.querySelectorAll(".board-column.is-drop-target").forEach((col) => {
+      document.querySelectorAll(".is-drop-target").forEach((col) => {
         col.classList.remove("is-drop-target");
       });
     });
@@ -416,8 +586,103 @@ function renderTaskPool() {
 }
 
 // =====================================================================
-// PART 3: SMART NOTIFICATION CENTER, REMINDER ENGINE & POMODORO PILL
+// PART 2.2: QUICK-CREATE POPOVER (FOR "+ ADD HERE" & 2D GRID SLOT CLICK)
 // =====================================================================
+
+let activeQuickCreateAnchor = null;
+
+function openQuickCreatePopover({ dateIso, startHHMM = "09:00", anchorEl = null, clientX = null, clientY = null }) {
+  closeBlockPopover(true);
+  const notifPop = $("#notif-popover");
+  if (notifPop) notifPop.hidden = true;
+
+  const pop = $("#quick-create-popover");
+  if (!pop) return;
+  if (pop.parentElement !== document.body) {
+    document.body.appendChild(pop);
+  }
+
+  activeQuickCreateAnchor = anchorEl;
+  $("#qc-slot-label").textContent = `${dateIso} · ${startHHMM}`;
+  $("#qc-title").value = "";
+  $("#qc-date").value = dateIso;
+  $("#qc-start").value = startHHMM;
+  $("#qc-duration").value = "60";
+  $("#qc-importance").value = "3";
+  $("#qc-recurrence").value = "NONE";
+  $("#qc-recurrence-count").value = "4";
+
+  pop.style.visibility = "hidden";
+  pop.style.display = "block";
+  pop.hidden = false;
+
+  const popRect = pop.getBoundingClientRect();
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+
+  let top = 120;
+  let left = Math.round((vw - popRect.width) / 2);
+
+  if (clientX !== null && clientY !== null) {
+    top = clientY + 10;
+    if (top + popRect.height > vh - 16) {
+      top = Math.max(16, clientY - popRect.height - 10);
+    }
+    left = Math.max(16, Math.min(clientX - Math.round(popRect.width / 2), vw - popRect.width - 16));
+  } else if (anchorEl) {
+    const r = anchorEl.getBoundingClientRect();
+    top = r.bottom + 8;
+    if (top + popRect.height > vh - 16) {
+      top = Math.max(16, r.top - popRect.height - 8);
+    }
+    left = Math.max(16, Math.min(r.left, vw - popRect.width - 16));
+  }
+
+  pop.style.top = `${Math.round(top)}px`;
+  pop.style.left = `${Math.round(left)}px`;
+  pop.style.display = "";
+  pop.style.visibility = "visible";
+  $("#qc-title").focus();
+}
+
+function closeQuickCreatePopover() {
+  const pop = $("#quick-create-popover");
+  if (pop) pop.hidden = true;
+  activeQuickCreateAnchor = null;
+}
+
+// =====================================================================
+// PART 5.1: CONFIGURABLE NOTIFICATIONS & WEB AUDIO TWO-TONE CHIME
+// =====================================================================
+
+function loadNotifSettings() {
+  try {
+    const raw = localStorage.getItem(NOTIF_SETTINGS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") {
+        state.notifSettings = {
+          leadMinutes: Number(parsed.leadMinutes ?? 10),
+          scope: parsed.scope || "both",
+          soundEnabled: parsed.soundEnabled !== false,
+        };
+      }
+    }
+  } catch (_) {
+    // ignore
+  }
+  if ($("#notif-lead-select")) $("#notif-lead-select").value = String(state.notifSettings.leadMinutes);
+  if ($("#notif-scope-select")) $("#notif-scope-select").value = state.notifSettings.scope;
+  if ($("#notif-sound-checkbox")) $("#notif-sound-checkbox").checked = state.notifSettings.soundEnabled;
+}
+
+function saveNotifSettings() {
+  try {
+    localStorage.setItem(NOTIF_SETTINGS_KEY, JSON.stringify(state.notifSettings));
+  } catch (_) {
+    // ignore
+  }
+}
 
 function loadStoredNotifications() {
   try {
@@ -430,14 +695,14 @@ function loadStoredNotifications() {
       }
     }
   } catch (_) {
-    // ignore storage errors
+    // ignore
   }
   state.notifications = [
     {
       id: "N_INIT_1",
-      title: "Schedule loaded · 0 conflicts",
-      detail: "Weekly timetable synchronized with real-time clock",
-      timestamp: Date.now() - 60000,
+      title: "Academic Workspace Ready · 0 conflicts",
+      detail: "Timetable synchronized with real-time clock",
+      timestamp: Date.now() - 45000,
       read: false,
     },
   ];
@@ -447,7 +712,7 @@ function saveStoredNotifications() {
   try {
     sessionStorage.setItem(NOTIF_STORAGE_KEY, JSON.stringify(state.notifications.slice(0, 40)));
   } catch (_) {
-    // ignore storage errors
+    // ignore
   }
 }
 
@@ -479,7 +744,9 @@ function renderNotificationFeed() {
   clearNode(listEl);
 
   if (!state.notifications.length) {
-    listEl.append(el("p", { class: "notif-empty" }, "No notifications yet. Schedule or update tasks to see activity logs here."));
+    listEl.append(
+      el("p", { class: "notif-empty" }, "No notifications yet. Schedule or update tasks to see activity logs here."),
+    );
     updateNotifBellBadge();
     return;
   }
@@ -523,35 +790,49 @@ function logNotification(title, detail = "") {
   renderNotificationFeed();
 }
 
-function playReminderChime() {
+function playReminderChime(force = false) {
+  if (!force && !state.notifSettings.soundEnabled) return;
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
     const ctx = new AudioCtx();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = "sine";
-    osc.frequency.setValueAtTime(587.33, ctx.currentTime);
-    osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.18);
-    gain.gain.setValueAtTime(0.08, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.45);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.46);
+    // Pleasant two-tone harmonic chime (D5 -> A5)
+    const now = ctx.currentTime;
+    const tone1 = ctx.createOscillator();
+    const gain1 = ctx.createGain();
+    tone1.type = "sine";
+    tone1.frequency.setValueAtTime(587.33, now);
+    gain1.gain.setValueAtTime(0.09, now);
+    gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    tone1.connect(gain1);
+    gain1.connect(ctx.destination);
+    tone1.start(now);
+    tone1.stop(now + 0.25);
+
+    const tone2 = ctx.createOscillator();
+    const gain2 = ctx.createGain();
+    tone2.type = "sine";
+    tone2.frequency.setValueAtTime(880.0, now + 0.16);
+    gain2.gain.setValueAtTime(0.0001, now);
+    gain2.gain.setValueAtTime(0.1, now + 0.16);
+    gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+    tone2.connect(gain2);
+    gain2.connect(ctx.destination);
+    tone2.start(now + 0.16);
+    tone2.stop(now + 0.56);
   } catch (_) {
-    // ignore audio block
+    // ignore audio policy block
   }
 }
 
-function triggerReminderBanner(block, leadLabel = "Starts in 10m") {
+function triggerReminderBanner(block, leadLabel = "Starts in 10 mins", forceSound = false) {
   const stack = $("#reminder-banner-stack");
   if (!stack) return;
 
   const cleanTitle = normalizeSinglePartTitle(block.title);
   const timeRange = formatTimeRange(block.start_time, block.end_time);
   logNotification(`${leadLabel}: ${cleanTitle}`, `${timeRange} (${block.duration_minutes || 60} mins)`);
-  playReminderChime();
+  playReminderChime(forceSound);
 
   if (
     state.desktopAlertsEnabled &&
@@ -559,11 +840,11 @@ function triggerReminderBanner(block, leadLabel = "Starts in 10m") {
     Notification.permission === "granted"
   ) {
     try {
-      new Notification(`Up Next: ${cleanTitle}`, {
+      new Notification(`Upcoming: ${cleanTitle}`, {
         body: `${leadLabel} · ${timeRange}`,
       });
     } catch (_) {
-      // ignore desktop notification errors
+      // ignore
     }
   }
 
@@ -587,14 +868,19 @@ function triggerReminderBanner(block, leadLabel = "Starts in 10m") {
         card.remove();
       },
     },
-    "▶ Start Focus",
+    "Start Focus",
   );
 
   card.append(
     el(
       "div",
       { class: "reminder-banner-top" },
-      el("span", { class: "reminder-kicker" }, `🔔 ${leadLabel}`),
+      el(
+        "span",
+        { class: "reminder-kicker" },
+        el("span", { class: "status-dot dot-blue", style: "margin-right:6px;" }),
+        leadLabel,
+      ),
       el(
         "button",
         {
@@ -618,27 +904,48 @@ function triggerReminderBanner(block, leadLabel = "Starts in 10m") {
 }
 
 function checkUpcomingTaskReminders() {
-  if (!state.weekData || !Array.isArray(state.weekData.blocks)) return;
+  if (!state.weekData) return;
   const now = new Date();
   const todayIso = toLocalDateIso(now);
   const nowMs = now.getTime();
+  const lead = Number(state.notifSettings.leadMinutes ?? 10);
+  const scope = state.notifSettings.scope || "both";
 
-  for (const blk of state.weekData.blocks) {
-    if (state.completedBlockIds.has(blk.block_id)) continue;
-    if (blk.start_time.slice(0, 10) !== todayIso) continue;
-    const startMs = new Date(blk.start_time).getTime();
-    const diffMins = (startMs - nowMs) / 60000;
-
-    const key10m = `${blk.block_id}_10m`;
-    if (diffMins >= 8.5 && diffMins <= 10.5 && !notifiedEvents.has(key10m)) {
-      notifiedEvents.add(key10m);
-      triggerReminderBanner(blk, "Starts in 10m");
+  const candidateEvents = [];
+  if (scope === "both" || scope === "study") {
+    for (const blk of state.weekData.blocks || []) {
+      if (state.completedBlockIds.has(blk.block_id)) continue;
+      candidateEvents.push({
+        id: blk.block_id,
+        title: blk.title,
+        start_time: blk.start_time,
+        end_time: blk.end_time,
+        duration_minutes: blk.duration_minutes,
+      });
     }
+  }
+  if (scope === "both" || scope === "fixed") {
+    for (const slot of state.weekData.fixed_slots || []) {
+      if (slot.category === "sleep") continue;
+      candidateEvents.push({
+        id: `${slot.event_id}_${slot.start_time}`,
+        title: slot.title,
+        start_time: slot.start_time,
+        end_time: slot.end_time,
+        duration_minutes: Math.max(15, Math.round((new Date(slot.end_time) - new Date(slot.start_time)) / 60000)),
+      });
+    }
+  }
 
-    const keyStart = `${blk.block_id}_start`;
-    if (diffMins >= -0.8 && diffMins <= 0.8 && !notifiedEvents.has(keyStart)) {
-      notifiedEvents.add(keyStart);
-      triggerReminderBanner(blk, "Starting now");
+  for (const ev of candidateEvents) {
+    if (ev.start_time.slice(0, 10) !== todayIso) continue;
+    const startMs = new Date(ev.start_time).getTime();
+    const diffMins = (startMs - nowMs) / 60000;
+    const eventKey = `${ev.id}_lead_${lead}`;
+    if (Math.abs(diffMins - lead) <= 0.9 && !notifiedEvents.has(eventKey)) {
+      notifiedEvents.add(eventKey);
+      const label = lead === 0 ? "Starting now" : `Starts in ${lead} mins`;
+      triggerReminderBanner(ev, label, false);
     }
   }
 }
@@ -699,10 +1006,10 @@ function positionNotifPopover() {
   pop.style.visibility = "visible";
 }
 
-// ---------------- Pomodoro 25:00 Focus Pill ----------------
+// ---------------- Pomodoro 25:00 Focus Pill (Zero emojis) ----------------
 function renderPomodoroDisplay() {
   const timeEl = $("#pomo-time-display");
-  const iconEl = $("#pomo-toggle-icon");
+  const labelEl = $("#pomo-toggle-label");
   const resetBtn = $("#pomo-reset-btn");
   const pill = $("#pomodoro-pill");
   const taskLabel = $("#pomo-task-label");
@@ -711,7 +1018,7 @@ function renderPomodoroDisplay() {
   const mins = Math.floor(state.pomo.remainingSeconds / 60);
   const secs = state.pomo.remainingSeconds % 60;
   timeEl.textContent = `${pad2(mins)}:${pad2(secs)}`;
-  if (iconEl) iconEl.textContent = state.pomo.running ? "⏸" : "▶";
+  if (labelEl) labelEl.textContent = state.pomo.running ? "Pause" : "Start";
   if (resetBtn) resetBtn.hidden = state.pomo.remainingSeconds === 25 * 60 && !state.pomo.running;
   if (pill) pill.classList.toggle("is-running", state.pomo.running);
   if (taskLabel) {
@@ -744,8 +1051,8 @@ function togglePomodoroTimer() {
       state.pomo.running = false;
       state.pomo.remainingSeconds = 25 * 60;
       renderPomodoroDisplay();
-      playReminderChime();
-      showToast("25:00 Focus session completed! Take a 5-minute break.");
+      playReminderChime(true);
+      showToast("25:00 Focus session completed. Take a 5-minute break.");
     }
   }, 1000);
 }
@@ -771,7 +1078,7 @@ function startPomodoroForTask(taskTitle) {
   showToast(`Started 25:00 focus session: ${state.pomo.taskTitle}`);
 }
 
-// ---------------- Stacked Spring Toasts + Unified Activity Feed Logging ----------------
+// ---------------- Stacked Spring Toasts ----------------
 function showToast(message, options = {}) {
   const { detail = "", log = true } = options;
   if (log) {
@@ -818,26 +1125,20 @@ function renderContextualCallout(resp) {
   if (status === "OK") {
     hideContextualCallout();
     const blocks = (resp.schedule_result && resp.schedule_result.scheduled_blocks) || [];
-    const detail = blocks.length
-      ? `Scheduled ${blocks.length} block(s) · 0 conflicts`
-      : (resp.message || "");
-    showToast(resp.committed ? "Schedule updated" : (resp.message || "Schedule updated"), { detail });
+    const summaryText = resp.message || (blocks.length ? `Scheduled ${blocks.length} session(s) with 0 conflicts.` : "Schedule updated.");
+    appendChatMessage("assistant", summaryText, { tone: "ok", label: "Scheduled" });
+    showToast(resp.committed ? "Schedule updated" : summaryText, {
+      detail: blocks.length ? `Scheduled ${blocks.length} block(s)` : "",
+    });
     return;
   }
 
   if (status === "QUERY_RESULT") {
-    const card = $("#contextual-action-card");
-    card.hidden = false;
-    card.dataset.status = "OK";
-    $("#panel-clarify").hidden = true;
-    $("#panel-approval").hidden = true;
-    $("#panel-overload").hidden = true;
-    $("#panel-manual").hidden = true;
-    const badge = $("#action-status-badge");
-    badge.className = "priority-tag tag-low";
-    badge.textContent = "Schedule Summary";
-    $("#action-card-title").textContent = "Your Schedule Overview";
-    $("#action-card-message").textContent = resp.message || "";
+    hideContextualCallout();
+    appendChatMessage("assistant", resp.message || "Schedule overview ready.", {
+      tone: "ok",
+      label: "Schedule Summary",
+    });
     return;
   }
 
@@ -862,29 +1163,49 @@ function renderContextualCallout(resp) {
     $("#panel-clarify").hidden = false;
     $("#clarify-input").value = "";
     $("#clarify-input").focus();
+    appendChatMessage("assistant", resp.message || "Please provide missing task details.", {
+      tone: "warn",
+      label: "Clarification Needed",
+    });
   } else if (status === "PENDING_APPROVAL") {
     badge.className = "priority-tag tag-low";
     badge.textContent = "Suggested Split";
     title.textContent = "Review Study Sessions";
     $("#panel-approval").hidden = false;
+    appendChatMessage("assistant", resp.message || "Proposed study session split is ready for approval.", {
+      tone: "ok",
+      label: "Review Split",
+    });
   } else if (status === "OVERLOAD") {
     badge.className = "priority-tag tag-medium";
     badge.textContent = "Busy Schedule";
     title.textContent = "Not enough free hours before deadline";
     $("#panel-overload").hidden = false;
+    appendChatMessage("assistant", resp.message || "Schedule capacity exceeded before deadline.", {
+      tone: "warn",
+      label: "Overload Warning",
+    });
   } else if (status === "FALLBACK") {
     badge.className = "priority-tag tag-medium";
     badge.textContent = "Manual Entry";
     title.textContent = "Add task details directly";
     $("#panel-manual").hidden = false;
+    appendChatMessage("assistant", resp.message || "Use the manual entry form below.", {
+      tone: "warn",
+      label: "Manual Fallback",
+    });
   } else if (status === "REJECTED") {
     badge.className = "priority-tag tag-high";
     badge.textContent = "Rejected";
     title.textContent = "Could not schedule request";
+    appendChatMessage("assistant", resp.message || "Request rejected by safety or domain validation.", {
+      tone: "error",
+      label: "Rejected",
+    });
   }
 }
 
-// ---------------- 450ms Smooth Number Roll-Up & Weekly Goals Widget Sync ----------------
+// ---------------- Smooth Number Roll-Up & Weekly Goals Sync ----------------
 function animateHoursCounter(node, fromVal, toVal, durationMs = 450, formatFn = null) {
   if (!node) return;
   const fmt = formatFn || ((v) => `${v.toFixed(1)} hrs`);
@@ -968,7 +1289,6 @@ function updateOverviewAndGoals(days) {
   state.metricValues.openFreeHours = openFreeHours;
   state.metricValues.busiestDayHours = busiestHours;
 
-  // Update Widget 1: 📊 WEEKLY GOALS & PROGRESS
   const focusCurEl = $("#goal-focus-current");
   const focusTargetEl = $("#goal-focus-target");
   const focusPctEl = $("#goal-focus-pct");
@@ -995,28 +1315,6 @@ function updateOverviewAndGoals(days) {
   if (restoreFixedBtn) {
     restoreFixedBtn.hidden = state.hiddenFixedCount === 0;
   }
-}
-
-// ---------------- Timetable Data & Living Current-Time Line ----------------
-function createLivingTimeIndicator() {
-  const now = new Date();
-  const hh = pad2(now.getHours());
-  const mm = pad2(now.getMinutes());
-  return el(
-    "div",
-    {
-      class: "living-time-indicator",
-      title: `Current local time: ${hh}:${mm}`,
-    },
-    el("span", { class: "living-time-dot", "aria-hidden": "true" }),
-    el("span", { class: "living-time-line", "aria-hidden": "true" }),
-    el("span", { class: "living-time-label" }, `${hh}:${mm}`),
-  );
-}
-
-function currentClockHHMM() {
-  const now = new Date();
-  return `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
 }
 
 function buildDayItems(weekData) {
@@ -1093,6 +1391,10 @@ function buildDayItems(weekData) {
       title: cleanTitle,
       catInfo,
       duration_minutes: blk.duration_minutes,
+      group_id: blk.group_id || (task && task.group_id) || null,
+      group_order: blk.group_order || (task && task.group_order) || null,
+      recurrence_rule: blk.recurrence_rule || (task && task.recurrence_rule) || null,
+      series_id: blk.series_id || (task && task.series_id) || null,
       task,
     });
   }
@@ -1103,7 +1405,708 @@ function buildDayItems(weekData) {
   return days;
 }
 
-// ---------------- Smart Viewport-Aware Popover with Spring Entrance & Exit ----------------
+// =====================================================================
+// PART 3.1: OVERLAP COLUMN SPLITTING & PROPORTIONAL 2D TIME-GRID
+// =====================================================================
+
+/**
+ * Computes side-by-side column positions (`colIndex`, `colCount`, `hasConflict`) for
+ * overlapping blocks within a single day column.
+ */
+function layoutOverlappingDayItems(items) {
+  const positioned = items.map((item) => {
+    const startMin = isoToMinutesFromMidnight(item.start_time);
+    const endMin = Math.max(startMin + 15, isoToMinutesFromMidnight(item.end_time));
+    return { item, startMin, endMin, colIndex: 0, colCount: 1, hasConflict: false };
+  });
+
+  positioned.sort((a, b) => a.startMin - b.startMin || (b.endMin - b.startMin) - (a.endMin - a.startMin));
+
+  // Partition into connected overlap clusters
+  let cluster = [];
+  let clusterMaxEnd = -1;
+
+  const finalizeCluster = (grp) => {
+    if (!grp.length) return;
+    const colsEnd = [];
+    for (const node of grp) {
+      let placedCol = -1;
+      for (let c = 0; c < colsEnd.length; c += 1) {
+        if (colsEnd[c] <= node.startMin) {
+          placedCol = c;
+          colsEnd[c] = node.endMin;
+          break;
+        }
+      }
+      if (placedCol === -1) {
+        placedCol = colsEnd.length;
+        colsEnd.push(node.endMin);
+      }
+      node.colIndex = placedCol;
+    }
+    const totalCols = colsEnd.length;
+    for (const node of grp) {
+      node.colCount = totalCols;
+      node.hasConflict = totalCols > 1;
+    }
+  };
+
+  for (const p of positioned) {
+    if (!cluster.length || p.startMin < clusterMaxEnd) {
+      cluster.push(p);
+      clusterMaxEnd = Math.max(clusterMaxEnd, p.endMin);
+    } else {
+      finalizeCluster(cluster);
+      cluster = [p];
+      clusterMaxEnd = p.endMin;
+    }
+  }
+  finalizeCluster(cluster);
+  return positioned;
+}
+
+function setChainHighlight(groupId, active) {
+  if (!groupId) return;
+  document.querySelectorAll(`[data-group-id="${CSS.escape(groupId)}"]`).forEach((node) => {
+    node.classList.toggle("is-chain-highlighted", active);
+  });
+}
+
+/**
+ * Attaches direct pointer drag-to-move (vertical + horizontal across day columns)
+ * and bottom-edge duration resize with 15-minute snapping and Esc cancellation.
+ */
+function attachGridBlockInteractions(blockEl, item) {
+  if (item.kind !== "scheduled") return;
+  const resizeHandle = blockEl.querySelector(".block-resize-handle");
+
+  // 1. Bottom-Edge Duration Resize
+  if (resizeHandle) {
+    resizeHandle.addEventListener("pointerdown", (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      closeBlockPopover(true);
+      const colEl = blockEl.parentElement;
+      if (!colEl) return;
+
+      const startY = e.clientY;
+      const origDuration = Number(item.duration_minutes || 60);
+      const startMin = isoToMinutesFromMidnight(item.start_time);
+      let newDuration = origDuration;
+      let cancelled = false;
+
+      const timeLabelEl = blockEl.querySelector(".gcal-block-time");
+
+      const onMove = (moveEv) => {
+        if (cancelled) return;
+        const deltaPx = moveEv.clientY - startY;
+        const deltaMins = snapMinutes15((deltaPx / PX_PER_HOUR) * 60);
+        newDuration = Math.max(15, Math.min(23 * 60 - startMin, origDuration + deltaMins));
+        const heightPx = Math.max(22, (newDuration / 60) * PX_PER_HOUR);
+        blockEl.style.height = `${Math.round(heightPx)}px`;
+        if (timeLabelEl) {
+          timeLabelEl.textContent = `${minutesToHHMM(startMin)} – ${minutesToHHMM(startMin + newDuration)} (${newDuration}m)`;
+        }
+      };
+
+      const cleanup = () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("keydown", onKey);
+      };
+
+      const onKey = (keyEv) => {
+        if (keyEv.key === "Escape") {
+          cancelled = true;
+          cleanup();
+          renderTimetable();
+        }
+      };
+
+      const onUp = async () => {
+        cleanup();
+        if (cancelled || newDuration === origDuration) {
+          renderTimetable();
+          return;
+        }
+        try {
+          await fetchJson("/api/block/update", {
+            method: "POST",
+            body: JSON.stringify({
+              block_id: item.block_id,
+              task_id: item.task_id,
+              title: item.title,
+              date: item.start_time.slice(0, 10),
+              start_time: item.start_time.slice(11, 16),
+              duration_minutes: newDuration,
+              ripple_group: true,
+              allow_overlap: true,
+              reference_now: effectiveReferenceNow(),
+            }),
+          });
+          await loadActiveScheduleView();
+          showToast(`Resized '${item.title}' to ${newDuration} mins`);
+        } catch (err) {
+          showToast(err.message, { log: false });
+          renderTimetable();
+        }
+      };
+
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("keydown", onKey);
+    });
+  }
+
+  // 2. Direct Drag-to-Move across time slots and day columns
+  blockEl.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    if (e.target.closest(".block-resize-handle")) return;
+
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const origStartMin = isoToMinutesFromMidnight(item.start_time);
+    const durMins = Number(item.duration_minutes || 60);
+    const origDateKey = item.start_time.slice(0, 10);
+
+    let isDragging = false;
+    let cancelled = false;
+    let ghostEl = null;
+    let targetDateKey = origDateKey;
+    let targetStartMin = origStartMin;
+
+    const onMove = (moveEv) => {
+      if (cancelled) return;
+      const dx = moveEv.clientX - startX;
+      const dy = moveEv.clientY - startY;
+      if (!isDragging && Math.hypot(dx, dy) < 6) return;
+
+      if (!isDragging) {
+        isDragging = true;
+        closeBlockPopover(true);
+        blockEl.style.opacity = "0.45";
+        ghostEl = el("div", { class: "gcal-drag-ghost" });
+      }
+
+      // Identify which day column pointer is over
+      const dayCols = Array.from(document.querySelectorAll(".gcal-day-col"));
+      let hoveredCol = dayCols.find((col) => {
+        const r = col.getBoundingClientRect();
+        return moveEv.clientX >= r.left && moveEv.clientX <= r.right;
+      });
+      if (!hoveredCol) {
+        hoveredCol = blockEl.parentElement;
+      }
+      if (!hoveredCol) return;
+
+      targetDateKey = hoveredCol.dataset.dateKey || origDateKey;
+      const colRect = hoveredCol.getBoundingClientRect();
+      const relY = Math.max(0, Math.min(colRect.height - 10, moveEv.clientY - colRect.top));
+      const rawMinsFromGridTop = (relY / PX_PER_HOUR) * 60;
+      const snappedOffset = snapMinutes15(rawMinsFromGridTop);
+      targetStartMin = Math.max(
+        GRID_START_HOUR * 60,
+        Math.min(GRID_END_HOUR * 60 - durMins, GRID_START_HOUR * 60 + snappedOffset),
+      );
+
+      const topPx = ((targetStartMin - GRID_START_HOUR * 60) / 60) * PX_PER_HOUR;
+      const heightPx = Math.max(22, (durMins / 60) * PX_PER_HOUR);
+
+      if (ghostEl.parentElement !== hoveredCol) {
+        hoveredCol.appendChild(ghostEl);
+      }
+      ghostEl.style.top = `${Math.round(topPx)}px`;
+      ghostEl.style.height = `${Math.round(heightPx)}px`;
+      ghostEl.textContent = `${minutesToHHMM(targetStartMin)} – ${minutesToHHMM(targetStartMin + durMins)} · ${ item.title }`;
+    };
+
+    const cleanup = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("keydown", onKey);
+      if (ghostEl && ghostEl.parentElement) ghostEl.remove();
+      blockEl.style.opacity = "";
+    };
+
+    const onKey = (keyEv) => {
+      if (keyEv.key === "Escape" && isDragging) {
+        cancelled = true;
+        cleanup();
+      }
+    };
+
+    const onUp = async (upEv) => {
+      const wasDragging = isDragging;
+      cleanup();
+      if (cancelled) return;
+      if (!wasDragging) {
+        openBlockPopover(item, blockEl, upEv);
+        return;
+      }
+      if (targetDateKey === origDateKey && targetStartMin === origStartMin) {
+        return;
+      }
+      const newStartHHMM = minutesToHHMM(targetStartMin);
+      try {
+        const res = await fetchJson("/api/block/update", {
+          method: "POST",
+          body: JSON.stringify({
+            block_id: item.block_id,
+            task_id: item.task_id,
+            title: item.title,
+            date: targetDateKey,
+            start_time: newStartHHMM,
+            duration_minutes: durMins,
+            ripple_group: true,
+            allow_overlap: true,
+            reference_now: effectiveReferenceNow(),
+          }),
+        });
+        await loadActiveScheduleView();
+        showToast(res.message || `Moved '${item.title}' to ${targetDateKey} · ${newStartHHMM}`);
+      } catch (err) {
+        showToast(err.message, { log: false });
+      }
+    };
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("keydown", onKey);
+  });
+}
+
+function renderWeekTimeGrid(days) {
+  const gridHost = clearNode($("#grid-view"));
+  if (!gridHost) return;
+
+  const barColors = ["#34D399", "#A371F7", "#529CCA", "#34D399", "#529CCA", "#34D399", "#529CCA"];
+
+  // 1. Top Day Header Row (with workload bars + "+ Add here" button)
+  const headerRow = el(
+    "div",
+    { class: "gcal-header-row" },
+    el("div", { class: "gcal-corner-cell" }, "GMT+7"),
+  );
+
+  days.forEach((day, colIdx) => {
+    const dayDateLabel = day.dateKey.slice(5);
+    const dayTotalMins = day.items.reduce((acc, it) => acc + (it.duration_minutes || 60), 0);
+    const loadPct = Math.min(100, Math.max(14, Math.round((dayTotalMins / 420) * 100)));
+
+    const addHereBtn = el(
+      "button",
+      {
+        type: "button",
+        class: "gcal-header-add-btn",
+        title: `Quick-add task on ${day.dayName} (${day.dateKey})`,
+        onclick: (e) => {
+          e.stopPropagation();
+          openQuickCreatePopover({
+            dateIso: day.dateKey,
+            startHHMM: "09:00",
+            anchorEl: e.currentTarget,
+          });
+        },
+      },
+      "+ Add here",
+    );
+
+    const dayHeader = el(
+      "div",
+      { class: `gcal-day-header${day.isToday ? " is-today" : ""}` },
+      el(
+        "div",
+        { class: "gcal-day-header-top" },
+        el("span", {}, day.isToday ? `${day.dayName} · Today` : day.dayName),
+        el("span", { class: day.isToday ? "today-date-badge" : "" }, dayDateLabel),
+      ),
+      el(
+        "div",
+        { class: "board-col-load-track", "aria-hidden": "true" },
+        el("div", {
+          class: "board-col-load-fill",
+          style: `width: ${loadPct}%; background: ${barColors[colIdx % barColors.length]};`,
+        }),
+      ),
+      addHereBtn,
+    );
+
+    // Allow dropping Task Pool cards onto the day header to auto-find an open slot on that day
+    dayHeader.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+    });
+    dayHeader.addEventListener("drop", (e) => {
+      e.preventDefault();
+      const poolId = e.dataTransfer.getData("application/x-planner-pool-id");
+      const poolItem = state.taskPool.find((t) => t.id === poolId);
+      if (poolItem) {
+        schedulePoolTaskDirect(poolItem, day.dateKey, "auto");
+      }
+    });
+
+    headerRow.append(dayHeader);
+  });
+
+  // 2. Proportional 2D Time-Grid Body (06:00 to 23:00)
+  const timeAxis = el("div", { class: "gcal-time-axis" });
+  for (let h = GRID_START_HOUR; h <= GRID_END_HOUR; h += 1) {
+    const topPx = (h - GRID_START_HOUR) * PX_PER_HOUR;
+    timeAxis.append(
+      el(
+        "span",
+        { class: "gcal-hour-label", style: `top: ${topPx}px;` },
+        `${pad2(h)}:00`,
+      ),
+    );
+  }
+
+  const gridBody = el("div", { class: "gcal-grid-body" }, timeAxis);
+  const now = new Date();
+  const nowTotalMins = now.getHours() * 60 + now.getMinutes();
+
+  days.forEach((day) => {
+    const dayCol = el("div", {
+      class: `gcal-day-col${day.isToday ? " is-today" : ""}`,
+      dataset: { dateKey: day.dateKey },
+    });
+
+    // Clicking any empty 15-minute slot on the 2D column opens Quick-Create Popover at that snapped time
+    dayCol.addEventListener("click", (e) => {
+      if (e.target !== dayCol) return;
+      const rect = dayCol.getBoundingClientRect();
+      const relY = Math.max(0, moveClamp(e.clientY - rect.top, 0, rect.height));
+      const minsFromGridStart = snapMinutes15((relY / PX_PER_HOUR) * 60);
+      const snappedStartMin = Math.max(
+        GRID_START_HOUR * 60,
+        Math.min((GRID_END_HOUR - 1) * 60, GRID_START_HOUR * 60 + minsFromGridStart),
+      );
+      openQuickCreatePopover({
+        dateIso: day.dateKey,
+        startHHMM: minutesToHHMM(snappedStartMin),
+        clientX: e.clientX,
+        clientY: e.clientY,
+      });
+    });
+
+    // Dropping a Task Pool card onto a specific Y coordinate on the 2D column schedules at that exact 15m slot
+    dayCol.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      dayCol.classList.add("is-drop-target");
+    });
+    dayCol.addEventListener("dragleave", () => {
+      dayCol.classList.remove("is-drop-target");
+    });
+    dayCol.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dayCol.classList.remove("is-drop-target");
+      const poolId = e.dataTransfer.getData("application/x-planner-pool-id");
+      const poolItem = state.taskPool.find((t) => t.id === poolId);
+      if (!poolItem) return;
+      const rect = dayCol.getBoundingClientRect();
+      const relY = Math.max(0, Math.min(rect.height, e.clientY - rect.top));
+      const snappedOffset = snapMinutes15((relY / PX_PER_HOUR) * 60);
+      const dropStartMin = Math.max(
+        GRID_START_HOUR * 60,
+        Math.min(GRID_END_HOUR * 60 - (poolItem.minutes || 45), GRID_START_HOUR * 60 + snappedOffset),
+      );
+      schedulePoolTaskDirect(poolItem, day.dateKey, minutesToHHMM(dropStartMin));
+    });
+
+    // Position every block proportionally with automatic overlap side-by-side column splitting
+    const positionedItems = layoutOverlappingDayItems(day.items);
+
+    for (const pos of positionedItems) {
+      const { item, startMin, endMin, colIndex, colCount, hasConflict } = pos;
+      const clampedStart = Math.max(GRID_START_HOUR * 60, Math.min(GRID_END_HOUR * 60 - 15, startMin));
+      const durationMins = Math.max(15, endMin - startMin);
+      const topPx = ((clampedStart - GRID_START_HOUR * 60) / 60) * PX_PER_HOUR;
+      const heightPx = Math.max(22, (durationMins / 60) * PX_PER_HOUR);
+
+      const widthCalc = colCount > 1 ? `calc((100% - 6px) / ${colCount})` : "calc(100% - 6px)";
+      const leftCalc = colCount > 1 ? `calc(3px + ${colIndex} * ((100% - 6px) / ${colCount}))` : "3px";
+
+      const isScheduled = item.kind === "scheduled";
+      const isCompleted = isScheduled && state.completedBlockIds.has(item.block_id);
+      const isPinned = isScheduled && state.pinnedBlockIds.has(item.block_id);
+      const catInfo = item.catInfo || classifyBlockCategory(item.title, item.kind, item.category);
+
+      const badges = [];
+      if (item.group_id) {
+        badges.push(
+          el(
+            "span",
+            { class: "seq-chain-badge", title: `Linked Sequence ${item.group_id}` },
+            createChainSvg(),
+            `#${item.group_order || 1}`,
+          ),
+        );
+      }
+      if (item.recurrence_rule && item.recurrence_rule !== "NONE") {
+        badges.push(
+          el(
+            "span",
+            { class: "recur-pill-badge", title: `Repeats ${item.recurrence_rule.toLowerCase()}` },
+            createRepeatSvg(),
+          ),
+        );
+      }
+      if (isPinned) {
+        badges.push(el("span", { class: "seq-chain-badge" }, "PIN"));
+      }
+
+      const blockNode = el(
+        "div",
+        {
+          class: [
+            "gcal-time-block",
+            isScheduled ? `card-study-block ${catInfo.cardClass}` : `card-fixed-slot ${catInfo.cardClass}`,
+            isCompleted ? "is-completed" : "",
+            isPinned ? "is-pinned" : "",
+            hasConflict ? "is-overlapping-conflict" : "",
+          ]
+            .filter(Boolean)
+            .join(" "),
+          dataset: {
+            ...(isScheduled ? { blockId: item.block_id } : {}),
+            ...(item.group_id ? { groupId: item.group_id } : {}),
+          },
+          style: `top: ${Math.round(topPx)}px; height: ${Math.round(heightPx)}px; left: ${leftCalc}; width: ${widthCalc};`,
+        },
+        el(
+          "div",
+          { class: "gcal-block-header" },
+          el("span", { class: "gcal-block-time" }, `${formatTimeRange(item.start_time, item.end_time)} (${item.duration_minutes}m)`),
+          badges.length ? el("span", { class: "gcal-block-badges" }, badges) : null,
+        ),
+        el("span", { class: "gcal-block-title card-title-text" }, item.title),
+        isScheduled ? el("div", { class: "block-resize-handle", title: "Drag bottom edge to resize duration" }) : null,
+      );
+
+      if (item.group_id) {
+        blockNode.addEventListener("mouseenter", () => setChainHighlight(item.group_id, true));
+        blockNode.addEventListener("mouseleave", () => setChainHighlight(item.group_id, false));
+      }
+
+      if (isScheduled) {
+        attachGridBlockInteractions(blockNode, item);
+      } else {
+        blockNode.addEventListener("click", (e) => {
+          e.stopPropagation();
+          openBlockPopover(item, blockNode, e);
+        });
+      }
+
+      dayCol.append(blockNode);
+    }
+
+    // Glowing live current-time line across Today's column
+    if (day.isToday && nowTotalMins >= GRID_START_HOUR * 60 && nowTotalMins <= GRID_END_HOUR * 60) {
+      const nowTopPx = ((nowTotalMins - GRID_START_HOUR * 60) / 60) * PX_PER_HOUR;
+      dayCol.append(
+        el(
+          "div",
+          { class: "gcal-now-line", style: `top: ${Math.round(nowTopPx)}px;` },
+          el("span", { class: "gcal-now-dot" }),
+          el("span", { class: "gcal-now-tag" }, `${pad2(now.getHours())}:${pad2(now.getMinutes())}`),
+        ),
+      );
+    }
+
+    gridBody.append(dayCol);
+  });
+
+  gridHost.append(headerRow, el("div", { class: "gcal-grid-scroll" }, gridBody));
+}
+
+function moveClamp(v, lo, hi) {
+  return Math.max(lo, Math.min(hi, v));
+}
+
+// =====================================================================
+// PART 3.2: WHOLE MONTH BOARD VIEW (7-COLUMN CALENDAR MATRIX)
+// =====================================================================
+
+async function loadMonthSchedule() {
+  const { year, month } = state.monthYear;
+  const refNow = effectiveReferenceNow();
+  const data = await fetchJson(
+    `/api/schedule/month?year=${encodeURIComponent(year)}&month=${encodeURIComponent(month)}&reference_now=${encodeURIComponent(refNow)}`,
+  );
+  state.monthData = data;
+  renderMonthBoard();
+}
+
+function renderMonthBoard() {
+  const host = clearNode($("#month-view"));
+  if (!host || !state.monthData) return;
+
+  const { year, month, grid_start: gridStart } = state.monthData;
+  $("#canvas-main-title").textContent = `${FULL_MONTHS[month - 1]} ${year}`;
+  $("#week-range-label").textContent = `${state.monthData.grid_start} – ${state.monthData.grid_end}`;
+
+  const weekdaysHeader = el(
+    "div",
+    { class: "month-weekdays-header" },
+    DAY_NAMES.map((dn) => el("div", { class: "month-weekday-cell" }, dn)),
+  );
+
+  const byDate = new Map();
+  for (let i = 0; i < 42; i += 1) {
+    const dateKey = addDaysIso(gridStart, i);
+    byDate.set(dateKey, []);
+  }
+
+  const tasksById = new Map((state.monthData.tasks || []).map((t) => [t.task_id, t]));
+
+  for (const slot of state.monthData.fixed_slots || []) {
+    if (slot.category === "sleep") continue;
+    const dk = slot.start_time.slice(0, 10);
+    if (!byDate.has(dk)) continue;
+    const cleanTitle = normalizeSinglePartTitle(slot.title);
+    const catInfo = classifyBlockCategory(cleanTitle, "fixed", slot.category);
+    if (!state.feedVisibility[catInfo.key] && !state.feedVisibility.fixed) continue;
+    byDate.get(dk).push({
+      kind: "fixed",
+      event_id: slot.event_id,
+      start_time: slot.start_time,
+      end_time: slot.end_time,
+      title: cleanTitle,
+      category: slot.category,
+      catInfo,
+      duration_minutes: Math.max(15, Math.round((new Date(slot.end_time) - new Date(slot.start_time)) / 60000)),
+    });
+  }
+
+  for (const blk of state.monthData.blocks || []) {
+    const dk = blk.start_time.slice(0, 10);
+    if (!byDate.has(dk)) continue;
+    const cleanTitle = normalizeSinglePartTitle(blk.title);
+    const catInfo = classifyBlockCategory(cleanTitle, "scheduled");
+    if (!state.feedVisibility[catInfo.key]) continue;
+    byDate.get(dk).push({
+      kind: "scheduled",
+      block_id: blk.block_id,
+      task_id: blk.task_id,
+      start_time: blk.start_time,
+      end_time: blk.end_time,
+      title: cleanTitle,
+      catInfo,
+      duration_minutes: blk.duration_minutes,
+      group_id: blk.group_id,
+      group_order: blk.group_order,
+      recurrence_rule: blk.recurrence_rule,
+      series_id: blk.series_id,
+      task: tasksById.get(blk.task_id),
+    });
+  }
+
+  const todayIso = toLocalDateIso(new Date());
+  const matrixGrid = el("div", { class: "month-matrix-grid" });
+
+  for (const [dateKey, items] of byDate.entries()) {
+    items.sort((a, b) => a.start_time.localeCompare(b.start_time));
+    const cellMonth = Number(dateKey.slice(5, 7));
+    const isOutside = cellMonth !== month;
+    const isToday = dateKey === todayIso;
+    const isExpanded = state.expandedMonthDates.has(dateKey);
+    const maxVisible = isExpanded ? items.length : 3;
+    const visibleItems = items.slice(0, maxVisible);
+    const overflowCount = items.length - visibleItems.length;
+
+    const pillsContainer = el("div", { class: "month-pills-list" });
+    for (const item of visibleItems) {
+      const pill = el(
+        "div",
+        {
+          class: `month-task-pill ${item.catInfo.cardClass}`,
+          title: `${formatTimeRange(item.start_time, item.end_time)} · ${item.title}`,
+          onclick: (e) => {
+            e.stopPropagation();
+            openBlockPopover(item, e.currentTarget, e);
+          },
+        },
+        `${item.start_time.slice(11, 16)} ${item.title}`,
+      );
+      pillsContainer.append(pill);
+    }
+
+    if (overflowCount > 0) {
+      pillsContainer.append(
+        el(
+          "button",
+          {
+            type: "button",
+            class: "month-more-btn",
+            onclick: (e) => {
+              e.stopPropagation();
+              state.expandedMonthDates.add(dateKey);
+              renderMonthBoard();
+            },
+          },
+          `+${overflowCount} more`,
+        ),
+      );
+    }
+
+    const cell = el(
+      "div",
+      {
+        class: [
+          "month-day-cell",
+          isOutside ? "is-outside-month" : "",
+          isToday ? "is-today" : "",
+        ]
+          .filter(Boolean)
+          .join(" "),
+        dataset: { dateKey },
+        onclick: (e) => {
+          openQuickCreatePopover({
+            dateIso: dateKey,
+            startHHMM: "09:00",
+            anchorEl: cell,
+            clientX: e.clientX,
+            clientY: e.clientY,
+          });
+        },
+      },
+      el(
+        "div",
+        { class: "month-day-top" },
+        el("span", { class: "month-day-num" }, dateKey.slice(8, 10)),
+        items.length ? el("span", {}, `${items.length}`) : null,
+      ),
+      pillsContainer,
+    );
+
+    cell.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      cell.classList.add("is-drop-target");
+    });
+    cell.addEventListener("dragleave", () => {
+      cell.classList.remove("is-drop-target");
+    });
+    cell.addEventListener("drop", (e) => {
+      e.preventDefault();
+      cell.classList.remove("is-drop-target");
+      const poolId = e.dataTransfer.getData("application/x-planner-pool-id");
+      const poolItem = state.taskPool.find((t) => t.id === poolId);
+      if (poolItem) {
+        schedulePoolTaskDirect(poolItem, dateKey, "auto");
+      }
+    });
+
+    matrixGrid.append(cell);
+  }
+
+  host.append(weekdaysHeader, matrixGrid);
+}
+
+// =====================================================================
+// TASK DETAIL POPOVER (FULL CRUD + SEQUENTIAL CHAIN + RECURRENCE)
+// =====================================================================
+
 let activeAnchorCardEl = null;
 let popoverCloseTimer = null;
 
@@ -1144,20 +2147,12 @@ function positionBlockPopover(pop, cardEl) {
     placement = "bottom";
     pop.style.transformOrigin = "top center";
   } else {
-    if (spaceAbove > spaceBelow) {
-      top = cardRect.top - popRect.height - 8;
-      placement = "top";
-      pop.style.transformOrigin = "bottom center";
-    } else {
-      top = cardRect.bottom + 8;
-      placement = "bottom";
-      pop.style.transformOrigin = "top center";
-    }
+    top = spaceAbove > spaceBelow ? cardRect.top - popRect.height - 8 : cardRect.bottom + 8;
+    placement = spaceAbove > spaceBelow ? "top" : "bottom";
     top = Math.max(12, Math.min(top, vh - popRect.height - 12));
   }
 
   top = Math.max(12, Math.min(top, Math.max(12, vh - popRect.height - 12)));
-
   let left = cardRect.left;
   left = Math.max(16, Math.min(left, Math.max(16, vw - popRect.width - 16)));
 
@@ -1192,17 +2187,53 @@ function closeBlockPopover(immediate = false) {
   }, 130);
 }
 
-function openBlockPopover(item, event) {
-  event.stopPropagation();
+function populateSequenceLinkSelect(currentItem) {
+  const selectEl = $("#popover-link-target");
+  const unlinkBtn = $("#popover-unlink-btn");
+  const groupRow = $("#popover-group-row");
+  const groupBadge = $("#popover-group-badge");
+  if (!selectEl) return;
+
+  clearNode(selectEl);
+  selectEl.append(el("option", { value: "" }, "Select task to link after this..."));
+
+  const allBlocks = (state.weekData && state.weekData.blocks) || [];
+  for (const b of allBlocks) {
+    if (b.block_id === currentItem.block_id) continue;
+    selectEl.append(
+      el(
+        "option",
+        { value: b.block_id },
+        `${b.start_time.slice(5, 10)} ${b.start_time.slice(11, 16)} · ${normalizeSinglePartTitle(b.title)}`,
+      ),
+    );
+  }
+
+  if (currentItem.group_id) {
+    if (groupRow) groupRow.hidden = false;
+    if (groupBadge) groupBadge.textContent = `${currentItem.group_id} · Step #${currentItem.group_order || 1}`;
+    if (unlinkBtn) unlinkBtn.hidden = false;
+  } else {
+    if (groupRow) groupRow.hidden = true;
+    if (unlinkBtn) unlinkBtn.hidden = true;
+  }
+}
+
+function openBlockPopover(item, anchorNode, event) {
+  if (event && typeof event.stopPropagation === "function") {
+    event.stopPropagation();
+  }
+  closeQuickCreatePopover();
   const notifPop = $("#notif-popover");
   if (notifPop) notifPop.hidden = true;
 
   state.selectedBlock = item;
-  activeAnchorCardEl = event.currentTarget;
+  activeAnchorCardEl = anchorNode || (event && event.currentTarget);
 
   const pop = $("#block-popover");
   $("#popover-time").textContent = formatTimeRange(item.start_time, item.end_time);
   $("#popover-title").textContent = item.title;
+  $("#popover-delete-prompt").hidden = true;
 
   if (item.kind === "scheduled") {
     $("#popover-task-section").hidden = false;
@@ -1218,13 +2249,104 @@ function openBlockPopover(item, event) {
     $("#popover-edit-title").value = item.title;
     $("#popover-edit-start").value = item.start_time.slice(11, 16);
     $("#popover-edit-duration").value = String(item.duration_minutes);
+    $("#popover-edit-recurrence").value = item.recurrence_rule || "NONE";
+    $("#popover-edit-scope").value = "this";
+
+    populateSequenceLinkSelect(item);
   } else {
     $("#popover-task-section").hidden = true;
     $("#popover-fixed-section").hidden = false;
-    $("#popover-fixed-category").textContent = `🔒 ${item.category || "routine"}`;
+    $("#popover-fixed-category").textContent = `Locked · ${item.category || "routine"}`;
   }
 
   positionBlockPopover(pop, activeAnchorCardEl);
+}
+
+// ---------------- Render Agenda & Active Schedule Views ----------------
+function renderAgendaList(days) {
+  const agendaEl = clearNode($("#agenda-view"));
+  if (!agendaEl) return;
+  const activeDays = days.filter((d) => d.items.length > 0);
+
+  if (!activeDays.length) {
+    agendaEl.append(el("p", { class: "empty-state" }, "No study sessions or classes scheduled for this week."));
+    return;
+  }
+
+  activeDays.forEach((day, groupIdx) => {
+    const dayTitleChildren = [el("span", {}, `${day.dayName} · ${day.dateKey}`)];
+    if (day.isToday) {
+      dayTitleChildren.push(el("span", { class: "today-pill" }, "Today"));
+    }
+    const group = el(
+      "div",
+      {
+        class: `agenda-day-group${day.isToday ? " is-today" : ""}`,
+        style: `animation-delay: ${groupIdx * 40}ms`,
+      },
+      el(
+        "div",
+        { class: "agenda-day-header" },
+        el("span", {}, dayTitleChildren),
+        el("span", {}, `${day.items.length} item(s)`),
+      ),
+    );
+
+    day.items.forEach((item, cardIdx) => {
+      const isScheduled = item.kind === "scheduled";
+      const isCompleted = isScheduled && state.completedBlockIds.has(item.block_id);
+      const isPinned = isScheduled && state.pinnedBlockIds.has(item.block_id);
+      const catInfo = item.catInfo || classifyBlockCategory(item.title, item.kind, item.category);
+
+      const tags = [el("span", { class: "duration-pill" }, `${item.duration_minutes}m`)];
+      if (isScheduled) {
+        const pInfo = priorityInfo(item.task && item.task.importance);
+        tags.push(el("span", { class: pInfo.cls }, pInfo.label));
+        if (item.group_id) {
+          tags.push(el("span", { class: "priority-tag tag-low" }, `Seq #${item.group_order || 1}`));
+        }
+        if (item.recurrence_rule && item.recurrence_rule !== "NONE") {
+          tags.push(el("span", { class: "priority-tag tag-low" }, item.recurrence_rule));
+        }
+        if (isPinned) {
+          tags.push(el("span", { class: "priority-tag tag-medium" }, "Pinned"));
+        }
+        if (isCompleted) {
+          tags.push(el("span", { class: "priority-tag tag-low" }, createCheckSvg("complete-check-svg"), " Completed"));
+        }
+      } else {
+        tags.push(el("span", { class: "priority-tag tag-fixed" }, `Locked · ${item.category}`));
+      }
+
+      const cardNode = el(
+        "article",
+        {
+          class: [
+            "timetable-card",
+            isScheduled ? `card-study-block ${catInfo.cardClass}` : `card-fixed-slot ${catInfo.cardClass}`,
+            isCompleted ? "is-completed" : "",
+            isPinned ? "is-pinned" : "",
+          ]
+            .filter(Boolean)
+            .join(" "),
+          dataset: isScheduled ? { blockId: item.block_id } : {},
+          style: `animation-delay: ${groupIdx * 35 + cardIdx * 35}ms`,
+          onclick: (e) => openBlockPopover(item, e.currentTarget, e),
+        },
+        el(
+          "div",
+          { class: "card-left-info" },
+          el("span", { class: "card-time-mono" }, formatTimeRange(item.start_time, item.end_time)),
+          el("span", { class: "card-title-text" }, item.title),
+        ),
+        el("div", { class: "card-right-tags" }, tags),
+      );
+      attachSpotlight(cardNode);
+      group.append(cardNode);
+    });
+
+    agendaEl.append(group);
+  });
 }
 
 function renderTimetable() {
@@ -1233,258 +2355,21 @@ function renderTimetable() {
   updateOverviewAndGoals(days);
   checkUpcomingTaskReminders();
 
-  const weekEnd = addDaysIso(state.weekData.week_start, 6);
-  $("#week-range-label").textContent = `${state.weekData.week_start} – ${weekEnd}`;
-  const nowHHMM = currentClockHHMM();
-
-  // 1. Agenda List View
-  const agendaEl = clearNode($("#agenda-view"));
-  const activeDays = days.filter((d) => d.items.length > 0);
-
-  if (!activeDays.length) {
-    agendaEl.append(el("p", { class: "empty-state" }, "No study sessions or classes scheduled for this week."));
-  } else {
-    activeDays.forEach((day, groupIdx) => {
-      const dayTitleChildren = [el("span", {}, `${day.dayName} · ${day.dateKey}`)];
-      if (day.isToday) {
-        dayTitleChildren.push(el("span", { class: "today-pill" }, "Today"));
-      }
-      const group = el(
-        "div",
-        {
-          class: `agenda-day-group${day.isToday ? " is-today" : ""}`,
-          style: `animation-delay: ${groupIdx * 40}ms`,
-        },
-        el(
-          "div",
-          { class: "agenda-day-header" },
-          el("span", {}, dayTitleChildren),
-          el("span", {}, `${day.items.length} item(s)`),
-        ),
-      );
-
-      let insertedLivingLine = false;
-      day.items.forEach((item, cardIdx) => {
-        if (day.isToday && !insertedLivingLine && item.start_time.slice(11, 16) > nowHHMM) {
-          group.append(createLivingTimeIndicator());
-          insertedLivingLine = true;
-        }
-
-        const isScheduled = item.kind === "scheduled";
-        const isCompleted = isScheduled && state.completedBlockIds.has(item.block_id);
-        const isPinned = isScheduled && state.pinnedBlockIds.has(item.block_id);
-        const isJustPinned = isScheduled && state.justPinnedBlockId === item.block_id;
-        const catInfo = item.catInfo || classifyBlockCategory(item.title, item.kind, item.category);
-
-        const tags = [el("span", { class: "duration-pill" }, `${item.duration_minutes}m`)];
-        if (isScheduled) {
-          const pInfo = priorityInfo(item.task && item.task.importance);
-          tags.push(el("span", { class: pInfo.cls }, pInfo.label));
-          if (isPinned) {
-            tags.push(
-              el(
-                "span",
-                { class: "priority-tag tag-medium" },
-                el("span", { class: "pin-icon-badge" }, "📌"),
-                " Pinned",
-              ),
-            );
-          }
-          if (isCompleted) {
-            tags.push(
-              el(
-                "span",
-                { class: "priority-tag tag-low" },
-                createCheckSvg("complete-check-svg"),
-                " Completed",
-              ),
-            );
-          }
-          tags.push(el("span", { class: "card-chevron-hint", "aria-hidden": "true" }, "›"));
-        } else {
-          const label = item.category === "busy" ? "🔒 Busy" : `🔒 ${item.category}`;
-          tags.push(el("span", { class: "priority-tag tag-fixed" }, label));
-        }
-
-        const delayMs = groupIdx * 35 + cardIdx * 35;
-
-        const cardNode = el(
-          "article",
-          {
-            class: [
-              "timetable-card",
-              isScheduled ? `card-study-block ${catInfo.cardClass}` : `card-fixed-slot ${catInfo.cardClass}`,
-              isCompleted ? "is-completed" : "",
-              isPinned ? "is-pinned" : "",
-              isJustPinned ? "is-just-pinned" : "",
-            ]
-              .filter(Boolean)
-              .join(" "),
-            dataset: isScheduled ? { blockId: item.block_id } : {},
-            style: `animation-delay: ${delayMs}ms`,
-            onclick: (e) => openBlockPopover(item, e),
-          },
-          el(
-            "div",
-            { class: "card-left-info" },
-            el("span", { class: "card-time-mono" }, formatTimeRange(item.start_time, item.end_time)),
-            el("span", { class: "card-title-text" }, item.title),
-          ),
-          el("div", { class: "card-right-tags" }, tags),
-        );
-
-        attachSpotlight(cardNode);
-        group.append(cardNode);
-      });
-
-      if (day.isToday && !insertedLivingLine) {
-        group.append(createLivingTimeIndicator());
-      }
-      agendaEl.append(group);
-    });
+  if (state.viewMode !== "month") {
+    $("#canvas-main-title").textContent = "Weekly Timetable";
+    const weekEnd = addDaysIso(state.weekData.week_start, 6);
+    $("#week-range-label").textContent = `${state.weekData.week_start} – ${weekEnd}`;
   }
 
-  // 2. 7-Day Board View (Matches image_14.png: workload indicator bar, time-scaled card heights,
-  //    diagonal hatched fixed slots, "+ Add here" dashed slot, drag-and-drop from Task Pool)
-  const gridEl = clearNode($("#grid-view"));
-  const barColors = ["#34D399", "#A371F7", "#529CCA", "#34D399", "#529CCA", "#34D399", "#529CCA"];
+  renderWeekTimeGrid(days);
+  renderAgendaList(days);
+  if (state.viewMode === "month") {
+    renderMonthBoard();
+  }
 
-  days.forEach((day, colIdx) => {
-    const dayDateLabel = day.dateKey.slice(5);
-    const dayTotalMins = day.items.reduce((acc, it) => acc + (it.duration_minutes || 60), 0);
-    const loadPct = Math.min(100, Math.max(18, Math.round((dayTotalMins / 420) * 100)));
-
-    const col = el(
-      "div",
-      {
-        class: `board-column spotlight-surface${day.isToday ? " is-today" : ""}`,
-        dataset: { dateKey: day.dateKey },
-        style: `animation-delay: ${colIdx * 35}ms`,
-      },
-      el(
-        "div",
-        { class: "board-col-header" },
-        el("span", {}, day.isToday ? `${day.dayName} · Today` : day.dayName),
-        el("span", { class: day.isToday ? "today-date-badge" : "" }, dayDateLabel),
-      ),
-      el(
-        "div",
-        { class: "board-col-load-track", "aria-hidden": "true" },
-        el("div", {
-          class: "board-col-load-fill",
-          style: `width: ${loadPct}%; background: ${barColors[colIdx % barColors.length]};`,
-        }),
-      ),
-    );
-    attachSpotlight(col);
-
-    // Drag-and-drop target for Task Pool items
-    col.addEventListener("dragover", (e) => {
-      e.preventDefault();
-      e.dataTransfer.dropEffect = "move";
-      col.classList.add("is-drop-target");
-    });
-    col.addEventListener("dragleave", () => {
-      col.classList.remove("is-drop-target");
-    });
-    col.addEventListener("drop", (e) => {
-      e.preventDefault();
-      col.classList.remove("is-drop-target");
-      const poolId = e.dataTransfer.getData("application/x-planner-pool-id");
-      const poolItem = state.taskPool.find((t) => t.id === poolId);
-      if (poolItem) {
-        schedulePoolTaskOnDay(poolItem, day.dateKey);
-      }
-    });
-
-    let insertedLivingLine = false;
-    day.items.forEach((item, cardIdx) => {
-      if (day.isToday && !insertedLivingLine && item.start_time.slice(11, 16) > nowHHMM) {
-        col.append(createLivingTimeIndicator());
-        insertedLivingLine = true;
-      }
-
-      const isScheduled = item.kind === "scheduled";
-      const isCompleted = isScheduled && state.completedBlockIds.has(item.block_id);
-      const isPinned = isScheduled && state.pinnedBlockIds.has(item.block_id);
-      const isJustPinned = isScheduled && state.justPinnedBlockId === item.block_id;
-      const catInfo = item.catInfo || classifyBlockCategory(item.title, item.kind, item.category);
-      const delayMs = colIdx * 35 + cardIdx * 35;
-      const minHeightPx = computeTimeScaledHeightPx(item.duration_minutes);
-
-      const topRowChildren = [
-        el("span", { class: "card-time-mono" }, `${formatTimeRange(item.start_time, item.end_time)} (${item.duration_minutes}m)`),
-      ];
-      if (isScheduled) {
-        topRowChildren.push(el("span", { class: "card-chevron-hint", "aria-hidden": "true" }, "›"));
-      }
-
-      const titleChildren = [];
-      if (isPinned) {
-        titleChildren.push(el("span", { class: "pin-icon-badge" }, "📌"), " ");
-      }
-      if (isCompleted) {
-        titleChildren.push(createCheckSvg("complete-check-svg"), " ");
-      }
-      titleChildren.push(item.title);
-
-      const cardNode = el(
-        "div",
-        {
-          class: [
-            "board-card",
-            isScheduled ? `card-study-block ${catInfo.cardClass}` : `card-fixed-slot ${catInfo.cardClass}`,
-            isCompleted ? "is-completed" : "",
-            isPinned ? "is-pinned" : "",
-            isJustPinned ? "is-just-pinned" : "",
-          ]
-            .filter(Boolean)
-            .join(" "),
-          dataset: isScheduled ? { blockId: item.block_id } : {},
-          style: `animation-delay: ${delayMs}ms; min-height: ${minHeightPx}px;`,
-          onclick: (e) => openBlockPopover(item, e),
-        },
-        el("div", { class: "board-card-top" }, topRowChildren),
-        el("span", { class: "card-title-text" }, titleChildren),
-      );
-      attachSpotlight(cardNode);
-      col.append(cardNode);
-    });
-
-    if (day.isToday && !insertedLivingLine) {
-      col.append(createLivingTimeIndicator());
-    }
-
-    // "+ Add here" dashed slot in open columns (like Wed 11-25 in image_14.png)
-    if (day.items.length <= 3) {
-      const addHereSlot = el(
-        "button",
-        {
-          type: "button",
-          class: "board-add-here-slot",
-          title: `Add or drop a study task on ${day.dayName} (${day.dateKey})`,
-          onclick: () => {
-            if (state.taskPool.length > 0) {
-              schedulePoolTaskOnDay(state.taskPool[0], day.dateKey);
-            } else {
-              const input = $("#nl-input");
-              input.value = `Review study notes 60m on ${day.dayName}`;
-              input.focus();
-            }
-          },
-        },
-        "+ Add here",
-      );
-      col.append(addHereSlot);
-    }
-
-    gridEl.append(col);
-  });
-
-  state.justPinnedBlockId = null;
-
-  $("#agenda-view").hidden = state.viewMode !== "agenda";
   $("#grid-view").hidden = state.viewMode !== "grid";
+  $("#month-view").hidden = state.viewMode !== "month";
+  $("#agenda-view").hidden = state.viewMode !== "agenda";
   syncSegmentedSlider();
 }
 
@@ -1497,10 +2382,543 @@ async function loadWeekSchedule() {
   renderTimetable();
 }
 
-// ---------------- Schedule Tasks with Button Ripple, Spinner & Shimmer Skeleton ----------------
+async function loadActiveScheduleView() {
+  await loadWeekSchedule();
+  if (state.viewMode === "month") {
+    await loadMonthSchedule();
+  }
+}
+
+// =====================================================================
+// PART 4: NOTION-STYLE RICH NOTES WORKSPACE (H1/H2/H3, B/I/U/S, CASE, LISTS)
+// =====================================================================
+
+function loadNotes() {
+  try {
+    const raw = localStorage.getItem(NOTES_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        state.notes = parsed;
+        state.activeNoteId = state.notes[0].id;
+        return;
+      }
+    }
+  } catch (_) {
+    // ignore
+  }
+  state.notes = DEFAULT_NOTE_PAGES.map((p) => ({
+    ...p,
+    blocks: p.blocks.map((b) => ({ ...b })),
+  }));
+  state.activeNoteId = state.notes[0].id;
+}
+
+let notesSyncTimer = null;
+
+function saveNotes() {
+  const ind = $("#note-autosave-indicator");
+  if (ind) ind.textContent = "Saving...";
+  try {
+    localStorage.setItem(NOTES_STORAGE_KEY, JSON.stringify(state.notes));
+  } catch (_) {
+    // ignore
+  }
+  if (notesSyncTimer) clearTimeout(notesSyncTimer);
+  notesSyncTimer = setTimeout(() => {
+    fetchJson("/api/notes", {
+      method: "POST",
+      body: JSON.stringify({ notes: state.notes }),
+    }).catch(() => null);
+    if (ind) ind.textContent = "Saved";
+  }, 240);
+}
+
+function getActiveNote() {
+  return state.notes.find((n) => n.id === state.activeNoteId) || state.notes[0] || null;
+}
+
+function renderNotesSidebar() {
+  const listEl = $("#notes-page-list");
+  if (!listEl) return;
+  clearNode(listEl);
+
+  const query = (state.noteSearchQuery || "").trim().toLowerCase();
+  const filtered = state.notes.filter((n) => {
+    if (!query) return true;
+    const inTitle = (n.title || "").toLowerCase().includes(query);
+    const inBlocks = (n.blocks || []).some((b) => (b.text || "").toLowerCase().includes(query));
+    return inTitle || inBlocks;
+  });
+
+  for (const page of filtered) {
+    const isActive = page.id === state.activeNoteId;
+    const item = el(
+      "div",
+      {
+        class: `note-page-item${isActive ? " is-active" : ""}`,
+        role: "listitem",
+        onclick: () => {
+          state.activeNoteId = page.id;
+          state.activeNoteBlockId = (page.blocks[0] && page.blocks[0].id) || null;
+          renderNotesWorkspace();
+        },
+      },
+      el("span", { class: "note-page-item-title" }, page.title || "Untitled Study Page"),
+      el("span", { class: "note-page-item-sub" }, `${(page.blocks || []).length} block(s) · ${formatRelativeTime(page.updatedAt || Date.now())}`),
+    );
+    listEl.append(item);
+  }
+}
+
+function renderNotesEditor() {
+  const page = getActiveNote();
+  const container = $("#note-blocks-container");
+  if (!container) return;
+  clearNode(container);
+
+  if (!page) {
+    $("#note-title-input").value = "";
+    $("#note-stats-meta").textContent = "0 blocks";
+    return;
+  }
+
+  $("#note-title-input").value = page.title || "";
+  $("#note-updated-meta").textContent = `Last edited ${formatRelativeTime(page.updatedAt || Date.now())}`;
+  $("#note-stats-meta").textContent = `${page.blocks.length} block(s)`;
+
+  let numberedIndex = 0;
+
+  page.blocks.forEach((blk) => {
+    if (blk.type === "number") {
+      numberedIndex += 1;
+    } else {
+      numberedIndex = 0;
+    }
+
+    if (blk.type === "divider") {
+      const divRow = el(
+        "div",
+        { class: "note-block-row", dataset: { type: "divider", blockId: blk.id } },
+        el("div", { class: "note-divider-line" }),
+        el(
+          "button",
+          {
+            type: "button",
+            class: "note-block-del-btn",
+            title: "Remove divider",
+            onclick: () => deleteNoteBlock(blk.id),
+          },
+          "×",
+        ),
+      );
+      container.append(divRow);
+      return;
+    }
+
+    const rowClasses = [
+      "note-block-row",
+      blk.bold ? "is-bold" : "",
+      blk.italic ? "is-italic" : "",
+      blk.underline ? "is-underline" : "",
+      blk.strike ? "is-strike" : "",
+      blk.type === "todo" && blk.checked ? "is-todo-done" : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+
+    let prefixNode = null;
+    if (blk.type === "bullet") {
+      prefixNode = el("span", { class: "note-block-prefix" }, "•");
+    } else if (blk.type === "number") {
+      prefixNode = el("span", { class: "note-block-prefix" }, `${numberedIndex}.`);
+    } else if (blk.type === "todo") {
+      prefixNode = el("input", {
+        type: "checkbox",
+        class: "note-todo-checkbox",
+        checked: Boolean(blk.checked),
+        onchange: (e) => {
+          blk.checked = e.target.checked;
+          page.updatedAt = Date.now();
+          saveNotes();
+          renderNotesEditor();
+        },
+      });
+    }
+
+    const inputEl = el("textarea", {
+      class: "note-block-input",
+      rows: "1",
+      placeholder: blk.type.startsWith("h") ? `Heading ${blk.type.slice(1)}...` : "Type study notes...",
+      dataset: { noteBlockInput: blk.id },
+      onfocus: () => {
+        state.activeNoteBlockId = blk.id;
+      },
+      oninput: (e) => {
+        blk.text = e.target.value;
+        e.target.style.height = "auto";
+        e.target.style.height = `${e.target.scrollHeight}px`;
+        page.updatedAt = Date.now();
+        saveNotes();
+      },
+      onkeydown: (e) => {
+        if (e.key === "Enter" && !e.shiftKey) {
+          e.preventDefault();
+          insertNoteBlockAfter(blk.id, blk.type === "todo" ? "todo" : blk.type === "bullet" ? "bullet" : blk.type === "number" ? "number" : "p");
+        } else if (e.key === "Backspace" && !blk.text && page.blocks.length > 1) {
+          e.preventDefault();
+          deleteNoteBlock(blk.id);
+        }
+      },
+    });
+    inputEl.value = blk.text || "";
+
+    const row = el(
+      "div",
+      {
+        class: rowClasses,
+        dataset: { type: blk.type || "p", blockId: blk.id },
+      },
+      prefixNode,
+      inputEl,
+      el(
+        "button",
+        {
+          type: "button",
+          class: "note-block-del-btn",
+          title: "Delete block",
+          onclick: () => deleteNoteBlock(blk.id),
+        },
+        "×",
+      ),
+    );
+
+    container.append(row);
+    requestAnimationFrame(() => {
+      inputEl.style.height = "auto";
+      inputEl.style.height = `${inputEl.scrollHeight}px`;
+    });
+  });
+}
+
+function renderNotesWorkspace() {
+  renderNotesSidebar();
+  renderNotesEditor();
+}
+
+function insertNoteBlockAfter(afterBlockId, type = "p") {
+  const page = getActiveNote();
+  if (!page) return;
+  const newBlock = {
+    id: `NB_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    type,
+    text: "",
+    checked: false,
+    bold: false,
+    italic: false,
+    underline: false,
+    strike: false,
+  };
+  const idx = page.blocks.findIndex((b) => b.id === afterBlockId);
+  if (idx === -1) {
+    page.blocks.push(newBlock);
+  } else {
+    page.blocks.splice(idx + 1, 0, newBlock);
+  }
+  state.activeNoteBlockId = newBlock.id;
+  page.updatedAt = Date.now();
+  saveNotes();
+  renderNotesWorkspace();
+  const focusTarget = document.querySelector(`[data-note-block-input="${CSS.escape(newBlock.id)}"]`);
+  if (focusTarget) focusTarget.focus();
+}
+
+function deleteNoteBlock(blockId) {
+  const page = getActiveNote();
+  if (!page) return;
+  page.blocks = page.blocks.filter((b) => b.id !== blockId);
+  if (!page.blocks.length) {
+    page.blocks.push({
+      id: `NB_${Date.now()}`,
+      type: "p",
+      text: "",
+      checked: false,
+      bold: false,
+      italic: false,
+      underline: false,
+      strike: false,
+    });
+  }
+  page.updatedAt = Date.now();
+  saveNotes();
+  renderNotesWorkspace();
+}
+
+function toTitleCase(str) {
+  return String(str).replace(/\w\S*/g, (txt) => txt.charAt(0).toUpperCase() + txt.slice(1).toLowerCase());
+}
+
+function applyNoteToolbarCommand(cmd) {
+  const page = getActiveNote();
+  if (!page) return;
+
+  if (cmd === "divider") {
+    insertNoteBlockAfter(state.activeNoteBlockId || (page.blocks[page.blocks.length - 1] && page.blocks[page.blocks.length - 1].id), "divider");
+    return;
+  }
+
+  let blk = page.blocks.find((b) => b.id === state.activeNoteBlockId);
+  if (!blk) {
+    blk = page.blocks[page.blocks.length - 1];
+  }
+  if (!blk) return;
+
+  if (["h1", "h2", "h3", "p", "bullet", "number", "todo", "quote"].includes(cmd)) {
+    blk.type = cmd;
+  } else if (cmd === "bold") {
+    blk.bold = !blk.bold;
+  } else if (cmd === "italic") {
+    blk.italic = !blk.italic;
+  } else if (cmd === "underline") {
+    blk.underline = !blk.underline;
+  } else if (cmd === "strike") {
+    blk.strike = !blk.strike;
+  } else if (["uppercase", "lowercase", "titlecase"].includes(cmd)) {
+    const inputEl = document.querySelector(`[data-note-block-input="${CSS.escape(blk.id)}"]`);
+    const transformFn =
+      cmd === "uppercase"
+        ? (s) => s.toUpperCase()
+        : cmd === "lowercase"
+          ? (s) => s.toLowerCase()
+          : toTitleCase;
+
+    if (inputEl && inputEl.selectionStart !== inputEl.selectionEnd) {
+      const start = inputEl.selectionStart;
+      const end = inputEl.selectionEnd;
+      const before = blk.text.slice(0, start);
+      const selected = blk.text.slice(start, end);
+      const after = blk.text.slice(end);
+      blk.text = before + transformFn(selected) + after;
+    } else {
+      blk.text = transformFn(blk.text || "");
+    }
+  }
+
+  page.updatedAt = Date.now();
+  saveNotes();
+  renderNotesWorkspace();
+}
+
+// =====================================================================
+// PART 5.2: INTERACTIVE ANALYTICS CHART MODAL (SVG BAR CHART & ALLOCATION)
+// =====================================================================
+
+function openAnalyticsModal() {
+  const modal = $("#analytics-modal-backdrop");
+  if (!modal) return;
+  renderAnalyticsCharts();
+  modal.hidden = false;
+}
+
+function renderAnalyticsCharts() {
+  if (!state.weekData) return;
+  const days = buildDayItems(state.weekData);
+
+  let totalStudyMins = 0;
+  let totalFixedMins = 0;
+  let busiestDayLabel = "None";
+  let busiestTotalMins = 0;
+
+  const catTotals = {
+    study: 0,
+    coding: 0,
+    personal: 0,
+    fixed: 0,
+  };
+
+  const dayStats = days.map((d) => {
+    let studyM = 0;
+    let fixedM = 0;
+    for (const it of d.items) {
+      if (it.kind === "scheduled") {
+        if (!state.completedBlockIds.has(it.block_id)) {
+          studyM += it.duration_minutes;
+          catTotals[it.catInfo.key] = (catTotals[it.catInfo.key] || 0) + it.duration_minutes;
+        }
+      } else {
+        fixedM += it.duration_minutes;
+        catTotals.fixed += it.duration_minutes;
+      }
+    }
+    totalStudyMins += studyM;
+    totalFixedMins += fixedM;
+    if (studyM + fixedM > busiestTotalMins) {
+      busiestTotalMins = studyM + fixedM;
+      busiestDayLabel = `${d.dayName} (${((studyM + fixedM) / 60).toFixed(1)}h)`;
+    }
+    const studyHrs = studyM / 60;
+    const fixedHrs = fixedM / 60;
+    const freeHrs = Math.max(0, DAILY_LIMIT_HOURS - studyHrs);
+    return {
+      dayName: d.dayName,
+      studyHrs,
+      fixedHrs,
+      freeHrs,
+      totalLoadHrs: studyHrs + fixedHrs,
+    };
+  });
+
+  const studyHrsTotal = totalStudyMins / 60;
+  const fixedHrsTotal = totalFixedMins / 60;
+  const freeHrsTotal = Math.max(0, 7 * DAILY_LIMIT_HOURS - studyHrsTotal);
+
+  $("#analytics-kpi-study").textContent = `${studyHrsTotal.toFixed(1)} hrs`;
+  $("#analytics-kpi-fixed").textContent = `${fixedHrsTotal.toFixed(1)} hrs`;
+  $("#analytics-kpi-free").textContent = `${freeHrsTotal.toFixed(1)} hrs`;
+  $("#analytics-kpi-busiest").textContent = busiestDayLabel;
+
+  // 1. SVG Weekly Workload Bar Chart (Mon - Sun)
+  const barHost = clearNode($("#analytics-bar-chart-host"));
+  if (barHost) {
+    const svgW = 640;
+    const svgH = 195;
+    const chartBottom = 162;
+    const chartTop = 22;
+    const maxScaleHrs = Math.max(10, ...dayStats.map((s) => Math.max(s.studyHrs + s.fixedHrs, s.freeHrs) + 1));
+
+    const svg = svgEl("svg", { viewBox: `0 0 ${svgW} ${svgH}`, class: "analytics-svg-chart" });
+
+    // Horizontal reference lines
+    for (let step = 0; step <= 3; step += 1) {
+      const y = chartBottom - (step / 3) * (chartBottom - chartTop);
+      const labelHrs = ((step / 3) * maxScaleHrs).toFixed(0);
+      svg.append(
+        svgEl("line", {
+          x1: 36,
+          y1: y,
+          x2: svgW - 12,
+          y2: y,
+          stroke: "rgba(140,140,140,0.18)",
+          "stroke-dasharray": "3 3",
+        }),
+        svgEl(
+          "text",
+          { x: 28, y: y + 4, "text-anchor": "end", fill: "currentColor", "font-size": "10", opacity: "0.6" },
+          `${labelHrs}h`,
+        ),
+      );
+    }
+
+    const colWidth = (svgW - 48) / 7;
+    dayStats.forEach((st, idx) => {
+      const groupX = 44 + idx * colWidth;
+      const toH = (hrs) => Math.max(2, (hrs / maxScaleHrs) * (chartBottom - chartTop));
+
+      const studyH = toH(st.studyHrs);
+      const fixedH = toH(st.fixedHrs);
+      const freeH = toH(st.freeHrs);
+
+      // Bar 1: Scheduled Study (Sapphire Blue)
+      svg.append(
+        svgEl("rect", {
+          x: groupX + 4,
+          y: chartBottom - studyH,
+          width: 14,
+          height: studyH,
+          rx: 3,
+          fill: "#529CCA",
+        }),
+      );
+      // Bar 2: Fixed Classes (Amber)
+      svg.append(
+        svgEl("rect", {
+          x: groupX + 20,
+          y: chartBottom - fixedH,
+          width: 14,
+          height: fixedH,
+          rx: 3,
+          fill: "#D9822B",
+        }),
+      );
+      // Bar 3: Free Capacity (Emerald Teal)
+      svg.append(
+        svgEl("rect", {
+          x: groupX + 36,
+          y: chartBottom - freeH,
+          width: 14,
+          height: freeH,
+          rx: 3,
+          fill: "#34D399",
+          opacity: "0.75",
+        }),
+      );
+
+      // Day label
+      svg.append(
+        svgEl(
+          "text",
+          {
+            x: groupX + 27,
+            y: chartBottom + 18,
+            "text-anchor": "middle",
+            fill: "currentColor",
+            "font-size": "11",
+            "font-weight": "600",
+          },
+          st.dayName,
+        ),
+      );
+    });
+
+    barHost.append(svg);
+  }
+
+  // 2. Time Allocation Breakdown Rows
+  const allocHost = clearNode($("#analytics-allocation-host"));
+  if (allocHost) {
+    const totalPoolMins = Math.max(
+      60,
+      catTotals.study + catTotals.coding + catTotals.personal + catTotals.fixed + freeHrsTotal * 60,
+    );
+    const rows = [
+      { label: "Study & Exam Prep", mins: catTotals.study, color: "#529CCA", dot: "dot-blue" },
+      { label: "Coding Labs & Homework", mins: catTotals.coding, color: "#A371F7", dot: "dot-purple" },
+      { label: "Personal Commitments", mins: catTotals.personal, color: "#34D399", dot: "dot-teal" },
+      { label: "Fixed University Classes", mins: catTotals.fixed, color: "#D9822B", dot: "dot-amber" },
+      { label: "Remaining Free Study Capacity", mins: freeHrsTotal * 60, color: "#6E6D6A", dot: "dot-teal" },
+    ];
+
+    for (const r of rows) {
+      const hrs = r.mins / 60;
+      const pct = Math.round((r.mins / totalPoolMins) * 100);
+      allocHost.append(
+        el(
+          "div",
+          { class: "alloc-row" },
+          el("span", { class: "alloc-label" }, el("span", { class: `status-dot ${r.dot}` }), r.label),
+          el(
+            "div",
+            { class: "alloc-bar-track" },
+            el("div", { class: "alloc-bar-fill", style: `width: ${pct}%; background: ${r.color};` }),
+          ),
+          el("span", { class: "alloc-val" }, `${hrs.toFixed(1)}h (${pct}%)`),
+        ),
+      );
+    }
+  }
+}
+
+// =====================================================================
+// SCHEDULE PROMPT, EXPORT .ICS, AND DELETE HANDLERS
+// =====================================================================
+
 async function submitScheduleRequest(text, draftId = null) {
   const clean = (text || "").trim();
   if (!clean) return;
+
+  appendChatMessage("user", clean);
+  renderChatFeed(true);
+
   const btn = $("#schedule-btn");
   const spinner = $("#schedule-btn-spinner");
   const label = $("#schedule-btn-label");
@@ -1527,7 +2945,7 @@ async function submitScheduleRequest(text, draftId = null) {
     state.activeDraftId = resp.draft_id || null;
     state.activeProposalId = resp.proposal_id || null;
     renderContextualCallout(resp);
-    await loadWeekSchedule();
+    await loadActiveScheduleView();
   } catch (err) {
     renderContextualCallout({
       status: "REJECTED",
@@ -1536,25 +2954,24 @@ async function submitScheduleRequest(text, draftId = null) {
   } finally {
     skeleton.hidden = true;
     if (spinner) spinner.hidden = true;
-    if (label) label.textContent = "Schedule Tasks";
+    if (label) label.textContent = "Send / Schedule";
     btn.disabled = false;
   }
 }
 
-// ---------------- Export .ics ----------------
 function exportIcsFile() {
   const blocks = (state.weekData && state.weekData.blocks) || [];
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//Smart Study Planner//Notion Workspace//EN",
+    "PRODID:-//Academic Personal Productivity Assistant//V10 Workspace//EN",
   ];
   for (const b of blocks) {
     const dtStart = b.start_time.replace(/[-:]/g, "").slice(0, 15);
     const dtEnd = b.end_time.replace(/[-:]/g, "").slice(0, 15);
     lines.push(
       "BEGIN:VEVENT",
-      `UID:${b.block_id}@smart-study-planner.local`,
+      `UID:${b.block_id}@academic-productivity-assistant.local`,
       `DTSTART:${dtStart}`,
       `DTEND:${dtEnd}`,
       `SUMMARY:${normalizeSinglePartTitle(b.title)}`,
@@ -1566,53 +2983,120 @@ function exportIcsFile() {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = "study_schedule.ics";
+  a.download = "academic_schedule.ics";
   a.click();
   URL.revokeObjectURL(url);
-  showToast("Exported study_schedule.ics", { detail: `${blocks.length} study session(s) exported` });
+  showToast("Exported academic_schedule.ics", { detail: `${blocks.length} study session(s) exported` });
 }
 
-// ---------------- Delete Currently Selected Scheduled Block with Smooth Collapse Animation ----------------
-async function deleteSelectedBlock() {
+async function executeBlockDelete(deleteMode = "single") {
   const blk = state.selectedBlock;
   if (!blk || blk.kind !== "scheduled") return;
   closeBlockPopover();
 
-  const matchingCards = document.querySelectorAll(`[data-block-id="${CSS.escape(blk.block_id)}"]`);
-  matchingCards.forEach((node) => node.classList.add("is-deleting"));
-
   try {
-    const deletePromise = fetchJson("/api/block/delete", {
+    const res = await fetchJson("/api/block/delete", {
       method: "POST",
       body: JSON.stringify({
         block_id: blk.block_id,
         task_id: blk.task_id,
+        delete_mode: deleteMode,
+        group_id: blk.group_id,
+        series_id: blk.series_id,
         reference_now: effectiveReferenceNow(),
       }),
     });
-    if (matchingCards.length > 0) {
-      await new Promise((r) => setTimeout(r, 210));
-    }
-    await deletePromise;
     state.pinnedBlockIds.delete(blk.block_id);
     state.completedBlockIds.delete(blk.block_id);
     state.selectedBlock = null;
-    await loadWeekSchedule();
-    showToast(`Deleted '${blk.title}'`, { detail: formatTimeRange(blk.start_time, blk.end_time) });
+    await loadActiveScheduleView();
+    showToast(res.message || `Deleted '${blk.title}'`, { detail: formatTimeRange(blk.start_time, blk.end_time) });
   } catch (err) {
     showToast(err.message, { log: false });
   }
 }
 
-// ---------------- Initialize Event Listeners ----------------
+function handleDeleteButtonClick() {
+  const blk = state.selectedBlock;
+  if (!blk || blk.kind !== "scheduled") return;
+
+  // If part of a sequential group or recurring series, prompt delete options
+  if (blk.group_id || blk.series_id) {
+    const promptBox = $("#popover-delete-prompt");
+    const label = $("#popover-delete-prompt-label");
+    const followBtn = $("#popover-del-following-btn");
+    const allBtn = $("#popover-del-all-btn");
+    promptBox.hidden = false;
+
+    if (blk.series_id) {
+      label.textContent = "Delete recurring task:";
+      followBtn.hidden = false;
+      allBtn.textContent = "All in series";
+      allBtn.dataset.mode = "series_all";
+    } else {
+      label.textContent = "Delete sequential chain task:";
+      followBtn.hidden = true;
+      allBtn.textContent = "Delete entire sequence";
+      allBtn.dataset.mode = "sequence";
+    }
+    return;
+  }
+
+  executeBlockDelete("single");
+}
+
+function switchWorkspaceMode(mode) {
+  state.workspaceMode = mode === "notes" ? "notes" : "calendar";
+  $("#calendar-workspace-view").hidden = state.workspaceMode !== "calendar";
+  $("#notes-workspace-view").hidden = state.workspaceMode !== "notes";
+
+  document.querySelectorAll("[data-ws-mode]").forEach((btn) => {
+    const active = btn.dataset.wsMode === state.workspaceMode;
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-selected", String(active));
+  });
+
+  if (state.workspaceMode === "notes") {
+    renderNotesWorkspace();
+  } else {
+    syncSegmentedSlider();
+    renderTimetable();
+  }
+}
+
+function switchCalendarViewMode(view) {
+  state.viewMode = view;
+  const switcher = $(".segmented-switcher");
+  if (switcher) switcher.dataset.active = state.viewMode;
+  document.querySelectorAll(".seg-tab").forEach((t) => {
+    const active = t.dataset.view === state.viewMode;
+    t.classList.toggle("is-active", active);
+    t.setAttribute("aria-selected", String(active));
+  });
+  syncSegmentedSlider();
+  if (state.viewMode === "month") {
+    loadMonthSchedule();
+  } else {
+    renderTimetable();
+  }
+}
+
+// =====================================================================
+// INITIALIZE EVENT LISTENERS
+// =====================================================================
+
 async function initPlanner() {
   initTheme();
+  loadChatFeed();
+  renderChatFeed(false);
   loadTaskPool();
   renderTaskPool();
+  loadNotifSettings();
   loadStoredNotifications();
   renderNotificationFeed();
   syncDesktopAlertsButton();
   renderPomodoroDisplay();
+  loadNotes();
 
   updateLiveClock();
   setInterval(() => {
@@ -1623,23 +3107,36 @@ async function initPlanner() {
     }
   }, 15000);
 
-  // Attach cursor-tracking spotlight to the 3 Weekly Overview metric cards
   document.querySelectorAll(".overview-card").forEach((card) => attachSpotlight(card));
 
   const todayIso = toLocalDateIso(new Date());
   const tomorrowIso = addDaysIso(todayIso, 1);
-  if ($("#busy-date")) {
-    $("#busy-date").value = todayIso;
-  }
-  if ($("#manual-deadline")) {
-    $("#manual-deadline").value = `${tomorrowIso}T21:00`;
-  }
+  if ($("#busy-date")) $("#busy-date").value = todayIso;
+  if ($("#manual-deadline")) $("#manual-deadline").value = `${tomorrowIso}T21:00`;
+
+  // Top Workspace Switcher ("Calendar" | "Notes")
+  document.querySelectorAll("[data-ws-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => switchWorkspaceMode(btn.dataset.wsMode));
+  });
 
   $("#theme-toggle-btn").addEventListener("click", () => {
     applyTheme(state.theme === "dark" ? "light" : "dark", true);
   });
 
-  // Widget 1: Adjust weekly goal target hours on gear click
+  // Analytics Modal controls
+  const analyticsModal = $("#analytics-modal-backdrop");
+  $("#analytics-open-btn").addEventListener("click", openAnalyticsModal);
+  $("#analytics-modal-close-btn").addEventListener("click", () => {
+    analyticsModal.hidden = true;
+  });
+  $("#analytics-close-footer-btn").addEventListener("click", () => {
+    analyticsModal.hidden = true;
+  });
+  analyticsModal.addEventListener("click", (e) => {
+    if (e.target === analyticsModal) analyticsModal.hidden = true;
+  });
+
+  // Weekly Goals target button
   $("#goals-target-btn").addEventListener("click", () => {
     state.weeklyGoalHours = state.weeklyGoalHours === 15.0 ? 20.0 : state.weeklyGoalHours === 20.0 ? 12.0 : 15.0;
     if (state.weekData) {
@@ -1648,7 +3145,7 @@ async function initPlanner() {
     showToast(`Weekly focus target set to ${state.weeklyGoalHours.toFixed(1)}h`, { log: false });
   });
 
-  // Widget 2: "+ Add" inline Task Pool creator
+  // Task Pool "+ Add" form
   $("#pool-add-toggle-btn").addEventListener("click", () => {
     const form = $("#pool-add-form");
     form.hidden = !form.hidden;
@@ -1673,10 +3170,47 @@ async function initPlanner() {
     renderTaskPool();
     $("#pool-new-title").value = "";
     $("#pool-add-form").hidden = true;
-    showToast(`Added '${title}' to Task Pool`, { detail: "Drag onto any day column to schedule" });
+    showToast(`Added '${title}' to Task Pool`, { detail: "Drag onto any calendar day or time slot" });
   });
 
-  // Widget 3: Calendar Feeds & Category Visibility Checkboxes
+  // Quick-Create Popover form (POST /api/block/create)
+  $("#qc-close-btn").addEventListener("click", closeQuickCreatePopover);
+  $("#qc-cancel-btn").addEventListener("click", closeQuickCreatePopover);
+  $("#quick-create-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const title = $("#qc-title").value.trim();
+    if (!title) return;
+    const dateIso = $("#qc-date").value || toLocalDateIso(new Date());
+    const startHHMM = $("#qc-start").value || "09:00";
+    const durMins = Number($("#qc-duration").value || 60);
+    const imp = Number($("#qc-importance").value || 3);
+    const recurRule = $("#qc-recurrence").value || "NONE";
+    const recurCount = Number($("#qc-recurrence-count").value || 4);
+
+    closeQuickCreatePopover();
+    try {
+      const resp = await fetchJson("/api/block/create", {
+        method: "POST",
+        body: JSON.stringify({
+          title,
+          date: dateIso,
+          start_time: startHHMM,
+          duration_minutes: durMins,
+          importance: imp,
+          recurrence_rule: recurRule,
+          recurrence_count: recurCount,
+          allow_overlap: true,
+          reference_now: effectiveReferenceNow(),
+        }),
+      });
+      await loadActiveScheduleView();
+      showToast(resp.message || `Created '${title}' on ${dateIso} at ${startHHMM}`);
+    } catch (err) {
+      showToast(err.message, { log: false });
+    }
+  });
+
+  // Category visibility filters
   document.querySelectorAll("[data-feed-filter]").forEach((cb) => {
     cb.addEventListener("change", () => {
       const key = cb.dataset.feedFilter;
@@ -1685,10 +3219,11 @@ async function initPlanner() {
     });
   });
 
-  // Notification Bell & Notification Center Popover controls
+  // Notification Bell & configurable reminder settings
   $("#notif-bell-btn").addEventListener("click", (e) => {
     e.stopPropagation();
     closeBlockPopover(true);
+    closeQuickCreatePopover();
     const pop = $("#notif-popover");
     if (!pop.hidden) {
       pop.hidden = true;
@@ -1700,9 +3235,20 @@ async function initPlanner() {
     }
   });
 
-  $("#desktop-alerts-toggle").addEventListener("click", () => {
-    toggleDesktopAlerts();
+  $("#notif-lead-select").addEventListener("change", (e) => {
+    state.notifSettings.leadMinutes = Number(e.target.value);
+    saveNotifSettings();
   });
+  $("#notif-scope-select").addEventListener("change", (e) => {
+    state.notifSettings.scope = e.target.value;
+    saveNotifSettings();
+  });
+  $("#notif-sound-checkbox").addEventListener("change", (e) => {
+    state.notifSettings.soundEnabled = e.target.checked;
+    saveNotifSettings();
+  });
+
+  $("#desktop-alerts-toggle").addEventListener("click", toggleDesktopAlerts);
 
   $("#notif-mark-read-btn").addEventListener("click", () => {
     state.notifications.forEach((n) => {
@@ -1719,42 +3265,42 @@ async function initPlanner() {
   });
 
   $("#notif-test-alert-btn").addEventListener("click", () => {
+    const lead = state.notifSettings.leadMinutes;
+    const label = lead === 0 ? "Starting now" : `Starts in ${lead} mins`;
     const sample = state.upNextBlock || {
       block_id: "DEMO_REMINDER",
-      title: "Calculus midterm prep (Part 2/3)",
+      title: "Calculus Midterm Prep",
       start_time: `${toLocalDateIso(new Date())}T19:00:00`,
       end_time: `${toLocalDateIso(new Date())}T20:30:00`,
       duration_minutes: 90,
     };
-    triggerReminderBanner(sample, "Starts in 10m");
+    triggerReminderBanner(sample, label, true);
   });
 
-  // Floating 25:00 Pomodoro Pill controls
-  $("#pomo-toggle-btn").addEventListener("click", () => {
-    togglePomodoroTimer();
-  });
+  // Pomodoro controls
+  $("#pomo-toggle-btn").addEventListener("click", togglePomodoroTimer);
+  $("#pomo-reset-btn").addEventListener("click", resetPomodoroTimer);
 
-  $("#pomo-reset-btn").addEventListener("click", () => {
-    resetPomodoroTimer();
-  });
-
+  // AI Chat Form controls
   $("#schedule-btn").addEventListener("click", (e) => {
     triggerButtonRipple($("#schedule-btn"), e);
   });
 
-  // Ctrl + Enter (or Cmd + Enter) inside #nl-input schedules immediately
   $("#nl-input").addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
       e.preventDefault();
+      const val = $("#nl-input").value;
+      $("#nl-input").value = "";
       triggerButtonRipple($("#schedule-btn"), null);
-      submitScheduleRequest($("#nl-input").value, null);
+      submitScheduleRequest(val, null);
     }
   });
 
-  // Top-level prompt submission ALWAYS starts a fresh request (draftId = null)
   $("#schedule-form").addEventListener("submit", (e) => {
     e.preventDefault();
-    submitScheduleRequest($("#nl-input").value, null);
+    const val = $("#nl-input").value;
+    $("#nl-input").value = "";
+    submitScheduleRequest(val, null);
   });
 
   $("#clear-input-btn").addEventListener("click", () => {
@@ -1762,25 +3308,8 @@ async function initPlanner() {
     $("#nl-input").focus();
   });
 
-  // Quick Suggestion Chips with textarea populate highlight pulse
-  document.querySelectorAll("[data-suggestion]").forEach((chip) => {
-    chip.addEventListener("click", () => {
-      const input = $("#nl-input");
-      const box = $("#schedule-form");
-      input.value = chip.dataset.suggestion;
-      input.focus();
-      if (box) {
-        box.classList.remove("is-pulsing");
-        void box.offsetWidth;
-        box.classList.add("is-pulsing");
-      }
-    });
-  });
-
-  // Dismissing the contextual callout cancels any pending clarification draft on the backend
-  $("#action-dismiss-btn").addEventListener("click", () => {
-    cancelPendingClarification();
-  });
+  // Contextual Callout actions
+  $("#action-dismiss-btn").addEventListener("click", cancelPendingClarification);
 
   $("#clarify-submit-btn").addEventListener("click", () => {
     const reply = $("#clarify-input").value;
@@ -1803,7 +3332,7 @@ async function initPlanner() {
     });
     state.activeProposalId = null;
     renderContextualCallout(resp);
-    await loadWeekSchedule();
+    await loadActiveScheduleView();
   });
 
   $("#proposal-reject-btn").addEventListener("click", async () => {
@@ -1816,7 +3345,6 @@ async function initPlanner() {
     hideContextualCallout();
   });
 
-  // Working Overload Resolution Buttons
   document.querySelectorAll("[data-overload-action]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       try {
@@ -1830,7 +3358,7 @@ async function initPlanner() {
         });
         state.activeProposalId = null;
         renderContextualCallout(resp);
-        await loadWeekSchedule();
+        await loadActiveScheduleView();
       } catch (err) {
         renderContextualCallout({ status: "REJECTED", message: err.message });
       }
@@ -1852,13 +3380,11 @@ async function initPlanner() {
       }),
     });
     renderContextualCallout(resp);
-    await loadWeekSchedule();
+    await loadActiveScheduleView();
   });
 
-  // Popover Close, Resize, Scroll & Outside Click
-  $("#popover-close-btn").addEventListener("click", () => {
-    closeBlockPopover();
-  });
+  // Popover close & outside click
+  $("#popover-close-btn").addEventListener("click", () => closeBlockPopover());
 
   window.addEventListener("resize", () => {
     syncSegmentedSlider();
@@ -1874,26 +3400,17 @@ async function initPlanner() {
     }
   });
 
-  window.addEventListener(
-    "scroll",
-    (e) => {
-      const pop = $("#block-popover");
-      if (pop && !pop.hidden && e.target !== pop && !pop.contains(e.target)) {
-        if (activeAnchorCardEl && document.body.contains(activeAnchorCardEl)) {
-          positionBlockPopover(pop, activeAnchorCardEl);
-        } else {
-          closeBlockPopover(true);
-        }
-      }
-    },
-    { passive: true, capture: true },
-  );
-
   document.addEventListener("click", (e) => {
     const pop = $("#block-popover");
     if (pop && !pop.hidden) {
       if (!pop.contains(e.target) && (!activeAnchorCardEl || !activeAnchorCardEl.contains(e.target))) {
         closeBlockPopover();
+      }
+    }
+    const qcPop = $("#quick-create-popover");
+    if (qcPop && !qcPop.hidden) {
+      if (!qcPop.contains(e.target) && (!activeQuickCreateAnchor || !activeQuickCreateAnchor.contains(e.target))) {
+        closeQuickCreatePopover();
       }
     }
     const notifPop = $("#notif-popover");
@@ -1906,7 +3423,7 @@ async function initPlanner() {
     }
   });
 
-  // Quick Edit inside Task Popover (POST /api/block/update)
+  // Task Popover Quick Edit + Recurrence Scope
   $("#popover-edit-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const blk = state.selectedBlock;
@@ -1914,9 +3431,11 @@ async function initPlanner() {
     const newTitle = $("#popover-edit-title").value.trim();
     const newStart = $("#popover-edit-start").value || blk.start_time.slice(11, 16);
     const newDuration = Number($("#popover-edit-duration").value || blk.duration_minutes);
+    const newRecur = $("#popover-edit-recurrence").value || "NONE";
+    const scope = $("#popover-edit-scope").value || "this";
     if (!newTitle) return;
     try {
-      await fetchJson("/api/block/update", {
+      const res = await fetchJson("/api/block/update", {
         method: "POST",
         body: JSON.stringify({
           block_id: blk.block_id,
@@ -1925,18 +3444,65 @@ async function initPlanner() {
           date: blk.start_time.slice(0, 10),
           start_time: newStart,
           duration_minutes: newDuration,
+          recurrence_rule: newRecur,
+          scope,
+          ripple_group: true,
+          allow_overlap: true,
           reference_now: effectiveReferenceNow(),
         }),
       });
       closeBlockPopover();
-      await loadWeekSchedule();
-      showToast(`Updated '${newTitle}'`, { detail: `${newStart} (${newDuration} mins)` });
+      await loadActiveScheduleView();
+      showToast(res.message || `Updated '${newTitle}'`, { detail: `${newStart} (${newDuration} mins)` });
     } catch (err) {
       showToast(err.message, { log: false });
     }
   });
 
-  // Popover Pin, Complete, Delete & Fixed-Slot Hide
+  // Sequential Task Grouping Link / Unlink buttons
+  $("#popover-link-btn").addEventListener("click", async () => {
+    const blk = state.selectedBlock;
+    const targetId = $("#popover-link-target").value;
+    if (!blk || !targetId) return;
+    try {
+      const res = await fetchJson("/api/block/group", {
+        method: "POST",
+        body: JSON.stringify({
+          action: "link",
+          block_ids: [blk.block_id, targetId],
+          group_id: blk.group_id || null,
+          reference_now: effectiveReferenceNow(),
+        }),
+      });
+      closeBlockPopover();
+      await loadActiveScheduleView();
+      showToast(res.message || "Linked tasks into sequence");
+    } catch (err) {
+      showToast(err.message, { log: false });
+    }
+  });
+
+  $("#popover-unlink-btn").addEventListener("click", async () => {
+    const blk = state.selectedBlock;
+    if (!blk) return;
+    try {
+      await fetchJson("/api/block/group", {
+        method: "POST",
+        body: JSON.stringify({
+          action: "unlink",
+          block_ids: [blk.block_id],
+          reference_now: effectiveReferenceNow(),
+        }),
+      });
+      closeBlockPopover();
+      await loadActiveScheduleView();
+      showToast(`Unlinked '${blk.title}' from sequence`);
+    } catch (err) {
+      showToast(err.message, { log: false });
+    }
+  });
+
+  // Popover Pin, Complete, Delete & Sequence/Series Delete Prompts
   $("#popover-pin-btn").addEventListener("click", async () => {
     const blk = state.selectedBlock;
     if (!blk || blk.kind !== "scheduled") return;
@@ -1954,7 +3520,7 @@ async function initPlanner() {
     });
     state.pinnedBlockIds.add(blk.block_id);
     state.justPinnedBlockId = blk.block_id;
-    await loadWeekSchedule();
+    await loadActiveScheduleView();
     showToast(`Pinned '${blk.title}'`, { detail: formatTimeRange(blk.start_time, blk.end_time) });
   });
 
@@ -1975,8 +3541,12 @@ async function initPlanner() {
     showToast(`Completed '${blk.title}'`, { detail: "Capacity freed for new tasks" });
   });
 
-  $("#popover-delete-btn").addEventListener("click", () => {
-    deleteSelectedBlock();
+  $("#popover-delete-btn").addEventListener("click", handleDeleteButtonClick);
+  $("#popover-del-single-btn").addEventListener("click", () => executeBlockDelete("single"));
+  $("#popover-del-following-btn").addEventListener("click", () => executeBlockDelete("series_following"));
+  $("#popover-del-all-btn").addEventListener("click", (e) => {
+    const mode = e.currentTarget.dataset.mode || "sequence";
+    executeBlockDelete(mode);
   });
 
   $("#popover-hide-fixed-btn").addEventListener("click", async () => {
@@ -1992,25 +3562,25 @@ async function initPlanner() {
       }),
     });
     state.hiddenFixedCount += 1;
-    await loadWeekSchedule();
+    await loadActiveScheduleView();
     showToast(`Removed '${item.title}' for this week`, { detail: formatTimeRange(item.start_time, item.end_time) });
   });
 
   $("#clear-completed-btn").addEventListener("click", async () => {
     await fetchJson("/api/tasks/clear-completed", { method: "POST" });
     state.completedBlockIds.clear();
-    await loadWeekSchedule();
+    await loadActiveScheduleView();
     showToast("Cleared completed tasks");
   });
 
   $("#restore-fixed-btn").addEventListener("click", async () => {
     await fetchJson("/api/fixed-slot/restore", { method: "POST" });
     state.hiddenFixedCount = 0;
-    await loadWeekSchedule();
+    await loadActiveScheduleView();
     showToast("Restored default routine & class slots");
   });
 
-  // "+ Block Busy Time" Modal (POST /api/disrupt)
+  // Block Busy Time modal
   const busyModal = $("#busy-modal-backdrop");
   $("#block-busy-btn").addEventListener("click", () => {
     if ($("#busy-date") && !$("#busy-date").value) {
@@ -2046,52 +3616,164 @@ async function initPlanner() {
         reference_now: effectiveReferenceNow(),
       }),
     });
-    await loadWeekSchedule();
+    await loadActiveScheduleView();
     showToast(`Blocked '${title}'`, { detail: `${date} · ${startTime}–${endTime}` });
   });
 
+  // Notes Workspace event listeners
+  $("#note-new-page-btn").addEventListener("click", () => {
+    const newPage = {
+      id: `NOTE_${Date.now()}`,
+      title: "Untitled Study Page",
+      updatedAt: Date.now(),
+      blocks: [
+        {
+          id: `NB_${Date.now()}_1`,
+          type: "h1",
+          text: "Lecture & Study Notes",
+          bold: false,
+          italic: false,
+          underline: false,
+          strike: false,
+        },
+        {
+          id: `NB_${Date.now()}_2`,
+          type: "p",
+          text: "",
+          bold: false,
+          italic: false,
+          underline: false,
+          strike: false,
+        },
+      ],
+    };
+    state.notes.unshift(newPage);
+    state.activeNoteId = newPage.id;
+    state.activeNoteBlockId = newPage.blocks[1].id;
+    saveNotes();
+    renderNotesWorkspace();
+    $("#note-title-input").focus();
+  });
+
+  $("#note-search-input").addEventListener("input", (e) => {
+    state.noteSearchQuery = e.target.value;
+    renderNotesSidebar();
+  });
+
+  $("#note-title-input").addEventListener("input", (e) => {
+    const page = getActiveNote();
+    if (!page) return;
+    page.title = e.target.value;
+    page.updatedAt = Date.now();
+    saveNotes();
+    renderNotesSidebar();
+  });
+
+  $("#note-delete-page-btn").addEventListener("click", () => {
+    if (state.notes.length <= 1) {
+      showToast("At least one note page is kept in your workspace", { log: false });
+      return;
+    }
+    const page = getActiveNote();
+    state.notes = state.notes.filter((n) => n.id !== state.activeNoteId);
+    state.activeNoteId = state.notes[0].id;
+    saveNotes();
+    renderNotesWorkspace();
+    showToast(`Deleted note page '${(page && page.title) || "Untitled"}'`);
+  });
+
+  $("#note-append-block-btn").addEventListener("click", () => {
+    const page = getActiveNote();
+    const lastId = page && page.blocks.length ? page.blocks[page.blocks.length - 1].id : null;
+    insertNoteBlockAfter(lastId, "p");
+  });
+
+  $("#note-append-todo-btn").addEventListener("click", () => {
+    const page = getActiveNote();
+    const lastId = page && page.blocks.length ? page.blocks[page.blocks.length - 1].id : null;
+    insertNoteBlockAfter(lastId, "todo");
+  });
+
+  document.querySelectorAll("[data-note-cmd]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      applyNoteToolbarCommand(btn.dataset.noteCmd);
+    });
+  });
+
+  // Global keyboard shortcuts (Escape, Delete, and W / M / A view switchers)
   document.addEventListener("keydown", (e) => {
+    const tag = (document.activeElement && document.activeElement.tagName) || "";
+    const inInput = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+
     if (e.key === "Escape") {
       busyModal.hidden = true;
+      analyticsModal.hidden = true;
       closeBlockPopover();
+      closeQuickCreatePopover();
       const notifPop = $("#notif-popover");
       if (notifPop) notifPop.hidden = true;
-    } else if ((e.key === "Delete" || e.key === "Backspace") && !$("#block-popover").hidden) {
-      const tag = (document.activeElement && document.activeElement.tagName) || "";
-      if (tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT") {
+      return;
+    }
+
+    if (!inInput && !e.ctrlKey && !e.metaKey && !e.altKey && state.workspaceMode === "calendar") {
+      if (e.key === "w" || e.key === "W") {
         e.preventDefault();
-        deleteSelectedBlock();
+        switchCalendarViewMode("grid");
+      } else if (e.key === "m" || e.key === "M") {
+        e.preventDefault();
+        switchCalendarViewMode("month");
+      } else if (e.key === "a" || e.key === "A") {
+        e.preventDefault();
+        switchCalendarViewMode("agenda");
       }
     }
   });
 
-  // Animated Segmented View Switcher
+  // 3-Way Segmented View Switcher ("Week" | "Month" | "Agenda")
   document.querySelectorAll(".seg-tab").forEach((tab) => {
     tab.addEventListener("click", () => {
-      state.viewMode = tab.dataset.view;
-      $(".segmented-switcher").dataset.active = state.viewMode;
-      document.querySelectorAll(".seg-tab").forEach((t) => {
-        const active = t.dataset.view === state.viewMode;
-        t.classList.toggle("is-active", active);
-        t.setAttribute("aria-selected", String(active));
-      });
-      syncSegmentedSlider();
-      renderTimetable();
+      switchCalendarViewMode(tab.dataset.view);
     });
   });
 
-  // Week navigation
+  // Week / Month navigation
   $("#prev-week-btn").addEventListener("click", () => {
-    state.weekStart = addDaysIso(state.weekStart, -7);
-    loadWeekSchedule();
+    if (state.viewMode === "month") {
+      let { year, month } = state.monthYear;
+      month -= 1;
+      if (month < 1) {
+        month = 12;
+        year -= 1;
+      }
+      state.monthYear = { year, month };
+      loadMonthSchedule();
+    } else {
+      state.weekStart = addDaysIso(state.weekStart, -7);
+      loadWeekSchedule();
+    }
   });
+
   $("#next-week-btn").addEventListener("click", () => {
-    state.weekStart = addDaysIso(state.weekStart, 7);
-    loadWeekSchedule();
+    if (state.viewMode === "month") {
+      let { year, month } = state.monthYear;
+      month += 1;
+      if (month > 12) {
+        month = 1;
+        year += 1;
+      }
+      state.monthYear = { year, month };
+      loadMonthSchedule();
+    } else {
+      state.weekStart = addDaysIso(state.weekStart, 7);
+      loadWeekSchedule();
+    }
   });
+
   $("#today-week-btn").addEventListener("click", () => {
-    state.weekStart = getCurrentWeekMondayIso(new Date());
-    loadWeekSchedule();
+    const today = new Date();
+    state.weekStart = getCurrentWeekMondayIso(today);
+    state.monthYear = { year: today.getFullYear(), month: today.getMonth() + 1 };
+    loadActiveScheduleView();
   });
 
   $("#export-ics-btn").addEventListener("click", exportIcsFile);

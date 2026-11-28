@@ -8,9 +8,9 @@ overload resolution candidates, pinned blocks, completed blocks, and hidden fixe
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
-from src.schemas import OrchestratorResponse, TaskItem
+from src.schemas import OrchestratorResponse, ScheduledBlock, TaskItem
 
 
 @dataclass
@@ -26,6 +26,12 @@ class SessionState:
     pinned_block_ids: set[str] = field(default_factory=set)
     completed_block_ids: set[str] = field(default_factory=set)
     hidden_fixed_slot_keys: set[str] = field(default_factory=set)
+    # V10 Direct Calendar Block & Task Metadata + Rich Notes Persistence
+    scheduled_blocks: List[ScheduledBlock] = field(default_factory=list)
+    active_tasks: List[TaskItem] = field(default_factory=list)
+    block_metadata: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    task_metadata: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    notes: List[Dict[str, Any]] = field(default_factory=list)
 
     def reset_clarification(self) -> None:
         """Clears stale clarification drafts so they never bleed into subsequent requests."""
@@ -33,6 +39,61 @@ class SessionState:
         self.pending_clarification_tasks.clear()
         self.missing_fields.clear()
         self.active_draft_id = None
+
+    def set_metadata(
+        self,
+        block_id: Optional[str],
+        task_id: Optional[str],
+        *,
+        group_id: Optional[str] = None,
+        group_order: Optional[int] = None,
+        recurrence_rule: Optional[str] = None,
+        series_id: Optional[str] = None,
+    ) -> None:
+        meta = {
+            "group_id": group_id,
+            "group_order": group_order,
+            "recurrence_rule": recurrence_rule,
+            "series_id": series_id,
+        }
+        if block_id:
+            existing = dict(self.block_metadata.get(block_id, {}))
+            for k, v in meta.items():
+                if v is not None:
+                    existing[k] = v
+            self.block_metadata[block_id] = existing
+        if task_id:
+            existing_t = dict(self.task_metadata.get(task_id, {}))
+            for k, v in meta.items():
+                if v is not None:
+                    existing_t[k] = v
+            self.task_metadata[task_id] = existing_t
+
+    def apply_block_metadata(self, block: ScheduledBlock) -> ScheduledBlock:
+        meta = self.block_metadata.get(block.block_id) or self.task_metadata.get(block.task_id)
+        if not meta:
+            return block
+        return block.model_copy(
+            update={
+                "group_id": meta.get("group_id", block.group_id),
+                "group_order": meta.get("group_order", block.group_order),
+                "recurrence_rule": meta.get("recurrence_rule", block.recurrence_rule),
+                "series_id": meta.get("series_id", block.series_id),
+            }
+        )
+
+    def apply_task_metadata(self, task: TaskItem) -> TaskItem:
+        meta = self.task_metadata.get(task.task_id)
+        if not meta:
+            return task
+        return task.model_copy(
+            update={
+                "group_id": meta.get("group_id", task.group_id),
+                "group_order": meta.get("group_order", task.group_order),
+                "recurrence_rule": meta.get("recurrence_rule", task.recurrence_rule),
+                "series_id": meta.get("series_id", task.series_id),
+            }
+        )
 
 
 class SessionStateManager:

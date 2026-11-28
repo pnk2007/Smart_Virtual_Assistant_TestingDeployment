@@ -154,10 +154,15 @@ def week(
             s for s in store.busy_slots(start, end)
             if s.event_id not in hidden and f"{s.event_id}_{s.start_time:%Y-%m-%dT%H:%M}" not in hidden
         ]
+        session = SESSION_MANAGER.get()
+        blocks = [session.apply_block_metadata(b) for b in store.blocks(start, end)]
+        tasks = [session.apply_task_metadata(t) for t in store.tasks()]
+        session.scheduled_blocks = list(blocks)
+        session.active_tasks = list(tasks)
         return WeekView(
             week_start=monday, week_end=end.date(), reference_now=now,
             fixed_slots=fixed, busy_slots=busy,
-            blocks=store.blocks(start, end), tasks=store.tasks(),
+            blocks=blocks, tasks=tasks,
         )
 
 

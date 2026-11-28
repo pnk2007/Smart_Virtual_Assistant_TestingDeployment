@@ -371,8 +371,8 @@ def test_v3_ui_server_renders_clean_dashboard(tmp_path):
     )
     html_res = client.get("/")
     assert html_res.status_code == 200
-    assert "Smart Study Planner" in html_res.text
-    assert "+ Block Busy Time" in html_res.text
+    assert "Academic Personal Productivity Assistant" in html_res.text
+    assert "Block Busy Time" in html_res.text
     assert "Export .ics" in html_res.text
     # Ensure zero developer telemetry, eval scorecards, or red-team panels appear in the product UI
     assert "Eval Scorecard" not in html_res.text
@@ -636,3 +636,101 @@ def test_v6_qa_state_reset_overload_resolve_and_full_crud(tmp_path):
     assert tog.status_code == 200 and tog.json()["hidden"] is True
     rest = client.post("/api/fixed-slot/restore")
     assert rest.status_code == 200 and rest.json()["restored"] is True
+
+
+def test_v10_block_create_grouping_recurrence_month_and_notes(tmp_path):
+    """Verifies V10 endpoints: /api/block/create, /api/block/group, ripple update, month view, and notes sync."""
+    from fastapi.testclient import TestClient
+    from src.api.settings import Settings
+    from src.ui.server import create_ui_app
+
+    client = TestClient(
+        create_ui_app(
+            Settings(
+                db_path=tmp_path / "v10.db",
+                calendar_path=Path(CALENDAR_PATH),
+                templates_path=Path(TEMPLATES_PATH),
+            )
+        )
+    )
+    ref_iso = "2026-11-25T08:00:00"
+
+    # 1. Direct block creation via POST /api/block/create (Task Pool drop / Quick-Create)
+    c1 = client.post(
+        "/api/block/create",
+        json={
+            "title": "Review OOP Lecture slides",
+            "date": "2026-11-25",
+            "start_time": "08:00",
+            "duration_minutes": 60,
+            "reference_now": ref_iso,
+        },
+    ).json()
+    assert c1["status"] == "OK" and c1["committed"] is True
+    b1_id = c1["schedule_result"]["scheduled_blocks"][0]["block_id"]
+
+    c2 = client.post(
+        "/api/block/create",
+        json={
+            "title": "Read Chapter 4 of DSA Textbook",
+            "date": "2026-11-25",
+            "start_time": "09:00",
+            "duration_minutes": 45,
+            "reference_now": ref_iso,
+        },
+    ).json()
+    assert c2["status"] == "OK"
+    b2_id = c2["schedule_result"]["scheduled_blocks"][0]["block_id"]
+
+    # 2. Link b1 and b2 into a sequential task group
+    grp = client.post(
+        "/api/block/group",
+        json={"action": "link", "block_ids": [b1_id, b2_id], "reference_now": ref_iso},
+    ).json()
+    assert grp["grouped"] is True and grp["group_id"].startswith("GRP_")
+
+    # 3. Resize b1 from 60m to 90m -> b2 should ripple-shift automatically to 09:30
+    upd = client.post(
+        "/api/block/update",
+        json={
+            "block_id": b1_id,
+            "title": "Review OOP Lecture slides",
+            "date": "2026-11-25",
+            "start_time": "08:00",
+            "duration_minutes": 90,
+            "ripple_group": True,
+            "allow_overlap": True,
+            "reference_now": ref_iso,
+        },
+    ).json()
+    assert upd["updated"] is True and b2_id in upd["rippled_block_ids"]
+
+    # 4. Recurring task creation (DAILY x 3)
+    rec = client.post(
+        "/api/block/create",
+        json={
+            "title": "Daily Vocabulary Drill",
+            "date": "2026-11-25",
+            "start_time": "20:00",
+            "duration_minutes": 30,
+            "recurrence_rule": "DAILY",
+            "recurrence_count": 3,
+            "allow_overlap": True,
+            "reference_now": ref_iso,
+        },
+    ).json()
+    assert rec["status"] == "OK"
+    assert len(rec["schedule_result"]["scheduled_blocks"]) == 3
+    assert rec["schedule_result"]["scheduled_blocks"][0]["recurrence_rule"] == "DAILY"
+
+    # 5. Whole Month View endpoint (GET /api/schedule/month)
+    m_res = client.get("/api/schedule/month?year=2026&month=11").json()
+    assert m_res["year"] == 2026 and m_res["month"] == 11
+    assert len(m_res["blocks"]) >= 5
+
+    # 6. Rich Notes sync endpoints (POST /api/notes and GET /api/notes)
+    n_save = client.post("/api/notes", json={"notes": [{"id": "N1", "title": "Exam Notes", "blocks": []}]}).json()
+    assert n_save["saved"] is True and n_save["count"] == 1
+    n_get = client.get("/api/notes").json()
+    assert n_get["notes"][0]["title"] == "Exam Notes"
+

@@ -120,6 +120,11 @@ class TaskItem(BaseModel):
     # Set when the user fixed the time ("từ 8h đến 10h"): the block must be exactly
     # [requested_start, requested_start + estimated_minutes] (TC24, ADR-005).
     requested_start: Optional[datetime] = None
+    # V10 sequential task grouping & interval recurrence metadata (backward-compatible defaults)
+    group_id: Optional[str] = None
+    group_order: Optional[int] = None
+    recurrence_rule: Optional[str] = None
+    series_id: Optional[str] = None
 
 
 class FixedSlot(BaseModel):
@@ -144,6 +149,11 @@ class ScheduledBlock(BaseModel):
     end_time: datetime
     duration_minutes: int
     priority_score: float
+    # V10 sequential task grouping & interval recurrence metadata (backward-compatible defaults)
+    group_id: Optional[str] = None
+    group_order: Optional[int] = None
+    recurrence_rule: Optional[str] = None
+    series_id: Optional[str] = None
 
 
 class ScheduleResult(BaseModel):

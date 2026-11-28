@@ -28,11 +28,12 @@ from __future__ import annotations
 
 import logging
 import mimetypes
-from datetime import datetime, timedelta
+import uuid
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any, Optional
 
-from fastapi import Body, FastAPI, HTTPException, Request
+from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -95,6 +96,25 @@ class BlockCompleteRequest(BaseModel):
 class BlockDeleteRequest(BaseModel):
     block_id: str
     task_id: Optional[str] = None
+    delete_mode: str = Field(default="single")  # single | sequence | series_following | series_all
+    group_id: Optional[str] = None
+    series_id: Optional[str] = None
+    reference_now: Optional[str] = None
+
+
+class BlockCreateRequest(BaseModel):
+    title: str
+    date: Optional[str] = None
+    start_time: str = Field(default="auto")
+    duration_minutes: int = Field(default=60, ge=15, le=720)
+    importance: int = Field(default=3, ge=1, le=5)
+    group_id: Optional[str] = None
+    group_order: Optional[int] = None
+    recurrence_rule: Optional[str] = None
+    recurrence_count: int = Field(default=4, ge=1, le=30)
+    series_id: Optional[str] = None
+    allow_overlap: bool = False
+    auto_slot: bool = False
     reference_now: Optional[str] = None
 
 
@@ -105,7 +125,25 @@ class BlockUpdateRequest(BaseModel):
     date: Optional[str] = None
     start_time: str
     duration_minutes: int = Field(default=60, ge=15, le=720)
+    group_id: Optional[str] = None
+    group_order: Optional[int] = None
+    recurrence_rule: Optional[str] = None
+    series_id: Optional[str] = None
+    scope: str = Field(default="this")  # this | following | all
+    ripple_group: bool = True
+    allow_overlap: bool = False
     reference_now: Optional[str] = None
+
+
+class BlockGroupRequest(BaseModel):
+    action: str = Field(default="link")  # link | unlink
+    block_ids: list[str] = Field(default_factory=list)
+    group_id: Optional[str] = None
+    reference_now: Optional[str] = None
+
+
+class NotesSyncRequest(BaseModel):
+    notes: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class FixedSlotToggleRequest(BaseModel):
@@ -173,11 +211,57 @@ def _active_scheduled_blocks(store, start: datetime, end: datetime) -> tuple[lis
     return blocks, tasks
 
 
+def _snap_15(dt: datetime) -> datetime:
+    snapped_min = (dt.minute // 15) * 15
+    return dt.replace(minute=snapped_min, second=0, microsecond=0)
+
+
+def _find_open_slot_on_day(
+    target_date: date,
+    duration_minutes: int,
+    fixed_slots: list[FixedSlot],
+    existing_blocks: list[ScheduledBlock],
+    preferred_hour: int = 8,
+) -> datetime:
+    """Finds the first conflict-free 15-minute interval on target_date starting from preferred_hour."""
+    day_base = datetime.combine(target_date, time(0, 0))
+    candidates: list[datetime] = []
+    for h in range(max(6, preferred_hour), 22):
+        for m in (0, 15, 30, 45):
+            candidates.append(day_base.replace(hour=h, minute=m))
+    for h in range(6, max(6, preferred_hour)):
+        for m in (0, 15, 30, 45):
+            candidates.append(day_base.replace(hour=h, minute=m))
+
+    for cand in candidates:
+        cand_end = cand + timedelta(minutes=duration_minutes)
+        if cand_end > day_base.replace(hour=23, minute=30):
+            continue
+        conflict = False
+        for f in fixed_slots:
+            if f.category == "sleep":
+                continue
+            if f.start_time < cand_end and cand < f.end_time:
+                conflict = True
+                break
+        if conflict:
+            continue
+        for b in existing_blocks:
+            if b.start_time < cand_end and cand < b.end_time:
+                conflict = True
+                break
+        if not conflict:
+            return cand
+
+    # Fallback if day is packed: return preferred_hour snapped
+    return day_base.replace(hour=min(21, max(7, preferred_hour)), minute=0)
+
+
 def create_ui_app(settings: Optional[Settings] = None) -> FastAPI:
     app = FastAPI(
-        title="Smart Study Planner",
-        description="Clean Notion-style personal study and productivity planner.",
-        version="6.0.0",
+        title="Academic Personal Productivity Assistant",
+        description="Google Calendar + Linear + Notion inspired academic productivity workspace.",
+        version="10.0.0",
     )
     app.state.settings = settings or Settings.from_env()
     app.include_router(api_router)
@@ -640,25 +724,219 @@ def create_ui_app(settings: Optional[Settings] = None) -> FastAPI:
             "message": f"Cleared {len(removed)} completed session(s)",
         }
 
+    @app.post("/api/block/create")
+    def api_block_create(request: Request, body: BlockCreateRequest = Body(...)) -> dict[str, Any]:
+        """
+        Directly creates a scheduled block (and task) at the dropped/clicked date and time
+        (snapped to 15-minute intervals), supporting Task Pool drops, "+ Add here" / Quick-Create,
+        sequential grouping (group_id, group_order), and recurring series (recurrence_rule, series_id).
+        Returns an OrchestratorResponse JSON payload.
+        """
+        cfg = _get_cfg(request)
+        now = _resolve_ref_now(request, body.reference_now)
+        clean_title = (body.title or "").strip()
+        if not clean_title:
+            raise HTTPException(status_code=422, detail="Task title cannot be empty.")
+
+        dur = max(15, min(720, (int(body.duration_minutes) // 15) * 15 or 15))
+        target_date_str = (body.date or now.strftime("%Y-%m-%d")).strip()
+        try:
+            target_day = date.fromisoformat(target_date_str[:10])
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=f"Invalid date: {exc}") from exc
+
+        session = SESSION_MANAGER.get()
+        rule = (body.recurrence_rule or "NONE").strip().upper()
+        has_recurrence = rule not in ("", "NONE", "DOES_NOT_REPEAT")
+        series_id = body.series_id or (f"SER_{uuid.uuid4().hex[:8]}" if has_recurrence else None)
+        occurrences = max(1, min(30, int(body.recurrence_count or 4))) if has_recurrence else 1
+
+        with deps.open_store(cfg) as store:
+            day_start = datetime.combine(target_day, time(0, 0))
+            day_end = day_start + timedelta(days=1)
+            fixed_slots = _active_fixed_slots(cfg, store, day_start, day_end)
+            existing_blocks, _ = _active_scheduled_blocks(store, day_start, day_end)
+
+            raw_start = (body.start_time or "auto").strip()
+            if body.auto_slot or raw_start.lower() == "auto":
+                start_dt = _find_open_slot_on_day(target_day, dur, fixed_slots, existing_blocks, preferred_hour=8)
+            else:
+                try:
+                    parsed_start = _parse_busy_datetime(target_day.isoformat(), raw_start, target_day.isoformat())
+                except ValueError as exc:
+                    raise HTTPException(status_code=422, detail=f"Invalid start_time: {exc}") from exc
+                start_dt = _snap_15(parsed_start)
+                end_dt = start_dt + timedelta(minutes=dur)
+                if not body.allow_overlap:
+                    # Check fixed slots conflict; if dropped on a busy class slot, auto-shift to open slot on that day
+                    hit_fixed = any(
+                        f.category != "sleep" and f.start_time < end_dt and start_dt < f.end_time
+                        for f in fixed_slots
+                    )
+                    if hit_fixed:
+                        start_dt = _find_open_slot_on_day(
+                            target_day, dur, fixed_slots, existing_blocks, preferred_hour=start_dt.hour
+                        )
+
+            tasks_to_commit: list[TaskItem] = []
+            blocks_to_commit: list[ScheduledBlock] = []
+
+            for occ_idx in range(occurrences):
+                if occ_idx == 0:
+                    occ_start = start_dt
+                elif rule == "DAILY":
+                    occ_start = start_dt + timedelta(days=occ_idx)
+                elif rule == "WEEKLY":
+                    occ_start = start_dt + timedelta(days=7 * occ_idx)
+                elif rule == "BIWEEKLY":
+                    occ_start = start_dt + timedelta(days=14 * occ_idx)
+                elif rule == "MONTHLY":
+                    occ_start = start_dt + timedelta(days=28 * occ_idx)
+                else:
+                    occ_start = start_dt + timedelta(days=7 * occ_idx)
+
+                occ_end = occ_start + timedelta(minutes=dur)
+                req_tid = f"TSK_{occ_idx + 1:02d}"
+                task_obj = TaskItem(
+                    task_id=req_tid,
+                    title=clean_title,
+                    deadline=occ_end + timedelta(hours=2),
+                    estimated_minutes=dur,
+                    importance=int(body.importance or 3),
+                    priority_score=float(int(body.importance or 3) * 15),
+                    is_splittable=False,
+                    status="SCHEDULED",
+                    requested_start=occ_start,
+                    group_id=body.group_id,
+                    group_order=body.group_order,
+                    recurrence_rule=rule if has_recurrence else None,
+                    series_id=series_id,
+                )
+                blk_obj = ScheduledBlock(
+                    block_id=f"{req_tid}_{occ_start:%Y%m%d%H%M}",
+                    task_id=req_tid,
+                    title=clean_title,
+                    start_time=occ_start,
+                    end_time=occ_end,
+                    duration_minutes=dur,
+                    priority_score=task_obj.priority_score,
+                    group_id=body.group_id,
+                    group_order=body.group_order,
+                    recurrence_rule=rule if has_recurrence else None,
+                    series_id=series_id,
+                )
+                tasks_to_commit.append(task_obj)
+                blocks_to_commit.append(blk_obj)
+
+            mapping = store.commit_schedule(tasks_to_commit, blocks_to_commit, now)
+            c_tasks, c_blocks = _remap(tasks_to_commit, blocks_to_commit, mapping)
+
+            enriched_blocks: list[ScheduledBlock] = []
+            enriched_tasks: list[TaskItem] = []
+            for t, b in zip(c_tasks, c_blocks):
+                session.set_metadata(
+                    b.block_id,
+                    t.task_id,
+                    group_id=body.group_id,
+                    group_order=body.group_order,
+                    recurrence_rule=rule if has_recurrence else None,
+                    series_id=series_id,
+                )
+                enriched_blocks.append(session.apply_block_metadata(b))
+                enriched_tasks.append(session.apply_task_metadata(t))
+
+            session.scheduled_blocks = [session.apply_block_metadata(b) for b in store.blocks()]
+            session.active_tasks = [session.apply_task_metadata(t) for t in store.tasks()]
+
+        resp = OrchestratorResponse(
+            route="SCHEDULE_EXECUTION",
+            status="OK",
+            committed=True,
+            message=(
+                f"Scheduled '{clean_title}' on {start_dt:%Y-%m-%d} at {start_dt:%H:%M} ({dur}m)"
+                + (f" · repeats {rule.lower()} ({occurrences}x)" if has_recurrence else "")
+            ),
+            intent="ADD_TASK",
+            extracted_tasks=enriched_tasks,
+            schedule_result=ScheduleResult(
+                status="SUCCESS",
+                scheduled_blocks=enriched_blocks,
+                total_scheduled_minutes=sum(b.duration_minutes for b in enriched_blocks),
+                explanation="Direct calendar block creation committed.",
+            ),
+        )
+        session.last_response = resp
+        return resp.model_dump(mode="json")
+
     @app.post("/api/block/delete")
     def api_block_delete(request: Request, body: BlockDeleteRequest = Body(...)) -> dict[str, Any]:
-        """Deletes a scheduled block and frees its time slot immediately."""
+        """
+        Deletes a scheduled block (or an entire linked sequence / recurring series)
+        and frees its time slot immediately.
+        """
         cfg = _get_cfg(request)
         session = SESSION_MANAGER.get()
+        mode = (body.delete_mode or "single").strip().lower()
+
         with deps.open_store(cfg) as store:
-            task_id = store.delete_block(body.block_id)
-            if task_id is None and body.task_id:
+            all_blocks = [session.apply_block_metadata(b) for b in store.blocks()]
+            target = next((b for b in all_blocks if b.block_id == body.block_id), None)
+
+            blocks_to_delete: list[str] = [body.block_id]
+            if target is not None:
+                gid = body.group_id or target.group_id
+                sid = body.series_id or target.series_id
+                if mode == "sequence" and gid:
+                    blocks_to_delete = [b.block_id for b in all_blocks if b.group_id == gid]
+                elif mode == "series_all" and sid:
+                    blocks_to_delete = [b.block_id for b in all_blocks if b.series_id == sid]
+                elif mode == "series_following" and sid:
+                    blocks_to_delete = [
+                        b.block_id for b in all_blocks
+                        if b.series_id == sid and b.start_time >= target.start_time
+                    ]
+                elif mode == "single" and gid:
+                    # Unlink only this task and re-number remaining sequence items
+                    remaining = sorted(
+                        [b for b in all_blocks if b.group_id == gid and b.block_id != body.block_id],
+                        key=lambda x: (x.group_order or 999, x.start_time),
+                    )
+                    if len(remaining) <= 1:
+                        for rem_b in remaining:
+                            session.block_metadata.pop(rem_b.block_id, None)
+                            session.task_metadata.pop(rem_b.task_id, None)
+                    else:
+                        for idx, rem_b in enumerate(remaining, start=1):
+                            session.set_metadata(rem_b.block_id, rem_b.task_id, group_id=gid, group_order=idx)
+
+            deleted_task_id: Optional[str] = None
+            deleted_ids: list[str] = []
+            for bid in dict.fromkeys(blocks_to_delete):
+                tid = store.delete_block(bid)
+                if tid is not None:
+                    deleted_task_id = deleted_task_id or tid
+                    deleted_ids.append(bid)
+                session.pinned_block_ids.discard(bid)
+                session.completed_block_ids.discard(bid)
+                session.block_metadata.pop(bid, None)
+
+            if deleted_task_id is None and body.task_id:
                 store.close_tasks([body.task_id], "CANCELLED", datetime.min)
-                task_id = body.task_id
-        if task_id is None:
+                deleted_task_id = body.task_id
+                deleted_ids.append(body.block_id)
+
+            session.scheduled_blocks = [session.apply_block_metadata(b) for b in store.blocks()]
+            session.active_tasks = [session.apply_task_metadata(t) for t in store.tasks()]
+
+        if deleted_task_id is None:
             raise HTTPException(status_code=404, detail=f"Block '{body.block_id}' not found.")
-        session.pinned_block_ids.discard(body.block_id)
-        session.completed_block_ids.discard(body.block_id)
+
         return {
             "deleted": True,
             "block_id": body.block_id,
-            "task_id": task_id,
-            "message": "Task deleted",
+            "deleted_block_ids": deleted_ids,
+            "task_id": deleted_task_id,
+            "message": f"Deleted {len(deleted_ids)} task block(s)" if len(deleted_ids) > 1 else "Task deleted",
         }
 
     @app.delete("/api/block/{block_id}")
@@ -668,10 +946,13 @@ def create_ui_app(settings: Optional[Settings] = None) -> FastAPI:
         session = SESSION_MANAGER.get()
         with deps.open_store(cfg) as store:
             task_id = store.delete_block(block_id)
+            session.scheduled_blocks = [session.apply_block_metadata(b) for b in store.blocks()]
+            session.active_tasks = [session.apply_task_metadata(t) for t in store.tasks()]
         if task_id is None:
             raise HTTPException(status_code=404, detail=f"Block '{block_id}' not found.")
         session.pinned_block_ids.discard(block_id)
         session.completed_block_ids.discard(block_id)
+        session.block_metadata.pop(block_id, None)
         return {
             "deleted": True,
             "block_id": block_id,
@@ -681,15 +962,20 @@ def create_ui_app(settings: Optional[Settings] = None) -> FastAPI:
 
     @app.post("/api/block/update")
     def api_block_update(request: Request, body: BlockUpdateRequest = Body(...)) -> dict[str, Any]:
-        """Updates a scheduled block's title, start time, and duration after checking for conflicts."""
+        """
+        Updates a scheduled block's title, start time, duration, group/recurrence metadata,
+        and optionally ripples subsequent linked tasks in the same sequential group or updates
+        a recurring series ('this' | 'following' | 'all').
+        """
         cfg = _get_cfg(request)
         now = _resolve_ref_now(request, body.reference_now)
         new_title = (body.title or "").strip()
         if not new_title:
             raise HTTPException(status_code=422, detail="Task title cannot be empty.")
 
+        session = SESSION_MANAGER.get()
         with deps.open_store(cfg) as store:
-            all_blocks = store.blocks()
+            all_blocks = [session.apply_block_metadata(b) for b in store.blocks()]
             target_blk = next((b for b in all_blocks if b.block_id == body.block_id), None)
             if target_blk is None:
                 raise HTTPException(status_code=404, detail=f"Block '{body.block_id}' not found.")
@@ -703,27 +989,33 @@ def create_ui_app(settings: Optional[Settings] = None) -> FastAPI:
             new_dur = int(body.duration_minutes)
             new_end = new_start + timedelta(minutes=new_dur)
 
-            day_start = new_start.replace(hour=0, minute=0, second=0, microsecond=0)
-            day_end = new_end + timedelta(days=1)
-            fixed_slots = _active_fixed_slots(cfg, store, day_start, day_end)
+            if not body.allow_overlap:
+                day_start = new_start.replace(hour=0, minute=0, second=0, microsecond=0)
+                day_end = new_end + timedelta(days=1)
+                fixed_slots = _active_fixed_slots(cfg, store, day_start, day_end)
 
-            for f in fixed_slots:
-                if f.start_time < new_end and new_start < f.end_time:
-                    raise HTTPException(
-                        status_code=409,
-                        detail=f"Conflicts with '{f.title}' ({f.start_time:%H:%M}–{f.end_time:%H:%M}).",
-                    )
+                for f in fixed_slots:
+                    if f.category == "sleep":
+                        continue
+                    if f.start_time < new_end and new_start < f.end_time:
+                        raise HTTPException(
+                            status_code=409,
+                            detail=f"Conflicts with '{f.title}' ({f.start_time:%H:%M}–{f.end_time:%H:%M}).",
+                        )
 
-            session = SESSION_MANAGER.get()
-            for b in all_blocks:
-                if b.block_id == body.block_id or b.block_id in session.completed_block_ids:
-                    continue
-                if b.start_time < new_end and new_start < b.end_time:
-                    raise HTTPException(
-                        status_code=409,
-                        detail=f"Conflicts with '{b.title}' ({b.start_time:%H:%M}–{b.end_time:%H:%M}).",
-                    )
+                for b in all_blocks:
+                    if b.block_id == body.block_id or b.block_id in session.completed_block_ids:
+                        continue
+                    # Allow shifting within the same sequential group when ripple_group is enabled
+                    if body.ripple_group and target_blk.group_id and b.group_id == target_blk.group_id:
+                        continue
+                    if b.start_time < new_end and new_start < b.end_time:
+                        raise HTTPException(
+                            status_code=409,
+                            detail=f"Conflicts with '{b.title}' ({b.start_time:%H:%M}–{b.end_time:%H:%M}).",
+                        )
 
+            delta_end = new_end - target_blk.end_time
             updated_blk = store.update_block(
                 block_id=body.block_id,
                 title=new_title,
@@ -732,12 +1024,197 @@ def create_ui_app(settings: Optional[Settings] = None) -> FastAPI:
                 duration_minutes=new_dur,
             )
 
+            eff_group_id = body.group_id if body.group_id is not None else target_blk.group_id
+            eff_group_order = body.group_order if body.group_order is not None else target_blk.group_order
+            eff_rule = body.recurrence_rule if body.recurrence_rule is not None else target_blk.recurrence_rule
+            eff_series = body.series_id if body.series_id is not None else target_blk.series_id
+
+            session.set_metadata(
+                body.block_id,
+                target_blk.task_id,
+                group_id=eff_group_id,
+                group_order=eff_group_order,
+                recurrence_rule=eff_rule,
+                series_id=eff_series,
+            )
+
+            rippled_ids: list[str] = []
+            # Sequential Task Grouping Ripple: shift subsequent tasks in the same group_id
+            if body.ripple_group and eff_group_id and delta_end.total_seconds() != 0:
+                cur_order = eff_group_order or 1
+                subsequent = sorted(
+                    [
+                        b for b in all_blocks
+                        if b.group_id == eff_group_id
+                        and b.block_id != body.block_id
+                        and (b.group_order or 999) > cur_order
+                    ],
+                    key=lambda x: (x.group_order or 999, x.start_time),
+                )
+                prev_end = new_end
+                for sub_b in subsequent:
+                    shifted_start = sub_b.start_time + delta_end
+                    if shifted_start < prev_end:
+                        shifted_start = prev_end
+                    shifted_end = shifted_start + timedelta(minutes=sub_b.duration_minutes)
+                    store.update_block(
+                        block_id=sub_b.block_id,
+                        title=sub_b.title,
+                        start_time=shifted_start,
+                        end_time=shifted_end,
+                        duration_minutes=sub_b.duration_minutes,
+                    )
+                    rippled_ids.append(sub_b.block_id)
+                    prev_end = shifted_end
+
+            # Recurring Series Scope ('following' | 'all')
+            scope = (body.scope or "this").strip().lower()
+            if eff_series and scope in ("following", "all"):
+                for ser_b in all_blocks:
+                    if ser_b.block_id == body.block_id or ser_b.series_id != eff_series:
+                        continue
+                    if scope == "following" and ser_b.start_time < target_blk.start_time:
+                        continue
+                    ser_day = ser_b.start_time.date()
+                    ser_new_start = datetime.combine(ser_day, new_start.time())
+                    ser_new_end = ser_new_start + timedelta(minutes=new_dur)
+                    store.update_block(
+                        block_id=ser_b.block_id,
+                        title=new_title,
+                        start_time=ser_new_start,
+                        end_time=ser_new_end,
+                        duration_minutes=new_dur,
+                    )
+                    rippled_ids.append(ser_b.block_id)
+
+            session.scheduled_blocks = [session.apply_block_metadata(b) for b in store.blocks()]
+            session.active_tasks = [session.apply_task_metadata(t) for t in store.tasks()]
+            if updated_blk is not None:
+                updated_blk = session.apply_block_metadata(updated_blk)
+
         return {
             "updated": True,
             "block": updated_blk.model_dump(mode="json") if updated_blk else None,
+            "rippled_block_ids": rippled_ids,
             "reference_now": now.isoformat(),
-            "message": "Task updated",
+            "message": (
+                f"Task updated (+{len(rippled_ids)} linked session(s) shifted)"
+                if rippled_ids
+                else "Task updated"
+            ),
         }
+
+    @app.post("/api/block/group")
+    def api_block_group(request: Request, body: BlockGroupRequest = Body(...)) -> dict[str, Any]:
+        """
+        Links two or more blocks into a sequential task chain (shared group_id, 1-based group_order)
+        or unlinks blocks from their group.
+        """
+        cfg = _get_cfg(request)
+        session = SESSION_MANAGER.get()
+        action = (body.action or "link").strip().lower()
+
+        with deps.open_store(cfg) as store:
+            all_blocks = [session.apply_block_metadata(b) for b in store.blocks()]
+            by_id = {b.block_id: b for b in all_blocks}
+
+            if action == "unlink":
+                for bid in body.block_ids:
+                    blk = by_id.get(bid)
+                    session.block_metadata.pop(bid, None)
+                    if blk:
+                        session.task_metadata.pop(blk.task_id, None)
+                session.scheduled_blocks = [session.apply_block_metadata(b) for b in store.blocks()]
+                return {
+                    "grouped": False,
+                    "unlinked_block_ids": body.block_ids,
+                    "message": "Unlinked task from sequence",
+                }
+
+            selected = [by_id[bid] for bid in body.block_ids if bid in by_id]
+            if len(selected) < 2:
+                raise HTTPException(status_code=422, detail="Select at least 2 tasks to link into a sequence.")
+
+            # If one of the blocks already has a group_id, extend that group
+            existing_gid = body.group_id or next((b.group_id for b in selected if b.group_id), None)
+            gid = existing_gid or f"GRP_{uuid.uuid4().hex[:6].upper()}"
+
+            chain_members = [b for b in all_blocks if b.group_id == gid or b.block_id in body.block_ids]
+            chain_members.sort(key=lambda x: (x.start_time, x.block_id))
+
+            for idx, blk in enumerate(chain_members, start=1):
+                session.set_metadata(
+                    blk.block_id,
+                    blk.task_id,
+                    group_id=gid,
+                    group_order=idx,
+                    recurrence_rule=blk.recurrence_rule,
+                    series_id=blk.series_id,
+                )
+
+            session.scheduled_blocks = [session.apply_block_metadata(b) for b in store.blocks()]
+            session.active_tasks = [session.apply_task_metadata(t) for t in store.tasks()]
+
+        return {
+            "grouped": True,
+            "group_id": gid,
+            "block_ids": [b.block_id for b in chain_members],
+            "message": f"Linked {len(chain_members)} tasks into sequence {gid}",
+        }
+
+    @app.get("/api/schedule/month")
+    def api_schedule_month(
+        request: Request,
+        year: Optional[int] = Query(default=None),
+        month: Optional[int] = Query(default=None),
+        reference_now: Optional[str] = Query(default=None),
+    ) -> dict[str, Any]:
+        """Returns a 6-week (42-day) monthly calendar matrix (Mon-Sun) of fixed slots, busy slots, and blocks."""
+        cfg = _get_cfg(request)
+        now = _resolve_ref_now(request, reference_now)
+        y = int(year or now.year)
+        m = max(1, min(12, int(month or now.month)))
+
+        first_of_month = date(y, m, 1)
+        grid_monday = first_of_month - timedelta(days=first_of_month.weekday())
+        start = datetime.combine(grid_monday, time.min)
+        end = start + timedelta(days=42)
+
+        fixed = _active_fixed_slots(cfg, store=deps.open_store(cfg), start=start, end=end) if False else []
+        with deps.open_store(cfg) as store:
+            fixed = _active_fixed_slots(cfg, store, start, end)
+            busy = [
+                s for s in store.busy_slots(start, end)
+                if s.event_id not in SESSION_MANAGER.get().hidden_fixed_slot_keys
+            ]
+            session = SESSION_MANAGER.get()
+            blocks = [session.apply_block_metadata(b) for b in store.blocks(start, end)]
+            tasks = [session.apply_task_metadata(t) for t in store.tasks()]
+
+        return {
+            "year": y,
+            "month": m,
+            "grid_start": grid_monday.isoformat(),
+            "grid_end": (end.date() - timedelta(days=1)).isoformat(),
+            "reference_now": now.isoformat(),
+            "fixed_slots": [s.model_dump(mode="json") for s in fixed],
+            "busy_slots": [s.model_dump(mode="json") for s in busy],
+            "blocks": [b.model_dump(mode="json") for b in blocks],
+            "tasks": [t.model_dump(mode="json") for t in tasks],
+        }
+
+    @app.get("/api/notes")
+    def api_get_notes() -> dict[str, Any]:
+        """Returns synced Notion-style rich note pages from SessionState."""
+        session = SESSION_MANAGER.get()
+        return {"notes": session.notes}
+
+    @app.post("/api/notes")
+    def api_save_notes(body: NotesSyncRequest = Body(...)) -> dict[str, Any]:
+        """Persists Notion-style rich note pages in SessionState."""
+        session = SESSION_MANAGER.get()
+        session.notes = list(body.notes or [])
+        return {"saved": True, "count": len(session.notes), "notes": session.notes}
 
     @app.post("/api/fixed-slot/toggle")
     def api_fixed_slot_toggle(request: Request, body: FixedSlotToggleRequest = Body(...)) -> dict[str, Any]:
