@@ -2938,6 +2938,24 @@ h1, h2, h3, p {
   gap: 2px;
 }
 
+/* v11: short blocks (< 45 min) have room for one line only: show the title (the time is given by the
+   block's position and its tooltip), instead of a time line that hid the title completely. */
+.gcal-time-block.is-compact {
+  justify-content: center;
+  padding-top: 1px;
+  padding-bottom: 1px;
+}
+
+.gcal-time-block.is-compact .gcal-block-header {
+  display: none;
+}
+
+.gcal-time-block.is-compact .gcal-block-title {
+  display: block;
+  white-space: nowrap;
+  -webkit-line-clamp: 1;
+}
+
 .gcal-block-title {
   font-size: 11.5px;
   font-weight: 600;

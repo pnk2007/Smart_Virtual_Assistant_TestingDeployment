@@ -1,5 +1,6 @@
 import os
 import re
+import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Literal, Optional
@@ -7,6 +8,7 @@ from typing import Literal, Optional
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field, ValidationError
 
+from src.capabilities.vi_parser import _DEADLINE_WORD_RE as _VI_DEADLINE_WORD_RE
 from src.capabilities.vi_parser import classify_intent, fold, looks_vietnamese, parse_vietnamese_request
 from src.schemas import TaskItem
 
@@ -42,7 +44,14 @@ class _ExtractedTaskSchema(BaseModel):
     title: str = Field(..., description="Concise task title in the user's language, without duration/deadline/priority words.")
     deadline_iso: Optional[str] = Field(
         default=None,
-        description="Exact ISO-8601 deadline (YYYY-MM-DDTHH:MM:SS) or null if not stated by user.",
+        description="Exact ISO-8601 deadline (YYYY-MM-DDTHH:MM:SS) or null if not stated by user. When the "
+                    "user says WHEN to do the work (start_iso set), this is the END of that window.",
+    )
+    start_iso: Optional[str] = Field(
+        default=None,
+        description="ISO-8601 start of the time the user wants to DO the work ('vào thứ 4', 'lúc 8h', 'từ 8 giờ', "
+                    "'tối mai', 'cuối tuần', 'on Monday at 19:00', 'tonight'). null when the user only gives a "
+                    "deadline ('trước', 'hạn', 'by', 'before', 'nộp') or no time at all.",
     )
     estimated_minutes: Optional[int] = Field(
         default=None,
@@ -770,7 +779,7 @@ def _build_extraction_instruction(reference_now: datetime) -> str:
         "estimated_minutes to null.\n"
         "2. Convert to minutes: '2 tiếng' / '2h' / '2 giờ' = 120, '90 phút' / '90p' = 90, '1 tiếng rưỡi' = 90. "
         "Clock times are NOT durations: '23h00', 'trước 21h', '8h tối'. Keep negative numbers as typed.\n"
-        "3. Resolve dates strictly with this table. A day without a clock time ends at 23:59. 'tối'/'chiều' "
+        "3. Resolve dates strictly with this table. A deadline day without a clock time ends at 23:59. 'tối'/'chiều' "
         "after a clock time means PM (8h tối = 20:00); '12h trưa' = 12:00. 'dd/mm' is in the current year.\n"
         f"{_build_day_to_date_table(reference_now)}\n"
         "4. importance: 'ưu tiên thấp' / 'không gấp' = 2; default or 'trung bình' = 3; 'ưu tiên cao' or an exam "
@@ -784,7 +793,18 @@ def _build_extraction_instruction(reference_now: datetime) -> str:
         "filler ('mình cần', 'xếp lịch giúp mình', 'nhé').\n"
         "8. intent: QUERY_SCHEDULE for questions about the existing schedule (free slots, totals, lists) - then "
         "tasks is []; RESCHEDULE_TASK when the user becomes busy or asks to move/cancel planned work; "
-        "INSERT_URGENT_TASK for an emergency task that must be inserted now ('khẩn cấp'); otherwise ADD_TASK.\n\n"
+        "INSERT_URGENT_TASK for an emergency task that must be inserted now ('khẩn cấp'); otherwise ADD_TASK.\n"
+        "9. DO-AT vs DEADLINE (most important for dates). A time phrase with 'trước', 'hạn', 'hạn chót', "
+        "'chậm nhất', 'by', 'before', 'due' or a hand-in verb ('nộp', 'submit') is a DEADLINE: set deadline_iso, "
+        "start_iso = null. Any other time phrase says WHEN to do the work: set start_iso AND deadline_iso as a window:\n"
+        "   - a clock time ('lúc 8h', 'từ 8 giờ', '8h sáng', 'at 19:00') with a duration: start_iso = that time, "
+        "deadline_iso = start + duration; without a duration: deadline_iso = 23:00 the same day.\n"
+        "   - 'từ 8h đến 10h': start_iso = 08:00, deadline_iso = 10:00.\n"
+        "   - only a part of the day: sáng = 07:00-12:00, trưa = 11:00-14:00, chiều = 13:00-18:00, "
+        "tối / tonight = 18:00-23:00, đêm = 20:00-23:30.\n"
+        "   - only a day ('vào thứ 4', 'chủ nhật này', 'ngày mai', 'on Saturday'): 07:00-23:00 that day.\n"
+        "   - 'cuối tuần' / 'this weekend': Saturday 07:00 to Sunday 23:00.\n"
+        "   A window that starts before Now starts at Now instead.\n\n"
         "FEW-SHOT EXAMPLES (E_NLU_SCHEMA):\n"
         "- Input: 'Mình cần làm slide thuyết trình Marketing 90 phút trước 17h chiều thứ Năm, ưu tiên cao.'\n"
         "  Output: intent=ADD_TASK; T1(title='Làm slide thuyết trình Marketing', estimated_minutes=90, "
@@ -798,6 +818,12 @@ def _build_extraction_instruction(reference_now: datetime) -> str:
         "- Input: 'doc chuong 4 giao trinh Mang may tinh truoc thu sau nhe'\n"
         "  Output: intent=ADD_TASK; T1(title='Đọc chương 4 giáo trình Mạng máy tính', estimated_minutes=null, "
         f"importance=3, deadline_iso='{friday}T23:59:00').\n"
+        f"- Input: 'thực hành dsa vào thứ 5 trong 2 tiếng từ 8 giờ'\n"
+        f"  Output: intent=ADD_TASK; T1(title='Thực hành DSA', estimated_minutes=120, importance=3, "
+        f"start_iso='{thursday}T08:00:00', deadline_iso='{thursday}T10:00:00', is_splittable=true).\n"
+        f"- Input: 'tối mai học tiếng Anh 1 tiếng'\n"
+        f"  Output: intent=ADD_TASK; T1(title='Học tiếng Anh', estimated_minutes=60, importance=3, "
+        f"start_iso='{tomorrow}T18:00:00', deadline_iso='{tomorrow}T23:00:00', is_splittable=false).\n"
         "- Input: 'Tuần này mình còn trống buổi tối nào không?'\n"
         "  Output: intent=QUERY_SCHEDULE; tasks=[].\n"
         "- Input: 'Finish C++ pointer lab (90 mins, importance 4) by tomorrow at 17:00 and study Calculus.'\n"
@@ -808,6 +834,31 @@ def _build_extraction_instruction(reference_now: datetime) -> str:
         "  Output: intent=ADD_TASK; T1(title='Set up Docker and FastAPI environment', estimated_minutes=90, "
         "importance=4, deadline_iso=null). ('and' inside a course or tool name is part of ONE title.)"
     )
+
+
+def _llm_window_start(
+    start: Optional[datetime], deadline: Optional[datetime], minutes: Optional[int], now: Optional[datetime]
+) -> Optional[datetime]:
+    """Sanity checks on Gemini's start_iso: drop it if it is after the deadline; move a started window to now."""
+    if start is None:
+        return None
+    if deadline is not None and start >= deadline:
+        return None
+    if now is not None and start < now:
+        if deadline is not None and deadline > now:
+            extra = (-now.minute) % 15
+            return now.replace(second=0, microsecond=0) + timedelta(minutes=extra)
+        return None
+    return start
+
+
+SERVER_BUSY_RETRY_SECONDS: float = 1.0
+
+
+def _is_server_busy(exc: BaseException) -> bool:
+    """Gemini's 'model overloaded' answer (HTTP 503 UNAVAILABLE); never a timeout."""
+    text = f"{type(exc).__name__} {exc}"
+    return not _is_timeout(exc) and ("503" in text or "UNAVAILABLE" in text.upper() and "high demand" in text.lower())
 
 
 def _tasks_from_llm_batch(
@@ -836,8 +887,15 @@ def _tasks_from_llm_batch(
 
         cleaned_title = _clean_task_title(item.title.strip(), idx=idx)
         deadline = _parse_iso_safely(item.deadline_iso)
-        requested_start: Optional[datetime] = None
+        # v11 (ADR-008): Gemini's own "do it at" window; the deterministic parser still wins below when
+        # it recognises the phrase, Gemini covers wordings the rules do not know.
+        requested_start: Optional[datetime] = _llm_window_start(
+            _parse_iso_safely(getattr(item, "start_iso", None)), deadline, minutes, reference_now
+        )
+        if requested_start is not None and minutes and (deadline is None or deadline <= requested_start):
+            deadline = requested_start + timedelta(minutes=minutes)
 
+        splittable_hint = True
         # Cross-check with deterministic date/window anchor when the clause count matches
         if idx <= len(rule_tasks):
             rt = rule_tasks[idx - 1]
@@ -845,10 +903,19 @@ def _tasks_from_llm_batch(
                 requested_start = rt.requested_start
                 if rt.deadline is not None:
                     deadline = rt.deadline
-            elif deadline is None and rt.deadline is not None:
-                deadline = rt.deadline
+            else:
+                if requested_start is not None and user_input and _VI_DEADLINE_WORD_RE.search(fold(user_input)):
+                    requested_start = None      # "trước / hạn / nộp ...": a deadline, whatever Gemini said
+                if requested_start is None and rt.deadline is not None:
+                    # v11 live check (T18): Gemini put "trước 23h thứ Tư" on LAST Wednesday. A deadline the
+                    # rules resolved from the weekday table is deterministic; it wins over Gemini's reading.
+                    deadline = rt.deadline
             if minutes is None and rt.estimated_minutes is not None:
                 minutes = rt.estimated_minutes
+            # v11 live benchmark (TC23): Gemini missed "cày liền 8 tiếng" (continuous). The rules only mark a
+            # task non-splittable on an explicit word ("liền", "liên tục", "không chia"), so that signal wins.
+            if not rt.is_splittable:
+                splittable_hint = False
 
         results.append(
             TaskItem(
@@ -859,7 +926,7 @@ def _tasks_from_llm_batch(
                 estimated_minutes=minutes,
                 importance=item.importance,
                 # Same rule as the deterministic parser: <= 60 min is always one sitting.
-                is_splittable=item.is_splittable and not (minutes is not None and 0 < minutes <= 60),
+                is_splittable=item.is_splittable and splittable_hint and not (minutes is not None and 0 < minutes <= 60),
                 dependencies=dependencies,
                 duration_provenance="user_explicit" if minutes is not None else None,
             )
@@ -896,19 +963,25 @@ def parse_request(user_input: str, reference_now: datetime) -> ParseResult:
                 api_key=api_key,
                 http_options=types.HttpOptions(timeout=int(DEFAULT_TIMEOUT_SECONDS * 1000)),
             )
-            response = client.models.generate_content(
-                model=DEFAULT_MODEL,
-                contents=user_input,
-                config=types.GenerateContentConfig(
-                    system_instruction=system_instruction,
-                    response_mime_type="application/json",
-                    response_schema=_ExtractionBatchSchema,
-                    temperature=0.0,
-                ),
+            config = types.GenerateContentConfig(
+                system_instruction=system_instruction,
+                response_mime_type="application/json",
+                response_schema=_ExtractionBatchSchema,
+                temperature=0.0,
             )
+            try:
+                response = client.models.generate_content(model=DEFAULT_MODEL, contents=user_input, config=config)
+            except Exception as busy:  # noqa: BLE001
+                # v11 live check (T20): "503 UNAVAILABLE - high demand" is a momentary refusal, not a slow
+                # answer, so one retry after a short pause is cheap. Timeouts are still never retried (FM04).
+                if not _is_server_busy(busy):
+                    raise
+                time.sleep(SERVER_BUSY_RETRY_SECONDS)
+                response = client.models.generate_content(model=DEFAULT_MODEL, contents=user_input, config=config)
         except Exception as exc:  # noqa: BLE001 - timeout, network, quota, SDK error (FM04)
             intent, tasks = _rule_based_parse(user_input, reference_now)
-            detail = "timeout" if _is_timeout(exc) else f"unavailable ({type(exc).__name__})"
+            message = re.sub(r"AIza[0-9A-Za-z_\-]{10,}", "***", str(exc)).replace(api_key, "***")
+            detail = "timeout" if _is_timeout(exc) else f"unavailable ({type(exc).__name__}: {message[:200]})"
             return ParseResult(intent=intent, tasks=tasks, parser="rules_after_llm_failure", failure_detail=detail)
 
         try:

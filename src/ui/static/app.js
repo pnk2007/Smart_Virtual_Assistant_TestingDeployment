@@ -1120,12 +1120,38 @@ async function cancelPendingClarification() {
   await fetchJson("/api/clarify/cancel", { method: "POST" }).catch(() => null);
 }
 
+const WEEKDAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+// v11 (ADR-008): "where did it go?" - list each new block with its day, and move the calendar to the
+// week of the first one (a task booked next Thursday used to be invisible in the current week).
+function describeBlocks(blocks) {
+  return [...blocks]
+    .sort((a, b) => a.start_time.localeCompare(b.start_time))
+    .map((b) => {
+      const d = new Date(b.start_time);
+      const day = `${WEEKDAY_SHORT[d.getDay()]} ${b.start_time.slice(8, 10)}/${b.start_time.slice(5, 7)}`;
+      return `${day} · ${formatTimeRange(b.start_time, b.end_time)}`;
+    })
+    .join("; ");
+}
+
+function focusWeekOfBlocks(blocks) {
+  if (!blocks.length) return;
+  const first = [...blocks].map((b) => b.start_time).sort()[0];
+  const monday = getCurrentWeekMondayIso(new Date(first));
+  if (monday && monday !== state.weekStart) {
+    state.weekStart = monday;
+  }
+}
+
 function renderContextualCallout(resp) {
   const status = resp.status;
   if (status === "OK") {
     hideContextualCallout();
     const blocks = (resp.schedule_result && resp.schedule_result.scheduled_blocks) || [];
-    const summaryText = resp.message || (blocks.length ? `Scheduled ${blocks.length} session(s) with 0 conflicts.` : "Schedule updated.");
+    const baseText = resp.message || (blocks.length ? `Scheduled ${blocks.length} session(s) with 0 conflicts.` : "Schedule updated.");
+    const summaryText = blocks.length ? `${baseText} → ${describeBlocks(blocks)}` : baseText;
+    focusWeekOfBlocks(blocks);
     appendChatMessage("assistant", summaryText, { tone: "ok", label: "Scheduled" });
     showToast(resp.committed ? "Schedule updated" : summaryText, {
       detail: blocks.length ? `Scheduled ${blocks.length} block(s)` : "",
@@ -1865,6 +1891,8 @@ function renderWeekTimeGrid(days) {
             isCompleted ? "is-completed" : "",
             isPinned ? "is-pinned" : "",
             hasConflict ? "is-overlapping-conflict" : "",
+            // v11: a block under 45 min is too short for "time line + title"; show the title on one line.
+            Number(item.duration_minutes || 0) < 45 ? "is-compact" : "",
           ]
             .filter(Boolean)
             .join(" "),
@@ -1873,6 +1901,7 @@ function renderWeekTimeGrid(days) {
             ...(item.group_id ? { groupId: item.group_id } : {}),
           },
           style: `top: ${Math.round(topPx)}px; height: ${Math.round(heightPx)}px; left: ${leftCalc}; width: ${widthCalc};`,
+          title: `${item.title} · ${formatTimeRange(item.start_time, item.end_time)} (${item.duration_minutes}m)`,
         },
         el(
           "div",

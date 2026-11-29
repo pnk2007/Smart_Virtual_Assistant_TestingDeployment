@@ -472,6 +472,7 @@ def summarise_response(response) -> Optional[dict]:
         "intent": response.intent, "message": response.message, "missing_fields": response.missing_fields,
         "validation_errors": response.validation_errors, "fallback_mode_active": response.fallback_mode_active,
         "open_manual_form": response.open_manual_form, "parser_used": response.parser_used,
+        "llm_failure_detail": getattr(response, "llm_failure_detail", None),
         "committed": response.committed, "query_filter": response.query_filter,
         "overload_resolution": response.overload_resolution, "preempted_task_ids": response.preempted_task_ids,
         "rescheduled_task_ids": response.rescheduled_task_ids, "blocked_interval": response.blocked_interval,
@@ -642,6 +643,11 @@ def render_markdown(report: dict) -> str:
         "| Metric | Result | Target | Basis |", "| :--- | ---: | :---: | :--- |",
     ]
     out += [f"| {a} | {b} | {c} | {d} |" for a, b, c, d in rows]
+    fallbacks = [(r["case_id"], (r["actual"] or {}).get("llm_failure_detail")) for r in report["cases"]
+                 if (r["actual"] or {}).get("llm_failure_detail")]
+    if fallbacks:
+        out += ["", "## Why Gemini fell back (live runs)", "", "| Case | Reason |", "| :--- | :--- |"]
+        out += [f"| {cid} | {str(reason).replace('|', '/')} |" for cid, reason in fallbacks]
     out += ["", "## Error taxonomy of failed cases", "", "| Class | Count | Cases | Meaning |", "| :--- | ---: | :--- | :--- |"]
     for label, info in m["error_taxonomy"].items():
         out.append(f"| `{label}` | {info['count']} | {', '.join(info['cases'])} | {info['meaning']} |")

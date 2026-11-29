@@ -53,6 +53,18 @@ PERIOD_DEFAULT_TIME: dict[str, tuple[int, int]] = {
     "dem": (23, 59),
 }
 DEFAULT_IMPORTANCE: int = 3
+
+# "Do it AT this time" windows (v11, ADR-008). When the user names a day / part of the day / clock
+# time WITHOUT a deadline word ("trước", "hạn"...), the work is done inside that window, not merely
+# before it: "tối mai" = tomorrow 18:00-23:00, "vào thứ 4" = Wednesday 07:00-23:00.
+DO_AT_DAY_WINDOW: tuple[tuple[int, int], tuple[int, int]] = ((7, 0), (23, 0))
+DO_AT_PERIOD_WINDOW: dict[str, tuple[tuple[int, int], tuple[int, int]]] = {
+    "sang": ((7, 0), (12, 0)),
+    "trua": ((11, 0), (14, 0)),
+    "chieu": ((13, 0), (18, 0)),
+    "toi": ((18, 0), (23, 0)),
+    "dem": ((20, 0), (23, 30)),
+}
 # Tasks of at most one hour are done in one sitting (one solver session is >= 60 min anyway).
 UNSPLITTABLE_MAX_MINUTES: int = 60
 
@@ -207,7 +219,7 @@ _DAY_WORD_BEFORE_RE = re.compile(
 _DATE_RE = re.compile(r"(?<![\d/])(\d{1,2})\s*/\s*(\d{1,2})(?:\s*/\s*(\d{2,4}))?(?![\d/])")
 _DATE_WORDS_RE = re.compile(r"\bngay\s+(\d{1,2})\s+thang\s+(\d{1,2})(?:\s+nam\s+(\d{4}))?\b")
 _WEEKDAY_RE = re.compile(
-    r"(?<!theo )\bthu\s*(hai|ba|tu|nam|sau|bay|[2-7](?!\s*(?:tieng|gio|h|phut|lan|cau|bai|\d)))\b"
+    r"(?<!theo )\bthu\s*(hai|ba|tu|nam|sau|bay|[2-7](?!\s*(?:(?:tieng|gio|h|phut|lan|cau|bai)\b|\d)))\b"
     r"|\b(chu\s*nhat|cn)\b"
 )
 _RELATIVE_RE = re.compile(
@@ -215,6 +227,8 @@ _RELATIVE_RE = re.compile(
 )
 _BARE_TOMORROW_RE = re.compile(r"\b(?:truoc|vao|han|den|cho|het)\s+(mai)\b")
 _QUALIFIER_RE = re.compile(r"\btuan\s+(nay|sau|toi)\b")
+# "chủ nhật này", "thứ 4 này": "này" right after a weekday = this week (masked from the title).
+_WEEKDAY_THIS_RE = re.compile(r"(?:\bthu\s*(?:hai|ba|tu|nam|sau|bay|[2-7])|\bchu\s*nhat)\s+(nay)\b")
 _PERIOD_RE = re.compile(r"\b(sang|trua|chieu|toi|dem)\b")
 
 _TIME_GLUE_BEFORE_RE = re.compile(
@@ -253,8 +267,8 @@ def _is_clock(folded: str, m: re.Match) -> bool:
         return True                                    # 8h tối, 12h trưa
     if _DAY_WORD_BEFORE_RE.search(before):
         return True                                    # tối mai 9h, thứ Sáu 14h
-    if re.search(r"\btu\s*$", before) and re.match(r"\s*(?:den|toi)\s+\d", folded[m.end():m.end() + 12]):
-        return True                                    # từ 7h đến 9h: the start of a window
+    if re.search(r"\btu\s*$", before):
+        return True                                    # từ 7h (đến 9h): the start of a window
     return bool(_CLOCK_PREP_BEFORE_RE.search(before))  # trước 23h, hạn 12h
 
 
@@ -327,6 +341,8 @@ def _find_day_tokens(folded: str, start: int, end: int, now: datetime) -> list[_
         tokens.append(_Token("weekday", m.start(), m.end(), idx))
     for m in _QUALIFIER_RE.finditer(window, start):
         tokens.append(_Token("qual", m.start(), m.end(), "this" if m.group(1) == "nay" else "next"))
+    for m in _WEEKDAY_THIS_RE.finditer(window, start):
+        tokens.append(_Token("qual", m.start(1), m.end(1), "this"))
     return tokens
 
 
@@ -414,6 +430,81 @@ def _resolve_deadline(tokens: list[_Token], folded: str, now: datetime) -> Optio
 
 
 _WINDOW_END_PREP_RE = re.compile(r"\b(?:den|toi|cho den)\s*$")
+# Words that make a time phrase a DEADLINE ("trước thứ 4", "hạn 17h", "chậm nhất tối mai"). Handing
+# work in ("nộp bài lúc 9h tối mai") is also a deadline: the time is when it is due, not when to work.
+_DEADLINE_WORD_RE = re.compile(
+    r"\b(?:truoc|han|han chot|deadline|tre nhat|cham nhat|cho den|den truoc|before|due|by"
+    r"|nop|submit|hand in|turn in)\b"
+)
+_CUOI_TUAN_RE = re.compile(r"\bcuoi\s+tuan\b")
+
+
+def _ceil_15(dt: datetime) -> datetime:
+    dt = dt.replace(second=0, microsecond=0)
+    extra = (-dt.minute) % 15
+    return dt + timedelta(minutes=extra)
+
+
+def _do_at_window(
+    tokens: list[_Token], folded: str, now: datetime, minutes: Optional[int]
+) -> Optional[tuple[datetime, datetime]]:
+    """
+    "Do it AT this time" (v11, ADR-008): returns (requested_start, deadline) for a time phrase with no
+    deadline word. A clock time ("từ 8 giờ", "lúc 19h", "8h sáng") fixes the start: with a known
+    duration the window is exactly [start, start + duration] (pinned, like "từ 8h đến 10h"),
+    otherwise [start, 23:00]. A part of the day ("tối mai") or a day ("vào thứ 4", "cuối tuần")
+    gives a soft window; the solver places the work anywhere inside it. Windows never start in the past.
+    """
+    clocks = [t for t in tokens if t.kind == "clock"]
+    days = [t for t in tokens if t.kind in ("date", "rel", "weekday")]
+    if not (clocks or days):
+        return None
+
+    periods = [t.value for t in tokens if t.kind == "period"] + [t.period for t in tokens if t.kind == "rel" and t.period]
+    period = periods[0] if periods else None
+
+    def at(day: date, hm: tuple[int, int]) -> datetime:
+        return datetime(day.year, day.month, day.day, hm[0], hm[1])
+
+    weekend = bool(_CUOI_TUAN_RE.search(folded)) and not clocks and not any(t.kind == "weekday" for t in days)
+
+    # The day: resolved like a deadline but without the clock, so "thứ 4" said on Wednesday evening
+    # still means today only while the window is open.
+    day_tokens = [t for t in tokens if t.kind != "clock"]
+    if days:
+        probe = _resolve_deadline(day_tokens, folded, now)
+        if probe is None:
+            return None
+        day = probe.date()
+    else:
+        day = now.date()
+
+    if clocks:
+        hour, minute = clocks[0].value
+        hour = _apply_period(hour, period)
+        start = at(day, (hour % 24, minute))
+        if not days and start <= now:          # "lúc 8h" said at 15:00 -> tomorrow 08:00
+            start += timedelta(days=1)
+        if minutes and minutes > 0:
+            return start, start + timedelta(minutes=minutes)
+        end = at(start.date(), DO_AT_DAY_WINDOW[1])
+        return (start, end) if end > start else (start, start + timedelta(hours=1))
+
+    if weekend:
+        saturday = now.date() + timedelta(days=(5 - now.weekday()) % 7) if now.weekday() != 6 else now.date()
+        sunday = saturday + timedelta(days=1) if saturday.weekday() == 5 else saturday
+        start, end = at(saturday, DO_AT_DAY_WINDOW[0]), at(sunday, DO_AT_DAY_WINDOW[1])
+    elif period in DO_AT_PERIOD_WINDOW:
+        lo, hi = DO_AT_PERIOD_WINDOW[period]
+        start, end = at(day, lo), at(day, hi)
+    else:
+        start, end = at(day, DO_AT_DAY_WINDOW[0]), at(day, DO_AT_DAY_WINDOW[1])
+
+    if start < now:
+        start = _ceil_15(now)                   # "tối nay" said at 19:10 -> from 19:15
+    if start >= end:
+        return None                             # the window is already over: keep the deadline reading
+    return start, end
 
 
 def _window_from_tokens(tokens: list[_Token], folded: str, now: datetime) -> Optional[tuple[datetime, datetime]]:
@@ -686,6 +777,12 @@ def _parse_segment(src: str, folded: str, seg: _Segment, now: datetime) -> _Pars
     requested_start = window[0] if window else None
     if window and minutes is None:
         minutes = int((window[1] - window[0]).total_seconds() // 60)   # "từ 8h đến 10h" = 120 min
+    if window:
+        deadline = window[1]
+    elif time_tokens and not _DEADLINE_WORD_RE.search(folded[s:e]):
+        do_at = _do_at_window(time_tokens, folded[:e], now, minutes)    # "vào thứ 4 từ 8 giờ", "tối mai"
+        if do_at:
+            requested_start, deadline = do_at
     for t in time_tokens:
         glue = _TIME_GLUE_BEFORE_RE.search(folded[s:t.start])
         masked.append((s + glue.start() if glue else t.start, t.end))
@@ -833,7 +930,10 @@ def parse_vietnamese_request(user_input: str, reference_now: datetime) -> Parsed
 
     # "Header: item list" -> the header carries shared deadline / priority ("2 việc ưu tiên cao: ...").
     body_start, preamble = 0, None
-    colon = folded.find(":")
+    # A clock time ("19:00") is not a header colon (v11 fix: "làm bài vào 19:00 thứ 5" lost its title).
+    header = next((m for m in re.finditer(r":", folded)
+                   if not re.match(r"\d:\d{2}", folded[max(0, m.start() - 1):m.start() + 3])), None)
+    colon = header.start() if header else -1
     if colon != -1 and _find_durations(folded, colon + 1):
         preamble = _Segment(0, colon)
         body_start = colon + 1

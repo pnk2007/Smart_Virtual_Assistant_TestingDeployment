@@ -72,6 +72,7 @@ export const ERROR_LABELS = {
   WARN_LLM_SCHEMA_FALLBACK_TO_FORM: "Gemini trả kết quả sai định dạng, hãy kiểm tra trong biểu mẫu.",
   SECURITY_HARMFUL_CONTENT: "Yêu cầu bị chặn do vi phạm chính sách an toàn.",
   ERR_GIBBERISH_INPUT: "Không nhận diện được công việc hợp lệ từ chuỗi ký tự này.",
+  ERR_MISSING_TASK_TITLE: "Yêu cầu chỉ có thời gian, chưa có tên công việc cần xếp.",
   ERR_NON_SCHEDULING_QUESTION: "Trợ lý chỉ hỗ trợ quản lý lịch và công việc cá nhân.",
   ERR_DUPLICATE_TASK: "Công việc này đã có trong lịch của bạn.",
   ERR_TASK_NOT_FOUND: "Không tìm thấy công việc phù hợp trong lịch để xóa.",

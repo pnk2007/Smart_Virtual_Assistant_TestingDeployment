@@ -1,0 +1,274 @@
+{
+  "description": "Time-expression regression set (v11). 'do_at' = the user says WHEN to do the work (vào / sáng mai / từ 8h / on Monday at 19:00); 'deadline' = the user says by when it must be done (trước / hạn). Windows are [start, end] the produced blocks must fall inside; 'exact' means the block must be exactly that window. Sentences 19-23 are the inputs from the team's live test report (2026-11-27).",
+  "reference_now": "2026-11-27T15:00:00",
+  "reference_note": "Friday 27/11/2026 15:00, the afternoon the team ran its live test. Wed = 02/12, Sat = 28/11, Sun = 29/11, Mon = 30/11.",
+  "cases": [
+    {
+      "id": "T01",
+      "input": "thực hành dsa vào thứ 4 trong 2 tiếng từ 8 giờ",
+      "mode": "do_at",
+      "title": "Thực hành dsa",
+      "minutes": 120,
+      "window": [
+        "2026-12-02T08:00",
+        "2026-12-02T10:00"
+      ],
+      "exact": true
+    },
+    {
+      "id": "T02",
+      "input": "thứ 4 lúc 8h làm lab dsa 2 tiếng",
+      "mode": "do_at",
+      "title": "Làm lab dsa",
+      "minutes": 120,
+      "window": [
+        "2026-12-02T08:00",
+        "2026-12-02T10:00"
+      ],
+      "exact": true
+    },
+    {
+      "id": "T03",
+      "input": "8h sáng thứ 4 học nhóm 2 tiếng",
+      "mode": "do_at",
+      "title": "Học nhóm",
+      "minutes": 120,
+      "window": [
+        "2026-12-02T08:00",
+        "2026-12-02T10:00"
+      ],
+      "exact": true
+    },
+    {
+      "id": "T04",
+      "input": "học tiếng anh 1 tiếng vào tối mai",
+      "mode": "do_at",
+      "title": "Học tiếng anh",
+      "minutes": 60,
+      "window": [
+        "2026-11-28T18:00",
+        "2026-11-28T23:00"
+      ]
+    },
+    {
+      "id": "T05",
+      "input": "sáng mai ôn giải tích 2 tiếng",
+      "mode": "do_at",
+      "title": "Ôn giải tích",
+      "minutes": 120,
+      "window": [
+        "2026-11-28T07:00",
+        "2026-11-28T12:00"
+      ]
+    },
+    {
+      "id": "T06",
+      "input": "ôn giải tích 2 tiếng vào cuối tuần",
+      "mode": "do_at",
+      "title": "Ôn giải tích",
+      "minutes": 120,
+      "window": [
+        "2026-11-28T07:00",
+        "2026-11-29T23:00"
+      ]
+    },
+    {
+      "id": "T07",
+      "input": "chủ nhật này ôn giải tích 2 tiếng",
+      "mode": "do_at",
+      "title": "Ôn giải tích",
+      "minutes": 120,
+      "window": [
+        "2026-11-29T07:00",
+        "2026-11-29T23:00"
+      ]
+    },
+    {
+      "id": "T08",
+      "input": "vào thứ 2 tuần sau đọc slide mạng máy tính 90 phút",
+      "mode": "do_at",
+      "title": "Đọc slide mạng máy tính",
+      "minutes": 90,
+      "window": [
+        "2026-11-30T07:00",
+        "2026-11-30T23:00"
+      ]
+    },
+    {
+      "id": "T09",
+      "input": "tối nay làm bài tập OOP 1 tiếng 30 phút",
+      "mode": "do_at",
+      "title": "Làm bài tập OOP",
+      "minutes": 90,
+      "window": [
+        "2026-11-27T18:00",
+        "2026-11-27T23:00"
+      ]
+    },
+    {
+      "id": "T10",
+      "input": "chiều thứ 3 tuần sau làm đồ án 3 tiếng",
+      "mode": "do_at",
+      "title": "Làm đồ án",
+      "minutes": 180,
+      "window": [
+        "2026-12-01T13:00",
+        "2026-12-01T18:00"
+      ]
+    },
+    {
+      "id": "T11",
+      "input": "thứ 4 từ 8h đến 10h thực hành dsa",
+      "mode": "do_at",
+      "title": "Thực hành dsa",
+      "minutes": 120,
+      "window": [
+        "2026-12-02T08:00",
+        "2026-12-02T10:00"
+      ],
+      "exact": true
+    },
+    {
+      "id": "T12",
+      "input": "lúc 19h tối nay đọc sách 1 tiếng",
+      "mode": "do_at",
+      "title": "Đọc sách",
+      "minutes": 60,
+      "window": [
+        "2026-11-27T19:00",
+        "2026-11-27T20:00"
+      ],
+      "exact": true
+    },
+    {
+      "id": "T13",
+      "input": "7h tối mai ôn từ vựng tiếng Anh 45 phút",
+      "mode": "do_at",
+      "title": "Ôn từ vựng tiếng Anh",
+      "minutes": 45,
+      "window": [
+        "2026-11-28T19:00",
+        "2026-11-28T19:45"
+      ],
+      "exact": true
+    },
+    {
+      "id": "T14",
+      "input": "thứ 6 tuần sau ôn thi cuối kỳ 3 tiếng",
+      "mode": "do_at",
+      "title": "Ôn thi cuối kỳ",
+      "minutes": 180,
+      "window": [
+        "2026-12-04T07:00",
+        "2026-12-04T23:00"
+      ]
+    },
+    {
+      "id": "T15",
+      "input": "hôm nay 20h họp nhóm đồ án 1 tiếng",
+      "mode": "do_at",
+      "title": "Họp nhóm đồ án",
+      "minutes": 60,
+      "window": [
+        "2026-11-27T20:00",
+        "2026-11-27T21:00"
+      ],
+      "exact": true
+    },
+    {
+      "id": "T16",
+      "input": "ngày 3/12 lúc 16h làm bài tập lớn 2 tiếng",
+      "mode": "do_at",
+      "title": "Làm bài tập lớn",
+      "minutes": 120,
+      "window": [
+        "2026-12-03T16:00",
+        "2026-12-03T18:00"
+      ],
+      "exact": true
+    },
+    {
+      "id": "T17",
+      "input": "làm bài tập OOP 2 tiếng trước thứ 4",
+      "mode": "deadline",
+      "title": "Làm bài tập OOP",
+      "minutes": 120,
+      "deadline": "2026-12-02T23:59"
+    },
+    {
+      "id": "T18",
+      "input": "Làm lab OOP 2 tiếng trước 23h thứ Tư",
+      "mode": "deadline",
+      "title": "Làm lab OOP",
+      "minutes": 120,
+      "deadline": "2026-12-02T23:00"
+    },
+    {
+      "id": "T19",
+      "input": "add read a book tonight",
+      "mode": "do_at",
+      "title": "Read a book",
+      "window": [
+        "2026-11-27T18:00",
+        "2026-11-27T23:00"
+      ]
+    },
+    {
+      "id": "T20",
+      "input": "add reading books on monday night next week at 19:00 for 1.5 hours",
+      "mode": "do_at",
+      "title": "Reading books",
+      "minutes": 90,
+      "window": [
+        "2026-11-30T19:00",
+        "2026-11-30T20:30"
+      ],
+      "exact": true
+    },
+    {
+      "id": "T21",
+      "input": "Practice DSA on Wednesday at 8am for 2 hours",
+      "mode": "do_at",
+      "title": "Practice DSA",
+      "minutes": 120,
+      "window": [
+        "2026-12-02T08:00",
+        "2026-12-02T10:00"
+      ],
+      "exact": true
+    },
+    {
+      "id": "T22",
+      "input": "add reading book on this saturday",
+      "mode": "do_at",
+      "title": "Reading book",
+      "window": [
+        "2026-11-28T07:00",
+        "2026-11-28T23:00"
+      ]
+    },
+    {
+      "id": "T23",
+      "input": "add doing OOP homework tonight",
+      "mode": "do_at",
+      "title": "OOP homework",
+      "window": [
+        "2026-11-27T18:00",
+        "2026-11-27T23:00"
+      ]
+    },
+    {
+      "id": "T24",
+      "input": "làm bài tập giải tích vào 19:00 thứ 5 trong 2 tiếng",
+      "mode": "do_at",
+      "title": "Làm bài tập giải tích",
+      "minutes": 120,
+      "window": [
+        "2026-12-03T19:00",
+        "2026-12-03T21:00"
+      ],
+      "exact": true,
+      "note": "user report 28/11: '19:00' was taken as a 'header:' colon, the title became '00'"
+    }
+  ]
+}

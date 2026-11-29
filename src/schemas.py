@@ -214,6 +214,9 @@ class OrchestratorResponse(BaseModel):
     # llm_schema_failure | none (no LLM needed: queries, clarification answers). Lets the
     # evaluation report how many cases the LLM really handled.
     parser_used: Optional[str] = None
+    # v11 (ADR-008): why the Gemini call fell back to the rules (exception class + short message,
+    # never the API key), so a live evaluation shows the real cause instead of one generic warning.
+    llm_failure_detail: Optional[str] = None
     # ---- Step 5 (ADR-005) ----
     committed: bool = False                                   # True only when the store was changed
     draft_id: Optional[str] = None                            # UC06: send the answer with this id

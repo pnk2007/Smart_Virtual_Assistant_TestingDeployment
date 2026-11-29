@@ -387,6 +387,18 @@ Evaluates `evaluation/benchmark_cases_en.json` (`TC_01`–`TC_30`):
 python3 -m evaluation.run_eval --offline --output evaluation/results/v2_improved.json
 ```
 
+### 7.3 Time Expressions and Live Gemini Checks (v11, ADR-008)
+`tests/data/time_expressions.json` holds 23 sentences that say *when* to do the work ("vào thứ 4 từ 8 giờ",
+"tối mai", "cuối tuần", "on Monday night next week at 19:00") or *by when* ("trước thứ 4"). They run offline in
+`tests/test_time_expressions.py`. With a Gemini key in `.env`:
+
+```bash
+# The time set against the real Gemini API (about 25-50 requests); prints the real reason of every fallback
+python evaluation/live_time_check.py
+# The Vietnamese benchmark against Gemini; the report lists "Why Gemini fell back" per case
+python evaluation/evaluate.py --tag v3_live --mode live --delay 10
+```
+
 ---
 
 ## 8. Troubleshooting Guide

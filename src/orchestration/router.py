@@ -21,6 +21,8 @@ written to the store when the response says `committed=True`.
 
 from __future__ import annotations
 
+import re
+
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -86,6 +88,8 @@ WARN_LLM_SCHEMA_FALLBACK_TO_FORM: str = "WARN_LLM_SCHEMA_FALLBACK_TO_FORM"
 ERR_DATA_SOURCE_UNAVAILABLE: str = "ERR_DATA_SOURCE_UNAVAILABLE"
 ERR_SOLVER_FAILURE: str = "ERR_SOLVER_FAILURE"
 ERR_CYCLIC_DEPENDENCY: str = "ERR_CYCLIC_DEPENDENCY"
+ERR_MISSING_TASK_TITLE: str = "ERR_MISSING_TASK_TITLE"
+_PLACEHOLDER_TITLE_RE = re.compile(r"^(?:task|c[oô]ng vi[eệ]c)\s+\d+$", re.IGNORECASE)
 ERR_DRAFT_NOT_FOUND: str = "ERR_DRAFT_NOT_FOUND"
 ERR_PROPOSAL_NOT_FOUND: str = "ERR_PROPOSAL_NOT_FOUND"
 ERR_PROPOSAL_OUTDATED: str = "ERR_PROPOSAL_OUTDATED"
@@ -174,7 +178,7 @@ def process_request(
     now = reference_now
     window_end = now + timedelta(days=PLANNING_HORIZON_DAYS)
     retrieval_engine = RetrievalEngine(calendar_path=calendar_path, templates_path=templates_path)
-    state: dict = {"intent": None, "fallback": False, "warning": None, "parser": None}
+    state: dict = {"intent": None, "fallback": False, "warning": None, "parser": None, "llm_detail": None}
 
     def respond(route: str, status: str, message: str, **fields) -> OrchestratorResponse:
         if state["warning"] and fields.get("error_code") is None:
@@ -186,6 +190,7 @@ def process_request(
             intent=fields.pop("intent", state["intent"]),
             fallback_mode_active=state["fallback"],
             parser_used=fields.pop("parser_used", state["parser"]),
+            llm_failure_detail=fields.pop("llm_failure_detail", state["llm_detail"]),
             **fields,
         )
 
@@ -298,7 +303,8 @@ def process_request(
             WARN_LLM_FALLBACK_TRIGGERED,
         )
 
-    state.update(intent=parsed.intent, fallback=parsed.fallback_mode_active, parser=parsed.parser)
+    state.update(intent=parsed.intent, fallback=parsed.fallback_mode_active, parser=parsed.parser,
+                 llm_detail=parsed.failure_detail)
     extracted_tasks = [t for t in (parsed.tasks or []) if t.title and t.title.strip()]
 
     if parsed.parser == "llm_schema_failure":
@@ -313,6 +319,21 @@ def process_request(
 
     if parsed.intent == "QUERY_SCHEDULE":
         return guarded(_answer_query, user_input, now, store, hard_slots, respond)
+
+    # v11 (ADR-008): a request that names only a time / duration ("tonight 7pm, 90 minutes") has no task.
+    # The parsers then invent "Task 1" / "Công việc 1"; never schedule such a placeholder - ask for the task.
+    if (
+        not draft_id
+        and parsed.intent in ("ADD_TASK", "INSERT_URGENT_TASK")
+        and extracted_tasks
+        and all(_PLACEHOLDER_TITLE_RE.match(t.title.strip()) for t in extracted_tasks)
+    ):
+        return respond(
+            "REJECT_INVALID_INPUT", "REJECTED",
+            "Mình chưa thấy tên công việc. Bạn ghi rõ việc cần làm nhé, ví dụ 'Đọc sách tối nay 19h, 90 phút'. / "
+            "Which task should I schedule? Please name it, e.g. 'Read a book tonight at 7pm for 90 minutes'.",
+            error_code=ERR_MISSING_TASK_TITLE, extracted_tasks=extracted_tasks,
+        )
 
     # -----------------------------------------------------------------
     # Step 2b (UC08): the user reports a time when they are busy.
