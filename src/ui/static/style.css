@@ -147,7 +147,8 @@
   box-sizing: border-box;
 }
 
-[hidden] {
+[hidden],
+.hidden {
   display: none !important;
 }
 
@@ -3268,13 +3269,17 @@ h1, h2, h3, p {
    PART 3.2: WHOLE MONTH BOARD VIEW (7-COLUMN CALENDAR MATRIX)
    ========================================================================= */
 
-.gcal-month-container {
+.gcal-month-container,
+.month-matrix-container {
   display: flex;
   flex-direction: column;
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-md);
   background: var(--bg-sidebar);
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
+  max-height: calc(100vh - 210px);
+  position: relative;
 }
 
 .month-weekdays-header {
@@ -3282,6 +3287,10 @@ h1, h2, h3, p {
   grid-template-columns: repeat(7, minmax(0, 1fr));
   background: var(--bg-card);
   border-bottom: 1px solid var(--border-hairline);
+  position: sticky;
+  top: 0;
+  z-index: 15;
+  backdrop-filter: blur(12px) saturate(180%);
 }
 
 .month-weekday-cell {
@@ -3301,7 +3310,8 @@ h1, h2, h3, p {
 .month-matrix-grid {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  grid-auto-rows: minmax(108px, auto);
+  grid-auto-rows: minmax(108px, 1fr);
+  flex: 1;
 }
 
 .month-day-cell {
@@ -3312,6 +3322,7 @@ h1, h2, h3, p {
   flex-direction: column;
   gap: 4px;
   cursor: pointer;
+  min-width: 0;
   transition: background-color 150ms ease;
 }
 
@@ -3346,17 +3357,37 @@ h1, h2, h3, p {
   color: var(--text-secondary);
 }
 
+.month-day-num {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 1px 6px;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.month-day-num:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
 .month-day-cell.is-today .month-day-num {
   background: var(--accent-blue);
   color: #FFFFFF;
-  padding: 1px 6px;
+  padding: 1px 7px;
   border-radius: 999px;
+  font-weight: 700;
+}
+
+.month-day-count-badge {
+  font-size: 10px;
+  color: var(--text-faint);
 }
 
 .month-pills-list {
   display: flex;
   flex-direction: column;
   gap: 3px;
+  min-width: 0;
 }
 
 .month-task-pill {
@@ -3368,6 +3399,13 @@ h1, h2, h3, p {
   overflow: hidden;
   text-overflow: ellipsis;
   border-left: 2.5px solid var(--block-study-accent);
+  background: var(--block-study-bg);
+  color: var(--block-study-text);
+  cursor: pointer;
+}
+
+.month-task-pill.cat-study {
+  border-left-color: var(--block-study-accent);
   background: var(--block-study-bg);
   color: var(--block-study-text);
 }
@@ -3390,16 +3428,65 @@ h1, h2, h3, p {
   color: var(--block-fixed-text);
 }
 
+.month-task-pill.is-completed {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+
 .month-more-btn {
   border: none;
-  background: transparent;
+  background: rgba(82, 156, 202, 0.12);
   color: var(--accent-blue);
   font-family: inherit;
   font-size: 10.5px;
   font-weight: 600;
   text-align: left;
-  padding: 1px 4px;
+  padding: 2px 6px;
+  border-radius: 4px;
   cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.month-more-btn:hover {
+  background: rgba(82, 156, 202, 0.22);
+}
+
+.month-day-popover {
+  position: fixed;
+  z-index: 980;
+  width: 270px;
+  max-height: 320px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-popover);
+  backdrop-filter: blur(18px) saturate(180%);
+  animation: popoverFadeIn 150ms var(--ease-spring) both;
+}
+
+.month-day-popover-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.month-day-popover-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.month-day-popover-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  overflow-y: auto;
 }
 
 /* =========================================================================

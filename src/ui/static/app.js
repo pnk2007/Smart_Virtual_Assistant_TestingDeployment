@@ -3201,6 +3201,125 @@ function moveClamp(v, lo, hi) {
 // PART 3.2: WHOLE MONTH BOARD VIEW (7-COLUMN CALENDAR MATRIX)
 // =====================================================================
 
+function syncCalendarViewContainers() {
+  const currentView = state.viewMode === "grid" ? "week" : state.viewMode;
+  const gridViewEl = $("#grid-view");
+  const monthViewEl = $("#month-view");
+  const agendaViewEl = $("#agenda-view");
+
+  const isWeek = currentView === "week";
+  const isMonth = currentView === "month";
+  const isAgenda = currentView === "agenda";
+
+  if (gridViewEl) {
+    gridViewEl.hidden = !isWeek;
+    gridViewEl.classList.toggle("hidden", !isWeek);
+    gridViewEl.style.display = isWeek ? "flex" : "none";
+  }
+  if (monthViewEl) {
+    monthViewEl.hidden = !isMonth;
+    monthViewEl.classList.toggle("hidden", !isMonth);
+    monthViewEl.style.display = isMonth ? "flex" : "none";
+  }
+  if (agendaViewEl) {
+    agendaViewEl.hidden = !isAgenda;
+    agendaViewEl.classList.toggle("hidden", !isAgenda);
+    agendaViewEl.style.display = isAgenda ? "flex" : "none";
+  }
+}
+
+function closeMonthDayPopover() {
+  const existing = $("#month-day-overflow-popover");
+  if (existing) existing.remove();
+}
+
+function openMonthDayPopover(dateKey, items, anchorBtn) {
+  closeMonthDayPopover();
+  closeContextMenu();
+  closeBlockPopover(true);
+  closeQuickCreatePopover();
+
+  const dObj = new Date(dateKey + "T00:00:00");
+  const jsDay = dObj.getDay();
+  const dayName = DAY_NAMES[jsDay === 0 ? 6 : jsDay - 1];
+
+  const listEl = el("div", { class: "month-day-popover-list" });
+  for (const item of items) {
+    const isSched = item.kind === "scheduled";
+    const isCompleted = isSched && state.completedBlockIds.has(item.block_id);
+    const pill = el(
+      "div",
+      {
+        class: `month-task-pill ${item.catInfo.cardClass}${isCompleted ? " is-completed" : ""}`,
+        title: `${formatTimeRange(item.start_time, item.end_time)} · ${item.title} (Right-click for options)`,
+        dataset: isSched ? { blockId: item.block_id } : { eventId: item.event_id || "" },
+        onclick: (e) => {
+          e.stopPropagation();
+          closeMonthDayPopover();
+          openBlockPopover(item, anchorBtn, e);
+        },
+        oncontextmenu: (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          closeMonthDayPopover();
+          openContextMenu({
+            clientX: e.clientX,
+            clientY: e.clientY,
+            type: isSched ? "scheduled" : "fixed",
+            payload: item,
+          });
+        },
+      },
+      `${item.start_time.slice(11, 16)} ${item.title}`,
+    );
+    listEl.append(pill);
+  }
+
+  const pop = el(
+    "div",
+    {
+      id: "month-day-overflow-popover",
+      class: "month-day-popover",
+      role: "dialog",
+      "aria-label": `Events on ${dateKey}`,
+      onclick: (e) => e.stopPropagation(),
+    },
+    el(
+      "div",
+      { class: "month-day-popover-header" },
+      el("span", { class: "month-day-popover-title" }, `${dayName} · ${dateKey} (${items.length})`),
+      el(
+        "button",
+        {
+          type: "button",
+          class: "icon-close-btn",
+          "aria-label": "Close",
+          onclick: (e) => {
+            e.stopPropagation();
+            closeMonthDayPopover();
+          },
+        },
+        "×",
+      ),
+    ),
+    listEl,
+  );
+
+  document.body.appendChild(pop);
+  const rect = anchorBtn.getBoundingClientRect();
+  const popRect = pop.getBoundingClientRect();
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+
+  let left = Math.max(12, Math.min(rect.left, vw - popRect.width - 12));
+  let top = rect.bottom + 6;
+  if (top + popRect.height > vh - 12) {
+    top = Math.max(12, rect.top - popRect.height - 6);
+  }
+  pop.style.left = `${Math.round(left)}px`;
+  pop.style.top = `${Math.round(top)}px`;
+}
+
 async function loadMonthSchedule() {
   const { year, month } = state.monthYear;
   const refNow = effectiveReferenceNow();
@@ -3212,6 +3331,7 @@ async function loadMonthSchedule() {
 }
 
 function renderMonthBoard() {
+  closeMonthDayPopover();
   const host = clearNode($("#month-view"));
   if (!host || !state.monthData) return;
 
@@ -3361,20 +3481,24 @@ function renderMonthBoard() {
     const pillsContainer = el("div", { class: "month-pills-list" });
     for (const item of visibleItems) {
       const isSched = item.kind === "scheduled";
+      const isCompleted = isSched && state.completedBlockIds.has(item.block_id);
       const pill = el(
         "div",
         {
-          class: `month-task-pill ${item.catInfo.cardClass}`,
+          class: `month-task-pill ${item.catInfo.cardClass}${isCompleted ? " is-completed" : ""}`,
           title: `${formatTimeRange(item.start_time, item.end_time)} · ${item.title} (Right-click for options)`,
           draggable: isSched ? "true" : "false",
+          dataset: isSched ? { blockId: item.block_id } : { eventId: item.event_id || "" },
           onclick: (e) => {
             e.stopPropagation();
             closeContextMenu();
+            closeMonthDayPopover();
             openBlockPopover(item, e.currentTarget, e);
           },
           oncontextmenu: (e) => {
             e.preventDefault();
             e.stopPropagation();
+            closeMonthDayPopover();
             openContextMenu({
               clientX: e.clientX,
               clientY: e.clientY,
@@ -3414,14 +3538,18 @@ function renderMonthBoard() {
             class: "month-more-btn",
             onclick: (e) => {
               e.stopPropagation();
-              state.expandedMonthDates.add(dateKey);
-              renderMonthBoard();
+              openMonthDayPopover(dateKey, items, e.currentTarget);
             },
           },
           `+${overflowCount} more`,
         ),
       );
     }
+
+    const dObj = new Date(dateKey + "T00:00:00");
+    const jsDay = dObj.getDay();
+    const dayShort = DAY_NAMES[jsDay === 0 ? 6 : jsDay - 1];
+    const dayBadgeText = isToday ? `${dayShort} ${dateKey.slice(5, 10)}` : dateKey.slice(8, 10);
 
     const cell = el(
       "div",
@@ -3437,6 +3565,7 @@ function renderMonthBoard() {
         oncontextmenu: (e) => {
           e.preventDefault();
           e.stopPropagation();
+          closeMonthDayPopover();
           openContextMenu({
             clientX: e.clientX,
             clientY: e.clientY,
@@ -3451,6 +3580,7 @@ function renderMonthBoard() {
         },
         onclick: (e) => {
           closeContextMenu();
+          closeMonthDayPopover();
           openQuickCreatePopover({
             dateIso: dateKey,
             startHHMM: "09:00",
@@ -3468,13 +3598,14 @@ function renderMonthBoard() {
           onclick: (e) => {
             e.stopPropagation();
             closeContextMenu();
+            closeMonthDayPopover();
             const cellDate = new Date(dateKey + "T00:00:00");
             state.weekStart = getCurrentWeekMondayIso(cellDate);
             switchCalendarViewMode("grid");
           },
         },
-        el("span", { class: "month-day-num" }, dateKey.slice(8, 10)),
-        items.length ? el("span", {}, `${items.length}`) : null,
+        el("span", { class: "month-day-num" }, dayBadgeText),
+        items.length ? el("span", { class: "month-day-count-badge" }, `${items.length}`) : null,
       ),
       pillsContainer,
     );
@@ -3849,9 +3980,7 @@ function renderTimetable() {
     renderMonthBoard();
   }
 
-  $("#grid-view").hidden = state.viewMode !== "grid";
-  $("#month-view").hidden = state.viewMode !== "month";
-  $("#agenda-view").hidden = state.viewMode !== "agenda";
+  syncCalendarViewContainers();
   syncSegmentedSlider();
 }
 
@@ -4573,7 +4702,9 @@ function switchWorkspaceMode(mode) {
 }
 
 function switchCalendarViewMode(view) {
-  state.viewMode = view;
+  const normalizedView = view === "week" ? "grid" : view;
+  state.viewMode = normalizedView;
+  closeMonthDayPopover();
   const switcher = $(".segmented-switcher");
   if (switcher) switcher.dataset.active = state.viewMode;
   document.querySelectorAll(".seg-tab").forEach((t) => {
@@ -4581,6 +4712,7 @@ function switchCalendarViewMode(view) {
     t.classList.toggle("is-active", active);
     t.setAttribute("aria-selected", String(active));
   });
+  syncCalendarViewContainers();
   syncSegmentedSlider();
   if (state.viewMode === "month") {
     loadMonthSchedule();
@@ -5394,6 +5526,7 @@ async function initPlanner() {
       closeBlockPopover();
       closeQuickCreatePopover();
       closeContextMenu();
+      closeMonthDayPopover();
       const notifPop = $("#notif-popover");
       if (notifPop) notifPop.hidden = true;
       return;
@@ -5478,6 +5611,9 @@ async function initPlanner() {
   window.addEventListener("click", (e) => {
     if (!e.target.closest("#calendar-context-menu")) {
       closeContextMenu();
+    }
+    if (!e.target.closest("#month-day-overflow-popover") && !e.target.closest(".month-more-btn")) {
+      closeMonthDayPopover();
     }
   });
 
