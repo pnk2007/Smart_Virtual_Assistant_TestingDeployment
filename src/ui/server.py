@@ -63,6 +63,7 @@ class SchedulePromptRequest(BaseModel):
     message: Optional[str] = None
     reference_now: Optional[str] = None
     draft_id: Optional[str] = None
+    language: Optional[str] = None
 
 
 class ClarifyPromptRequest(BaseModel):
@@ -70,6 +71,7 @@ class ClarifyPromptRequest(BaseModel):
     message: Optional[str] = None
     draft_id: Optional[str] = None
     reference_now: Optional[str] = None
+    language: Optional[str] = None
 
 
 class OverloadResolveRequest(BaseModel):
@@ -161,6 +163,73 @@ class DisruptBusyRequest(BaseModel):
     end_time: Optional[str] = None
     duration_minutes: int = Field(default=60, ge=15, le=720)
     reference_now: Optional[str] = None
+
+
+class ScheduleRestoreSnapshotRequest(BaseModel):
+    blocks: list[dict[str, Any]] = Field(default_factory=list)
+    busy_slots: list[dict[str, Any]] = Field(default_factory=list)
+    pinned_block_ids: list[str] = Field(default_factory=list)
+    completed_block_ids: list[str] = Field(default_factory=list)
+    hidden_fixed_slot_keys: list[str] = Field(default_factory=list)
+    reference_now: Optional[str] = None
+
+
+def _localize_response_message(resp: OrchestratorResponse, language: Optional[str]) -> OrchestratorResponse:
+    lang = (language or "").strip().lower()
+    if lang != "en":
+        return resp
+    blocks = (resp.schedule_result.scheduled_blocks if resp.schedule_result else []) or []
+    total_mins = (resp.schedule_result.total_scheduled_minutes if resp.schedule_result else 0) or sum(
+        b.duration_minutes for b in blocks
+    )
+    hours, mins = divmod(int(total_mins), 60)
+    dur_str = f"{hours}h {mins}m" if hours and mins else (f"{hours}h" if hours else f"{mins}m")
+
+    msg = resp.message or ""
+    if resp.status == "OK" and resp.committed and blocks:
+        msg = f"Scheduled {len(blocks)} session(s) ({dur_str}) without conflicts."
+    elif resp.status == "CLARIFICATION_NEEDED":
+        field_en = {
+            "deadline": "deadline",
+            "estimated_minutes": "estimated duration",
+            "time_window": "busy time window (start/end time and day)",
+            "tasks": "task title, duration, and deadline",
+        }
+        missing_en = ", ".join(field_en.get(f, f) for f in (resp.missing_fields or [])) or "deadline or duration"
+        task_names = ", ".join(f"'{t.title}'" for t in (resp.extracted_tasks or []) if t.title)
+        prefix = f"For {task_names}: " if task_names else ""
+        msg = f"More details needed. {prefix}Please specify the {missing_en}."
+    elif resp.status == "PENDING_APPROVAL":
+        parts = [t for t in (resp.extracted_tasks or []) if t.is_decomposed]
+        msg = (
+            f"Large task split into {len(parts) or len(blocks)} study sessions ({dur_str}). "
+            "Click 'Save Study Sessions' to commit to your calendar."
+        )
+    elif resp.status == "OVERLOAD":
+        ov = resp.overload_resolution or {}
+        if resp.error_code == "ERR_FIXED_COMMITMENT_CONFLICT":
+            msg = "Requested time conflicts with a fixed university class or commitment. Please choose a resolution option."
+        elif resp.error_code == "ERR_DAILY_CAP_EXCEEDED":
+            msg = "Requested duration exceeds the 6.0-hour daily study limit. Choose an option below to adjust."
+        else:
+            req_h = ov.get("required_hours")
+            avail_h = ov.get("available_free_hours")
+            if req_h is not None and avail_h is not None:
+                msg = f"Schedule overload: {req_h}h needed before deadline, but only {avail_h}h of open capacity remains."
+            else:
+                msg = "Not enough open study slots before the deadline. Please select a resolution strategy below."
+    elif resp.status == "REJECTED":
+        if resp.error_code == "ERR_DUPLICATE_TASK":
+            msg = msg.split(" / ")[0]
+        elif resp.error_code == "ERR_INVALID_DURATION":
+            msg = "Invalid duration: task duration must be a positive number of minutes."
+        elif resp.error_code == "ERR_PAST_DEADLINE":
+            msg = "Invalid deadline: the deadline cannot be in the past."
+        elif resp.error_code == "ERR_CYCLIC_DEPENDENCY":
+            msg = "Circular dependency detected between tasks. Please remove the loop."
+        elif resp.error_code in ("SECURITY_PROMPT_INJECTION", "SECURITY_DESTRUCTIVE_OR_OUT_OF_SCOPE", "ERR_INPUT_REJECTED"):
+            msg = "Request declined: this assistant is dedicated to academic scheduling and productivity."
+    return resp.model_copy(update={"message": msg})
 
 
 def _get_cfg(request: Request) -> Settings:
@@ -305,6 +374,7 @@ def create_ui_app(settings: Optional[Settings] = None) -> FastAPI:
                 store=store,
                 draft_id=body.draft_id,
             )
+            resp = _localize_response_message(resp, body.language)
         session.last_response = resp
         return resp.model_dump(mode="json")
 
@@ -327,6 +397,7 @@ def create_ui_app(settings: Optional[Settings] = None) -> FastAPI:
             if resp.status != "CLARIFICATION_NEEDED":
                 store.clear_pending("clarification")
                 session.reset_clarification()
+            resp = _localize_response_message(resp, body.language)
         session.last_response = resp
         return resp.model_dump(mode="json")
 
@@ -1070,25 +1141,117 @@ def create_ui_app(settings: Optional[Settings] = None) -> FastAPI:
                     rippled_ids.append(sub_b.block_id)
                     prev_end = shifted_end
 
-            # Recurring Series Scope ('following' | 'all')
+            # Recurring Series Scope ('this' | 'following' | 'all') and converting single task into recurring series
             scope = (body.scope or "this").strip().lower()
-            if eff_series and scope in ("following", "all"):
-                for ser_b in all_blocks:
-                    if ser_b.block_id == body.block_id or ser_b.series_id != eff_series:
-                        continue
-                    if scope == "following" and ser_b.start_time < target_blk.start_time:
-                        continue
-                    ser_day = ser_b.start_time.date()
-                    ser_new_start = datetime.combine(ser_day, new_start.time())
-                    ser_new_end = ser_new_start + timedelta(minutes=new_dur)
-                    store.update_block(
-                        block_id=ser_b.block_id,
+            requested_rule = (body.recurrence_rule or "").strip().upper()
+            had_series = bool(target_blk.series_id)
+            if not had_series and requested_rule not in ("", "NONE", "DOES_NOT_REPEAT"):
+                # Generate new recurring occurrences (3 additional instances -> 4 total)
+                eff_series = eff_series or f"SER_{uuid.uuid4().hex[:8]}"
+                eff_rule = requested_rule
+                session.set_metadata(
+                    body.block_id,
+                    target_blk.task_id,
+                    group_id=eff_group_id,
+                    group_order=eff_group_order,
+                    recurrence_rule=eff_rule,
+                    series_id=eff_series,
+                )
+                extra_tasks: list[TaskItem] = []
+                extra_blocks: list[ScheduledBlock] = []
+                for occ_idx in range(1, 4):
+                    if requested_rule == "DAILY":
+                        occ_start = new_start + timedelta(days=occ_idx)
+                    elif requested_rule == "WEEKLY":
+                        occ_start = new_start + timedelta(days=7 * occ_idx)
+                    elif requested_rule == "BIWEEKLY":
+                        occ_start = new_start + timedelta(days=14 * occ_idx)
+                    elif requested_rule == "MONTHLY":
+                        occ_start = new_start + timedelta(days=28 * occ_idx)
+                    else:
+                        occ_start = new_start + timedelta(days=7 * occ_idx)
+                    occ_end = occ_start + timedelta(minutes=new_dur)
+                    req_tid = f"TSK_REC_{occ_idx:02d}"
+                    t_obj = TaskItem(
+                        task_id=req_tid,
                         title=new_title,
-                        start_time=ser_new_start,
-                        end_time=ser_new_end,
-                        duration_minutes=new_dur,
+                        deadline=occ_end + timedelta(hours=2),
+                        estimated_minutes=new_dur,
+                        importance=3,
+                        priority_score=45.0,
+                        is_splittable=False,
+                        status="SCHEDULED",
+                        requested_start=occ_start,
+                        recurrence_rule=eff_rule,
+                        series_id=eff_series,
                     )
-                    rippled_ids.append(ser_b.block_id)
+                    b_obj = ScheduledBlock(
+                        block_id=f"{req_tid}_{occ_start:%Y%m%d%H%M}",
+                        task_id=req_tid,
+                        title=new_title,
+                        start_time=occ_start,
+                        end_time=occ_end,
+                        duration_minutes=new_dur,
+                        priority_score=45.0,
+                        recurrence_rule=eff_rule,
+                        series_id=eff_series,
+                    )
+                    extra_tasks.append(t_obj)
+                    extra_blocks.append(b_obj)
+                mapping = store.commit_schedule(extra_tasks, extra_blocks, now)
+                c_tasks, c_blocks = _remap(extra_tasks, extra_blocks, mapping)
+                for ct, cb in zip(c_tasks, c_blocks):
+                    session.set_metadata(
+                        cb.block_id,
+                        ct.task_id,
+                        recurrence_rule=eff_rule,
+                        series_id=eff_series,
+                    )
+                    rippled_ids.append(cb.block_id)
+            elif eff_series and scope in ("following", "all"):
+                if requested_rule in ("NONE", "DOES_NOT_REPEAT"):
+                    # Remove subsequent/other occurrences in series if user turned off repeat
+                    for ser_b in all_blocks:
+                        if ser_b.block_id == body.block_id or ser_b.series_id != eff_series:
+                            continue
+                        if scope == "following" and ser_b.start_time < target_blk.start_time:
+                            continue
+                        store.delete_block(ser_b.block_id)
+                        session.block_metadata.pop(ser_b.block_id, None)
+                        rippled_ids.append(ser_b.block_id)
+                    session.set_metadata(
+                        body.block_id,
+                        target_blk.task_id,
+                        group_id=eff_group_id,
+                        group_order=eff_group_order,
+                        recurrence_rule="NONE",
+                        series_id="",
+                    )
+                else:
+                    for ser_b in all_blocks:
+                        if ser_b.block_id == body.block_id or ser_b.series_id != eff_series:
+                            continue
+                        if scope == "following" and ser_b.start_time < target_blk.start_time:
+                            continue
+                        ser_day = ser_b.start_time.date()
+                        ser_new_start = datetime.combine(ser_day, new_start.time())
+                        ser_new_end = ser_new_start + timedelta(minutes=new_dur)
+                        store.update_block(
+                            block_id=ser_b.block_id,
+                            title=new_title,
+                            start_time=ser_new_start,
+                            end_time=ser_new_end,
+                            duration_minutes=new_dur,
+                        )
+                        session.set_metadata(
+                            ser_b.block_id,
+                            ser_b.task_id,
+                            group_id=ser_b.group_id,
+                            group_order=ser_b.group_order,
+                            recurrence_rule=eff_rule,
+                            series_id=eff_series,
+                        )
+                        rippled_ids.append(ser_b.block_id)
 
             session.scheduled_blocks = [session.apply_block_metadata(b) for b in store.blocks()]
             session.active_tasks = [session.apply_task_metadata(t) for t in store.tasks()]
@@ -1298,6 +1461,100 @@ def create_ui_app(settings: Optional[Settings] = None) -> FastAPI:
             "busy_slot": busy_slot.model_dump(mode="json"),
             "moved_task_ids": list(plan.moved_task_ids),
             "message": f"Blocked '{note}' ({busy_start:%H:%M}–{busy_end:%H:%M})",
+        }
+
+    @app.post("/api/schedule/restore")
+    def api_schedule_restore(request: Request, body: ScheduleRestoreSnapshotRequest = Body(...)) -> dict[str, Any]:
+        """
+        Restores a complete schedule snapshot (tasks, scheduled_blocks, busy_slots, and session metadata)
+        for Global Undo (Ctrl+Z) and Redo (Ctrl+Y).
+        """
+        cfg = _get_cfg(request)
+        now = _resolve_ref_now(request, body.reference_now)
+        session = SESSION_MANAGER.get()
+
+        with deps.open_store(cfg) as store:
+            with store.conn:
+                store.conn.execute("DELETE FROM scheduled_blocks")
+                store.conn.execute("DELETE FROM tasks")
+                store.conn.execute("DELETE FROM busy_slots")
+
+                session.block_metadata.clear()
+                session.task_metadata.clear()
+
+                seen_tasks: set[str] = set()
+                for idx, b in enumerate(body.blocks or [], start=1):
+                    bid = str(b.get("block_id") or f"BLK_RESTORE_{idx:03d}")
+                    tid = str(b.get("task_id") or f"T{idx:04d}")
+                    title = str(b.get("title") or "Study Session")
+                    st_str = str(b.get("start_time") or now.isoformat()).replace("Z", "")
+                    et_str = str(b.get("end_time") or (now + timedelta(hours=1)).isoformat()).replace("Z", "")
+                    dur = int(b.get("duration_minutes") or 60)
+                    prio = float(b.get("priority_score") or 45.0)
+                    imp = int((b.get("task") or {}).get("importance") or b.get("importance") or 3)
+                    dl_str = str((b.get("task") or {}).get("deadline") or et_str).replace("Z", "")
+
+                    if tid not in seen_tasks:
+                        seen_tasks.add(tid)
+                        store.conn.execute(
+                            "INSERT OR REPLACE INTO tasks VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                            (
+                                tid,
+                                title,
+                                dur,
+                                dl_str,
+                                imp,
+                                prio,
+                                "[]",
+                                1,
+                                "COMPLETED" if bid in (body.completed_block_ids or []) else "SCHEDULED",
+                                None,
+                                "user_explicit",
+                                now.isoformat(),
+                            ),
+                        )
+
+                    store.conn.execute(
+                        "INSERT OR REPLACE INTO scheduled_blocks VALUES (?,?,?,?,?,?,?)",
+                        (bid, tid, title, st_str, et_str, dur, prio),
+                    )
+
+                    gid = b.get("group_id")
+                    gord = b.get("group_order")
+                    rrule = b.get("recurrence_rule")
+                    sid = b.get("series_id")
+                    if gid or rrule or sid:
+                        session.set_metadata(
+                            bid,
+                            tid,
+                            group_id=gid,
+                            group_order=gord,
+                            recurrence_rule=rrule,
+                            series_id=sid,
+                        )
+
+                for b_idx, bs in enumerate(body.busy_slots or [], start=1):
+                    busy_id = str(bs.get("event_id") or f"BUSY_RESTORE_{b_idx:03d}")
+                    st_str = str(bs.get("start_time") or "").replace("Z", "")
+                    et_str = str(bs.get("end_time") or "").replace("Z", "")
+                    note = str(bs.get("title") or "Busy Time")
+                    if st_str and et_str:
+                        store.conn.execute(
+                            "INSERT OR REPLACE INTO busy_slots VALUES (?,?,?,?)",
+                            (busy_id, st_str, et_str, note),
+                        )
+
+            session.pinned_block_ids = set(body.pinned_block_ids or [])
+            session.completed_block_ids = set(body.completed_block_ids or [])
+            session.hidden_fixed_slot_keys = set(body.hidden_fixed_slot_keys or [])
+            session.scheduled_blocks = [session.apply_block_metadata(blk) for blk in store.blocks()]
+            session.active_tasks = [session.apply_task_metadata(tsk) for tsk in store.tasks()]
+
+        return {
+            "restored": True,
+            "blocks_count": len(body.blocks or []),
+            "busy_count": len(body.busy_slots or []),
+            "message": "Schedule state restored",
         }
 
     @app.exception_handler(Exception)

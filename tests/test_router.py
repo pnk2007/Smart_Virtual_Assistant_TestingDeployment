@@ -734,3 +734,112 @@ def test_v10_block_create_grouping_recurrence_month_and_notes(tmp_path):
     n_get = client.get("/api/notes").json()
     assert n_get["notes"][0]["title"] == "Exam Notes"
 
+
+def test_v11_splittable_vs_continuous_events_and_history_restore(tmp_path):
+    from pathlib import Path
+    from fastapi.testclient import TestClient
+    from src.api.settings import Settings
+    from src.capabilities.llm_decomposer import decompose_large_task, parse_request
+    from src.schemas import TaskItem
+    from src.ui.server import create_ui_app
+
+    # 1. TaskItem splittable & is_splittable stay synchronized
+    t_cont = TaskItem(task_id="T_CONT", title="Mock exam 2 hours", estimated_minutes=120, splittable=False)
+    assert t_cont.splittable is False and t_cont.is_splittable is False
+
+    t_split = TaskItem(task_id="T_SPLIT", title="Study Calculus", estimated_minutes=240, is_splittable=True)
+    assert t_split.splittable is True and t_split.is_splittable is True
+
+    # 2. Continuous single-session events ("mock exam", "team meeting", "thi thử", "xem phim") get splittable=False
+    for text in [
+        "Schedule a mock exam 2 hours tomorrow at 21:00",
+        "Team meeting 2 hours tomorrow before 21:00",
+        "Làm bài thi thử 2 tiếng trước 21h tối mai",
+        "Xem phim 2 tiếng trước 22h tối mai",
+    ]:
+        intent, tasks = parse_request(text, REFERENCE_NOW, use_llm=False)
+        assert intent == "ADD_TASK" and len(tasks) == 1
+        assert tasks[0].is_splittable is False, f"Expected splittable=False for {text!r}"
+        assert tasks[0].splittable is False, f"Expected splittable=False for {text!r}"
+        # Even if passed to decompose_large_task, continuous events are never split into Part 1/2
+        chunks = decompose_large_task(tasks[0], use_llm=False)
+        assert len(chunks) == 1 and chunks[0].splittable is False
+
+    # 3. Divisible multi-hour study/reading/writing tasks get splittable=True
+    for text in [
+        "Study Calculus 4 hours by Friday at 21:00",
+        "Ôn tập Giải tích 4 tiếng trước 21h thứ Sáu",
+    ]:
+        intent, tasks = parse_request(text, REFERENCE_NOW, use_llm=False)
+        assert intent == "ADD_TASK" and len(tasks) == 1
+        assert tasks[0].is_splittable is True and tasks[0].splittable is True
+
+    # 4. V11 API endpoints: recurrence conversion on update, English localization, and Undo/Redo snapshot restore
+    client = TestClient(
+        create_ui_app(
+            Settings(
+                db_path=tmp_path / "v11.db",
+                calendar_path=Path(CALENDAR_PATH),
+                templates_path=Path(TEMPLATES_PATH),
+            )
+        )
+    )
+    ref_iso = "2026-11-25T08:00:00"
+
+    # English language localization on POST /api/schedule
+    sched_en = client.post(
+        "/api/schedule",
+        json={
+            "user_input": "Mock exam 2 hours by tomorrow at 21:00",
+            "reference_now": ref_iso,
+            "language": "en",
+        },
+    ).json()
+    assert sched_en["status"] == "OK"
+    assert "Scheduled" in sched_en["message"]
+    assert len(sched_en["schedule_result"]["scheduled_blocks"]) == 1
+    assert "(Part " not in sched_en["schedule_result"]["scheduled_blocks"][0]["title"]
+
+    # Upgrade an existing non-recurring block to DAILY recurrence via POST /api/block/update
+    blk_id = sched_en["schedule_result"]["scheduled_blocks"][0]["block_id"]
+    upd_rec = client.post(
+        "/api/block/update",
+        json={
+            "block_id": blk_id,
+            "title": "Daily Mock Practice",
+            "date": "2026-11-25",
+            "start_time": "08:00",
+            "duration_minutes": 60,
+            "recurrence_rule": "DAILY",
+            "scope": "all",
+            "allow_overlap": True,
+            "reference_now": ref_iso,
+        },
+    ).json()
+    assert upd_rec["updated"] is True
+    assert upd_rec["recurrence_rule"] == "DAILY"
+    assert upd_rec["series_id"] is not None
+
+    # Undo/Redo snapshot restoration via POST /api/schedule/restore
+    restore_res = client.post(
+        "/api/schedule/restore",
+        json={
+            "blocks": [
+                {
+                    "block_id": "BLK_RESTORED_1",
+                    "task_id": "TASK_RESTORED_1",
+                    "title": "Restored Calculus Session",
+                    "start_time": "2026-11-25T14:00:00",
+                    "end_time": "2026-11-25T15:30:00",
+                    "duration_minutes": 90,
+                }
+            ],
+            "busy_slots": [],
+            "pinned_block_ids": ["BLK_RESTORED_1"],
+            "completed_block_ids": [],
+            "reference_now": ref_iso,
+        },
+    ).json()
+    assert restore_res["restored"] is True and restore_res["block_count"] == 1
+
+

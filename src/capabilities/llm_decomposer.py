@@ -7,7 +7,13 @@ from typing import Literal, Optional
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field, ValidationError
 
-from src.capabilities.vi_parser import classify_intent, fold, looks_vietnamese, parse_vietnamese_request
+from src.capabilities.vi_parser import (
+    classify_intent,
+    fold,
+    is_continuous_single_session_title,
+    looks_vietnamese,
+    parse_vietnamese_request,
+)
 from src.schemas import TaskItem
 
 try:
@@ -563,6 +569,20 @@ def _regex_fallback_parse(user_input: str, reference_now: datetime) -> list[Task
                 est_minutes = 45
                 provenance = "smart_heuristic_estimate"
 
+        explicit_non_split = bool(
+            re.search(
+                r"\b(?:in\s+one\s+(?:go|sitting|block|session)|continuously|without\s+splitting|single\s+session"
+                r"|lien\s+mot\s+mach|khong\s+chia)\b",
+                fold(clause),
+                flags=re.IGNORECASE,
+            )
+        )
+        is_splittable = (
+            not explicit_non_split
+            and not is_continuous_single_session_title(cleaned_title)
+            and not (est_minutes is not None and 0 < est_minutes <= 60)
+        )
+
         extracted_tasks.append(
             TaskItem(
                 task_id=f"TSK_{idx:02d}",
@@ -571,6 +591,8 @@ def _regex_fallback_parse(user_input: str, reference_now: datetime) -> list[Task
                 requested_start=requested_start,
                 estimated_minutes=est_minutes,
                 importance=importance,
+                is_splittable=is_splittable,
+                splittable=is_splittable,
                 duration_provenance=provenance,
             )
         )
@@ -776,8 +798,12 @@ def _build_extraction_instruction(reference_now: datetime) -> str:
         "4. importance: 'ưu tiên thấp' / 'không gấp' = 2; default or 'trung bình' = 3; 'ưu tiên cao' or an exam "
         "('ôn thi', 'giữa kỳ', 'quiz') = 4; 'cực gấp' / 'khẩn cấp' / 'cao nhất' = 5. A priority written in a "
         "header ('2 việc ưu tiên cao: ...') applies to every task in the list.\n"
-        "5. is_splittable = false when the user says 'liền một mạch', 'làm liền', 'không chia', or when the task "
-        "lasts 60 minutes or less.\n"
+        "5. is_splittable = false when the user says 'liền một mạch', 'làm liền', 'không chia', when the task "
+        "lasts 60 minutes or less, OR when the task is a continuous single-session event (exams/tests like "
+        "'mock exam', 'thi thử'; appointments/dentist/doctor like 'khám răng', 'dentist'; meetings like 'team meeting', "
+        "'họp nhóm'; workouts/sports like 'gym'; movies like 'watch a movie', 'xem phim'; meals; or trips/outings "
+        "like 'go to the beach'). Multi-hour study, reading, coding, or writing tasks (e.g. 'study Calculus 4h', "
+        "'write report 3h', 'ôn tập 4 tiếng') have is_splittable = true.\n"
         "6. depends_on: list the keys of tasks that must be finished first ('phải làm sau X', "
         "'sau khi có X thì làm Y'). Do not invent dependencies.\n"
         "7. title: the user's own words in the user's language, without duration, deadline, priority or polite "
@@ -850,6 +876,11 @@ def _tasks_from_llm_batch(
             if minutes is None and rt.estimated_minutes is not None:
                 minutes = rt.estimated_minutes
 
+        eff_splittable = (
+            item.is_splittable
+            and not is_continuous_single_session_title(cleaned_title)
+            and not (minutes is not None and 0 < minutes <= 60)
+        )
         results.append(
             TaskItem(
                 task_id=task_id,
@@ -858,8 +889,9 @@ def _tasks_from_llm_batch(
                 requested_start=requested_start,
                 estimated_minutes=minutes,
                 importance=item.importance,
-                # Same rule as the deterministic parser: <= 60 min is always one sitting.
-                is_splittable=item.is_splittable and not (minutes is not None and 0 < minutes <= 60),
+                # Same rule as the deterministic parser: <= 60 min or continuous event is always one sitting.
+                is_splittable=eff_splittable,
+                splittable=eff_splittable,
                 dependencies=dependencies,
                 duration_provenance="user_explicit" if minutes is not None else None,
             )
@@ -940,7 +972,12 @@ def decompose_large_task(task: TaskItem) -> list[TaskItem]:
     R4 Capability: Breaks a large task (> 240 minutes) into 2-5 actionable sub-tasks
     of at most 240 minutes each, enforcing FM05 duration sum conservation.
     """
-    if task.estimated_minutes is None or task.estimated_minutes <= DECOMPOSITION_THRESHOLD_MINUTES:
+    if (
+        task.estimated_minutes is None
+        or task.estimated_minutes <= DECOMPOSITION_THRESHOLD_MINUTES
+        or not task.is_splittable
+        or not task.splittable
+    ):
         return [task]
 
     api_key = os.getenv("GEMINI_API_KEY")

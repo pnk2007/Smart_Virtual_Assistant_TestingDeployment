@@ -1,0 +1,17 @@
+{
+  "name": "Academic Personal Productivity Assistant",
+  "short_name": "Productivity Assistant",
+  "description": "Smart academic scheduling, task decomposition, notes, and focus workspace.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#191919",
+  "theme_color": "#529CCA",
+  "icons": [
+    {
+      "src": "/static/favicon.svg",
+      "sizes": "64x64 192x192 512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

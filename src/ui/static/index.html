@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Workspace / Academic Personal Productivity Assistant — Google Calendar, Linear, and Notion inspired academic productivity workspace">
   <title>Workspace / Academic Personal Productivity Assistant</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="manifest" href="/static/manifest.json">
   <link rel="stylesheet" href="/static/style.css">
   <script type="module" src="/static/app.js"></script>
 </head>
@@ -17,31 +19,76 @@
           <rect width="18" height="18" x="3" y="4" rx="2"/>
           <path d="M16 2v4M8 2v4M3 10h18"/>
         </svg>
-        <span class="breadcrumb-root">Workspace</span>
+        <span class="breadcrumb-root" data-i18n="workspace">Workspace</span>
         <span class="breadcrumb-sep">/</span>
-        <h1 class="breadcrumb-page">Academic Personal Productivity Assistant</h1>
+        <h1 class="breadcrumb-page" data-i18n="appTitle">Academic Personal Productivity Assistant</h1>
       </div>
 
-      <!-- PART 4.1: Top Workspace Navigation Switcher ("Calendar" | "Notes") -->
+      <!-- Unified 4-Tab Workspace Navigation Switcher ("Calendar" | "Notes" | "Stats" | "Settings") -->
       <div id="workspace-nav-switcher" class="workspace-nav-switcher" role="tablist" aria-label="Workspace Mode">
         <button type="button" id="ws-tab-calendar" class="ws-nav-tab is-active" data-ws-mode="calendar" role="tab" aria-selected="true">
           <svg class="mono-icon" viewBox="0 0 24 24" aria-hidden="true">
             <rect x="3" y="4" width="18" height="17" rx="2"/>
             <path d="M16 2v4M8 2v4M3 9h18"/>
           </svg>
-          <span>Calendar</span>
+          <span data-i18n="tabCalendar">Calendar</span>
         </button>
         <button type="button" id="ws-tab-notes" class="ws-nav-tab" data-ws-mode="notes" role="tab" aria-selected="false">
           <svg class="mono-icon" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
             <path d="M14 2v6h6M8 13h8M8 17h5"/>
           </svg>
-          <span>Notes</span>
+          <span data-i18n="tabNotes">Notes</span>
+        </button>
+        <button type="button" id="ws-tab-stats" class="ws-nav-tab" data-ws-mode="stats" role="tab" aria-selected="false">
+          <svg class="mono-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M18 20V10M12 20V4M6 20v-6"/>
+          </svg>
+          <span data-i18n="tabStats">Stats</span>
+        </button>
+        <button type="button" id="ws-tab-settings" class="ws-nav-tab" data-ws-mode="settings" role="tab" aria-selected="false">
+          <svg class="mono-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+          <span data-i18n="tabSettings">Settings</span>
         </button>
       </div>
     </div>
 
     <div class="topbar-actions">
+      <!-- Global Undo (Ctrl+Z) & Redo (Ctrl+Y / Ctrl+Shift+Z) History Stack Buttons -->
+      <div class="history-btn-group" role="group" aria-label="Undo and Redo Schedule Actions">
+        <button
+          type="button"
+          id="undo-btn"
+          class="notion-btn notion-btn-subtle history-btn"
+          disabled
+          aria-label="Undo last schedule change (Ctrl+Z)"
+          title="Undo (Ctrl+Z)"
+        >
+          <svg class="mono-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 7v6h6"/>
+            <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/>
+          </svg>
+          <span data-i18n="undo">Undo</span>
+        </button>
+        <button
+          type="button"
+          id="redo-btn"
+          class="notion-btn notion-btn-subtle history-btn"
+          disabled
+          aria-label="Redo schedule change (Ctrl+Y)"
+          title="Redo (Ctrl+Y / Ctrl+Shift+Z)"
+        >
+          <svg class="mono-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M21 7v6h-6"/>
+            <path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3L21 13"/>
+          </svg>
+          <span data-i18n="redo">Redo</span>
+        </button>
+      </div>
+
       <!-- Live-Updating Real-Time Clock & Date Pill -->
       <div id="live-clock-pill" class="live-clock-pill" aria-label="Current local date and time">
         <span class="clock-dot" aria-hidden="true"></span>
@@ -202,73 +249,25 @@
         </form>
       </div>
 
-      <!-- WIDGET 1: WEEKLY GOALS & PROGRESS (Zero emojis) -->
-      <section class="sidebar-widget" aria-label="Weekly Goals and Progress">
-        <div class="widget-header-row">
-          <div class="widget-title-group">
-            <span class="status-dot dot-blue" aria-hidden="true"></span>
-            <h3 class="widget-kicker">WEEKLY GOALS &amp; PROGRESS</h3>
-          </div>
-          <button type="button" id="goals-target-btn" class="widget-gear-btn" title="Adjust Weekly Target Hours" aria-label="Adjust Weekly Target Hours">
-            <svg class="mono-icon" viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="12" cy="12" r="3"/>
-              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
-            </svg>
-          </button>
-        </div>
-
-        <div class="goals-card">
-          <div class="goal-top-row">
-            <span class="goal-label">
-              Focus Hours: <strong id="goal-focus-current" class="goal-focus-accent">7.5h</strong> / <span id="goal-focus-target">15.0h</span>
-            </span>
-            <span id="goal-focus-pct" class="goal-pct-badge">50%</span>
-          </div>
-          <div class="goal-progress-track" aria-hidden="true">
-            <div id="goal-progress-fill" class="goal-progress-fill" style="width: 50%"></div>
-          </div>
-
-          <div class="goal-stat-row">
-            <span class="goal-stat-label">
-              Completed Tasks: <strong id="goal-completed-count" class="goal-stat-strong">3 / 8</strong>
-            </span>
-            <span class="goal-stat-icons">
-              <svg class="goal-mini-spark" viewBox="0 0 36 12" aria-hidden="true">
-                <path d="M1 10 L9 8 L17 9 L25 4 L35 6"/>
-              </svg>
-            </span>
-          </div>
-
-          <div class="goal-stat-row">
-            <span class="goal-stat-label">
-              Weekly Efficiency: <strong id="goal-efficiency-val" class="goal-stat-strong">94%</strong>
-            </span>
-            <svg class="goal-amber-spark" viewBox="0 0 48 14" aria-hidden="true">
-              <path d="M1 11 L8 9 L15 11 L22 6 L29 8 L37 3 L47 2"/>
-            </svg>
-          </div>
-        </div>
-      </section>
-
       <!-- WIDGET 2: TASK POOL / INBOX (UNSCHEDULED) -->
       <section class="sidebar-widget" aria-label="Task Pool and Unscheduled Inbox">
         <div class="widget-header-row">
           <div class="widget-title-group">
             <span class="status-dot dot-purple" aria-hidden="true"></span>
-            <h3 class="widget-kicker">TASK POOL / INBOX (UNSCHEDULED)</h3>
+            <h3 class="widget-kicker" data-i18n="taskPoolHeader">TASK POOL / INBOX (UNSCHEDULED)</h3>
           </div>
         </div>
 
         <div class="pool-subheader-row">
           <span id="task-pool-counter" class="pool-subkicker">TASK POOL / DRAFTS (4)</span>
-          <button type="button" id="pool-add-toggle-btn" class="pool-add-btn">+ Add</button>
+          <button type="button" id="pool-add-toggle-btn" class="pool-add-btn" data-i18n="addBtn">+ Add</button>
         </div>
 
         <!-- Inline Quick-Add Draft Form -->
         <form id="pool-add-form" class="pool-inline-form" hidden novalidate>
           <input type="text" id="pool-new-title" class="notion-input" placeholder="Draft task title..." required>
           <input type="number" id="pool-new-mins" class="notion-input pool-mins-input" min="15" max="240" step="15" value="45" title="Duration in minutes">
-          <button type="submit" class="notion-btn notion-btn-primary">Add</button>
+          <button type="submit" class="notion-btn notion-btn-primary" data-i18n="addSimple">Add</button>
         </form>
 
         <!-- Draggable Task Pool List -->
@@ -280,11 +279,11 @@
         <div class="widget-header-row">
           <div class="widget-title-group">
             <span class="status-dot dot-teal" aria-hidden="true"></span>
-            <h3 class="widget-kicker">CALENDAR FEEDS &amp; VIEW SETTINGS</h3>
+            <h3 class="widget-kicker" data-i18n="calendarFeedsHeader">CALENDAR FEEDS &amp; VIEW SETTINGS</h3>
           </div>
         </div>
 
-        <span class="pool-subkicker">CALENDARS &amp; VISIBILITY</span>
+        <span class="pool-subkicker" data-i18n="calendarsAndVisibility">CALENDARS &amp; VISIBILITY</span>
 
         <div class="feeds-list" role="group" aria-label="Category Visibility Filters">
           <label class="feed-toggle-row">
@@ -292,7 +291,7 @@
               <input type="checkbox" class="feed-checkbox" data-feed-filter="fixed" checked>
               <span class="feed-check-ui is-locked" aria-hidden="true"></span>
               <span class="feed-dot dot-fixed-amber" aria-hidden="true"></span>
-              <span class="feed-name">Fixed Lectures &amp; Labs <em class="feed-muted">(locked)</em></span>
+              <span class="feed-name" data-i18n="feedFixed">Fixed Lectures &amp; Labs <em class="feed-muted">(locked)</em></span>
             </span>
             <span class="feed-switch-ui switch-amber" aria-hidden="true"></span>
           </label>
@@ -302,7 +301,7 @@
               <input type="checkbox" class="feed-checkbox" data-feed-filter="study" checked>
               <span class="feed-check-ui" aria-hidden="true"></span>
               <span class="feed-dot dot-study" aria-hidden="true"></span>
-              <span class="feed-name">Study &amp; Exam Prep</span>
+              <span class="feed-name" data-i18n="feedStudy">Study &amp; Exam Prep</span>
             </span>
             <span class="feed-switch-ui switch-blue" aria-hidden="true"></span>
           </label>
@@ -312,7 +311,7 @@
               <input type="checkbox" class="feed-checkbox" data-feed-filter="coding" checked>
               <span class="feed-check-ui" aria-hidden="true"></span>
               <span class="feed-dot dot-coding" aria-hidden="true"></span>
-              <span class="feed-name">Homework &amp; Assignments</span>
+              <span class="feed-name" data-i18n="feedCoding">Homework &amp; Assignments</span>
             </span>
             <span class="feed-switch-ui switch-purple" aria-hidden="true"></span>
           </label>
@@ -322,7 +321,7 @@
               <input type="checkbox" class="feed-checkbox" data-feed-filter="personal" checked>
               <span class="feed-check-ui" aria-hidden="true"></span>
               <span class="feed-dot dot-personal" aria-hidden="true"></span>
-              <span class="feed-name">Personal Commitments</span>
+              <span class="feed-name" data-i18n="feedPersonal">Personal Commitments</span>
             </span>
             <span class="feed-switch-ui switch-green" aria-hidden="true"></span>
           </label>
@@ -330,76 +329,41 @@
 
         <div class="gcal-sync-footer">
           <span class="gcal-dot" aria-hidden="true"></span>
-          <span>Connected to Google Calendar</span>
+          <span data-i18n="gcalConnected">Connected to Google Calendar</span>
         </div>
       </section>
     </aside>
 
-    <!-- Main Calendar Canvas -->
+    <!-- Main Calendar Canvas (Spacious 24h Timetable with Optional Collapsible Summary Bar) -->
     <main class="main-canvas" aria-label="Academic Schedule">
-      <!-- Weekly Study Overview Strip (3 Metric Cards with Full-Width Interactive Charts) -->
-      <section class="overview-strip" aria-label="Weekly Study Overview">
-        <div class="overview-card spotlight-surface" id="kpi-card-scheduled">
-          <div class="overview-card-top">
-            <div class="overview-metric-col">
-              <span class="overview-label">Scheduled Study</span>
-              <strong id="metric-scheduled-study" class="overview-value">0.0 hrs</strong>
-            </div>
-            <span id="metric-scheduled-sub" class="overview-sub overview-scrub-badge">Planned this period</span>
-          </div>
-          <div class="overview-chart-host">
-            <svg id="spark-scheduled" class="overview-sparkline spark-blue" viewBox="0 0 240 44" preserveAspectRatio="none" aria-hidden="true">
-              <defs>
-                <linearGradient id="grad-spark-blue" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stop-color="#529CCA" stop-opacity="0.34"/>
-                  <stop offset="100%" stop-color="#529CCA" stop-opacity="0.02"/>
-                </linearGradient>
-              </defs>
-              <path class="spark-area" fill="url(#grad-spark-blue)" d="M4 39 L42 39 L80 32 L118 39 L156 36 L194 12 L236 34 L236 44 L4 44 Z"/>
-              <path class="spark-line" d="M4 39 L42 39 L80 32 L118 39 L156 36 L194 12 L236 34"/>
-              <g class="spark-hover-layer"></g>
-            </svg>
-          </div>
+      <!-- Compact Collapsible Summary Bar on Calendar Tab -->
+      <div class="calendar-summary-strip" id="calendar-summary-strip">
+        <div class="summary-strip-metrics">
+          <span class="summary-pill">
+            <span class="status-dot dot-blue" aria-hidden="true"></span>
+            <span data-i18n="scheduledStudy">Scheduled Study</span>:
+            <strong id="cal-mini-scheduled">0.0 hrs</strong>
+          </span>
+          <span class="summary-pill">
+            <span class="status-dot dot-teal" aria-hidden="true"></span>
+            <span data-i18n="openFreeTime">Open Free Time</span>:
+            <strong id="cal-mini-free">42.0 hrs</strong>
+          </span>
+          <span class="summary-pill">
+            <span class="status-dot dot-amber" aria-hidden="true"></span>
+            <span data-i18n="busiestDay">Busiest Day</span>:
+            <strong id="cal-mini-busiest">None yet</strong>
+          </span>
+          <span class="summary-pill">
+            <span data-i18n="zoomLabel">Grid Zoom</span>:
+            <strong id="cal-zoom-readout">100%</strong>
+            <span class="summary-hint">(Ctrl + Scroll)</span>
+          </span>
         </div>
-
-        <div class="overview-card spotlight-surface" id="kpi-card-free">
-          <div class="overview-card-top">
-            <div class="overview-metric-col">
-              <span class="overview-label">Open Free Time</span>
-              <strong id="metric-open-free" class="overview-value">42.0 hrs</strong>
-            </div>
-            <span id="metric-free-sub" class="overview-sub overview-scrub-badge">Available before daily limit</span>
-          </div>
-          <div class="overview-chart-host">
-            <svg id="spark-free" class="overview-sparkline spark-green" viewBox="0 0 240 44" preserveAspectRatio="none" aria-hidden="true">
-              <defs>
-                <linearGradient id="grad-spark-green" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stop-color="#34D399" stop-opacity="0.34"/>
-                  <stop offset="100%" stop-color="#34D399" stop-opacity="0.02"/>
-                </linearGradient>
-              </defs>
-              <path class="spark-area" fill="url(#grad-spark-green)" d="M4 14 L42 14 L80 18 L118 14 L156 16 L194 34 L236 18 L236 44 L4 44 Z"/>
-              <path class="spark-line" d="M4 14 L42 14 L80 18 L118 14 L156 16 L194 34 L236 18"/>
-              <g class="spark-hover-layer"></g>
-            </svg>
-          </div>
-        </div>
-
-        <div class="overview-card spotlight-surface" id="kpi-card-busiest">
-          <div class="overview-card-top">
-            <div class="overview-metric-col">
-              <span class="overview-label">Busiest Day</span>
-              <strong id="metric-busiest-day" class="overview-value">None yet</strong>
-            </div>
-            <span id="metric-busiest-sub" class="overview-sub overview-scrub-badge">Heaviest daily workload</span>
-          </div>
-          <div class="overview-chart-host">
-            <svg id="spark-busiest" class="overview-sparkline spark-amber" viewBox="0 0 240 44" preserveAspectRatio="none" aria-hidden="true">
-              <g class="spark-bars-layer"></g>
-            </svg>
-          </div>
-        </div>
-      </section>
+        <button type="button" id="open-stats-tab-btn" class="notif-link-btn" data-i18n="viewFullStats">
+          View Full Stats &rarr;
+        </button>
+      </div>
 
       <!-- Canvas Header & 3-Way Segmented View Switcher (Week | Month | Agenda) -->
       <div class="canvas-toolbar">
@@ -553,6 +517,244 @@
   </div>
 
   <!-- ======================================================================= -->
+  <!-- WORKSPACE VIEW 3: DEDICATED STATS & WEEKLY GOALS WORKSPACE              -->
+  <!-- ======================================================================= -->
+  <div id="stats-workspace-view" class="stats-workspace" hidden>
+    <main class="stats-main-canvas" aria-label="Productivity Statistics and Weekly Goals">
+      <div class="stats-shell">
+        <div class="stats-header">
+          <div>
+            <h2 class="canvas-title" data-i18n="statsPageTitle">Academic Productivity &amp; Weekly Goals</h2>
+            <p class="canvas-subtitle" data-i18n="statsPageSubtitle">Live breakdown of Scheduled Study, Open Free Time, Busiest Day, and Weekly Target Progress.</p>
+          </div>
+          <button type="button" id="stats-back-calendar-btn" class="notion-btn notion-btn-subtle" data-i18n="backToCalendar">
+            &larr; Back to Calendar
+          </button>
+        </div>
+
+        <!-- 3 KPI Cards with Full-Width Interactive Charts -->
+        <section class="overview-strip stats-kpi-grid" aria-label="Weekly Study Overview">
+          <div class="overview-card spotlight-surface" id="kpi-card-scheduled">
+            <div class="overview-card-top">
+              <div class="overview-metric-col">
+                <span class="overview-label" data-i18n="scheduledStudy">Scheduled Study</span>
+                <strong id="metric-scheduled-study" class="overview-value">0.0 hrs</strong>
+              </div>
+              <span id="metric-scheduled-sub" class="overview-sub overview-scrub-badge">Planned this period</span>
+            </div>
+            <div class="overview-chart-host">
+              <svg id="spark-scheduled" class="overview-sparkline spark-blue" viewBox="0 0 240 44" preserveAspectRatio="none" aria-hidden="true">
+                <defs>
+                  <linearGradient id="grad-spark-blue" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#529CCA" stop-opacity="0.34"/>
+                    <stop offset="100%" stop-color="#529CCA" stop-opacity="0.02"/>
+                  </linearGradient>
+                </defs>
+                <path class="spark-area" fill="url(#grad-spark-blue)" d="M4 39 L42 39 L80 32 L118 39 L156 36 L194 12 L236 34 L236 44 L4 44 Z"/>
+                <path class="spark-line" d="M4 39 L42 39 L80 32 L118 39 L156 36 L194 12 L236 34"/>
+                <g class="spark-hover-layer"></g>
+              </svg>
+            </div>
+          </div>
+
+          <div class="overview-card spotlight-surface" id="kpi-card-free">
+            <div class="overview-card-top">
+              <div class="overview-metric-col">
+                <span class="overview-label" data-i18n="openFreeTime">Open Free Time</span>
+                <strong id="metric-open-free" class="overview-value">42.0 hrs</strong>
+              </div>
+              <span id="metric-free-sub" class="overview-sub overview-scrub-badge">Available before daily limit</span>
+            </div>
+            <div class="overview-chart-host">
+              <svg id="spark-free" class="overview-sparkline spark-green" viewBox="0 0 240 44" preserveAspectRatio="none" aria-hidden="true">
+                <defs>
+                  <linearGradient id="grad-spark-green" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#34D399" stop-opacity="0.34"/>
+                    <stop offset="100%" stop-color="#34D399" stop-opacity="0.02"/>
+                  </linearGradient>
+                </defs>
+                <path class="spark-area" fill="url(#grad-spark-green)" d="M4 14 L42 14 L80 18 L118 14 L156 16 L194 34 L236 18 L236 44 L4 44 Z"/>
+                <path class="spark-line" d="M4 14 L42 14 L80 18 L118 14 L156 16 L194 34 L236 18"/>
+                <g class="spark-hover-layer"></g>
+              </svg>
+            </div>
+          </div>
+
+          <div class="overview-card spotlight-surface" id="kpi-card-busiest">
+            <div class="overview-card-top">
+              <div class="overview-metric-col">
+                <span class="overview-label" data-i18n="busiestDay">Busiest Day</span>
+                <strong id="metric-busiest-day" class="overview-value">None yet</strong>
+              </div>
+              <span id="metric-busiest-sub" class="overview-sub overview-scrub-badge">Heaviest daily workload</span>
+            </div>
+            <div class="overview-chart-host">
+              <svg id="spark-busiest" class="overview-sparkline spark-amber" viewBox="0 0 240 44" preserveAspectRatio="none" aria-hidden="true">
+                <g class="spark-bars-layer"></g>
+              </svg>
+            </div>
+          </div>
+        </section>
+
+        <!-- Weekly Goals & Progress Section (with explicit "Edit Target" button & inline input) -->
+        <section class="stats-goals-panel" aria-label="Weekly Goals and Progress">
+          <div class="widget-header-row">
+            <div class="widget-title-group">
+              <span class="status-dot dot-blue" aria-hidden="true"></span>
+              <h3 class="widget-kicker" data-i18n="weeklyGoalsHeader">WEEKLY GOALS &amp; PROGRESS</h3>
+            </div>
+            <button type="button" id="goals-target-btn" class="notion-btn notion-btn-subtle edit-target-pill" title="Edit Weekly Target Hours">
+              <svg class="mono-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
+                <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
+              </svg>
+              <span data-i18n="editTargetBtn">Edit Target</span>
+            </button>
+          </div>
+
+          <!-- Inline Weekly Target Hours Editor -->
+          <form id="goals-target-form" class="inline-form-row stats-target-form" hidden novalidate>
+            <label for="goals-target-input" class="field-label" data-i18n="weeklyTargetHoursLabel">Weekly Focus Target (hours):</label>
+            <input type="number" id="goals-target-input" class="notion-input" min="2" max="42" step="0.5" value="15.0" style="max-width: 110px;">
+            <button type="submit" class="notion-btn notion-btn-primary" data-i18n="saveBtn">Save</button>
+            <button type="button" id="goals-target-cancel-btn" class="notion-btn notion-btn-subtle" data-i18n="cancelBtn">Cancel</button>
+          </form>
+
+          <div class="goals-card stats-goals-card">
+            <div class="goal-top-row">
+              <span class="goal-label">
+                <span data-i18n="focusHoursLabel">Focus Hours</span>: <strong id="goal-focus-current" class="goal-focus-accent">7.5h</strong> / <span id="goal-focus-target">15.0h</span>
+              </span>
+              <span id="goal-focus-pct" class="goal-pct-badge">50%</span>
+            </div>
+            <div class="goal-progress-track" aria-hidden="true">
+              <div id="goal-progress-fill" class="goal-progress-fill" style="width: 50%"></div>
+            </div>
+
+            <div class="goal-stat-row">
+              <span class="goal-stat-label">
+                <span data-i18n="completedTasksLabel">Completed Tasks</span>: <strong id="goal-completed-count" class="goal-stat-strong">3 / 8</strong>
+              </span>
+              <span class="goal-stat-icons">
+                <svg class="goal-mini-spark" viewBox="0 0 36 12" aria-hidden="true">
+                  <path d="M1 10 L9 8 L17 9 L25 4 L35 6"/>
+                </svg>
+              </span>
+            </div>
+
+            <div class="goal-stat-row">
+              <span class="goal-stat-label">
+                <span data-i18n="weeklyEfficiencyLabel">Weekly Efficiency</span>: <strong id="goal-efficiency-val" class="goal-stat-strong">94%</strong>
+              </span>
+              <svg class="goal-amber-spark" viewBox="0 0 48 14" aria-hidden="true">
+                <path d="M1 11 L8 9 L15 11 L22 6 L29 8 L37 3 L47 2"/>
+              </svg>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- ======================================================================= -->
+  <!-- WORKSPACE VIEW 4: DEDICATED SETTINGS WORKSPACE (LANGUAGE, FONT, THEME)  -->
+  <!-- ======================================================================= -->
+  <div id="settings-workspace-view" class="settings-workspace" hidden>
+    <main class="settings-main-canvas" aria-label="Workspace Settings">
+      <div class="settings-shell">
+        <div class="stats-header">
+          <div>
+            <h2 class="canvas-title" data-i18n="settingsPageTitle">Workspace Preferences &amp; Settings</h2>
+            <p class="canvas-subtitle" data-i18n="settingsPageSubtitle">Customize language consistency, font scaling, theme appearance, and Focus Mode notification defaults.</p>
+          </div>
+          <button type="button" id="settings-back-calendar-btn" class="notion-btn notion-btn-subtle" data-i18n="backToCalendar">
+            &larr; Back to Calendar
+          </button>
+        </div>
+
+        <div class="settings-cards-stack">
+          <!-- 1. Language Consistency -->
+          <section class="settings-card">
+            <div class="settings-card-info">
+              <h3 class="callout-title" data-i18n="settingLangTitle">Interface &amp; AI Assistant Language</h3>
+              <p class="callout-message" data-i18n="settingLangDesc">Updates all UI labels and instructs the AI Scheduling Assistant to reply strictly in your chosen language.</p>
+            </div>
+            <div class="settings-control-group">
+              <select id="settings-language-select" class="notion-input settings-select" aria-label="Language Preference">
+                <option value="en">English (Default)</option>
+                <option value="vi">Tiếng Việt</option>
+              </select>
+            </div>
+          </section>
+
+          <!-- 2. Font Size / UI Scale -->
+          <section class="settings-card">
+            <div class="settings-card-info">
+              <h3 class="callout-title" data-i18n="settingFontTitle">Font Size &amp; UI Scale</h3>
+              <p class="callout-message" data-i18n="settingFontDesc">Adjusts the root --font-scale across calendar blocks, chat messages, and notes.</p>
+            </div>
+            <div class="settings-control-group">
+              <select id="settings-font-scale-select" class="notion-input settings-select" aria-label="Font Size Scale">
+                <option value="0.9">Small (90%)</option>
+                <option value="1" selected>Default (100%)</option>
+                <option value="1.12">Large (112%)</option>
+                <option value="1.25">Extra Large (125%)</option>
+              </select>
+            </div>
+          </section>
+
+          <!-- 3. Appearance / Theme -->
+          <section class="settings-card">
+            <div class="settings-card-info">
+              <h3 class="callout-title" data-i18n="settingThemeTitle">Workspace Theme</h3>
+              <p class="callout-message" data-i18n="settingThemeDesc">Switch between high-contrast Obsidian Dark Mode and warm Paper Light Mode.</p>
+            </div>
+            <div class="settings-control-group">
+              <select id="settings-theme-select" class="notion-input settings-select" aria-label="Workspace Theme">
+                <option value="dark">Dark Mode</option>
+                <option value="light">Light Mode</option>
+              </select>
+            </div>
+          </section>
+
+          <!-- 4. Timetable Vertical Zoom -->
+          <section class="settings-card">
+            <div class="settings-card-info">
+              <h3 class="callout-title" data-i18n="settingZoomTitle">24-Hour Timetable Vertical Zoom</h3>
+              <p class="callout-message" data-i18n="settingZoomDesc">You can also hold Ctrl + Scroll directly over the 24-hour calendar grid to zoom smoothly between 40px/hr and 96px/hr.</p>
+            </div>
+            <div class="settings-control-group">
+              <select id="settings-grid-zoom-select" class="notion-input settings-select" aria-label="Timetable Vertical Zoom">
+                <option value="44">Compact (44px / hr)</option>
+                <option value="56" selected>Standard (56px / hr)</option>
+                <option value="72">Spacious (72px / hr)</option>
+                <option value="88">Detailed (88px / hr)</option>
+              </select>
+            </div>
+          </section>
+
+          <!-- 5. Notification & Focus Mode Defaults -->
+          <section class="settings-card">
+            <div class="settings-card-info">
+              <h3 class="callout-title" data-i18n="settingFocusTitle">Notifications &amp; Picture-in-Picture Focus Mode</h3>
+              <p class="callout-message" data-i18n="settingFocusDesc">Configure reminder lead time before sessions start and automatic Picture-in-Picture Focus HUD launch.</p>
+            </div>
+            <div class="settings-control-group settings-inline-controls">
+              <select id="settings-lead-time-select" class="notion-input settings-select" aria-label="Default Reminder Lead Time">
+                <option value="5">5 mins before</option>
+                <option value="10" selected>10 mins before</option>
+                <option value="15">15 mins before</option>
+                <option value="30">30 mins before</option>
+                <option value="0">At start time</option>
+              </select>
+            </div>
+          </section>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- ======================================================================= -->
   <!-- CONTEXT MENUS (Cursor-anchored Frosted-Glass Context Menus)             -->
   <!-- ======================================================================= -->
   <div id="calendar-context-menu" class="notion-context-menu" role="menu" aria-label="Calendar Actions" hidden>
@@ -586,9 +788,9 @@
       </button>
       <button type="button" class="ctx-item" data-action="start-focus" role="menuitem">
         <svg class="mono-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
-        <span>Start focus session (25:00)</span>
+        <span id="ctx-focus-label" data-i18n="enableFocusMode">Enable Focus Mode</span>
       </button>
-      <button type="button" class="ctx-item" data-action="toggle-chain" role="menuitem">
+      <button type="button" class="ctx-item" data-action="toggle-chain" role="menuitem" id="ctx-chain-btn">
         <svg class="mono-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
         <span id="ctx-chain-label">Link to next task</span>
       </button>
@@ -769,20 +971,33 @@
   <!-- High-Priority Floating Upcoming-Task Reminder Banner Stack (Top-Right below header) -->
   <div id="reminder-banner-stack" class="reminder-banner-stack" aria-live="assertive"></div>
 
-  <!-- Floating Bottom-Center 25:00 Pomodoro Focus Pill (Zero emojis, clean SVG icons) -->
-  <div id="pomodoro-pill" class="pomodoro-focus-pill" aria-label="Pomodoro Focus Timer">
-    <svg class="pomo-timer-icon" viewBox="0 0 24 24" aria-hidden="true">
-      <circle cx="12" cy="13" r="8"/>
-      <path d="M12 9v4l2.5 1.5M9 2h6M12 2v3"/>
-    </svg>
-    <span id="pomo-time-display" class="pomo-time-display">25:00</span>
-    <span id="pomo-task-label" class="pomo-task-label" hidden>Focus</span>
-    <button type="button" id="pomo-toggle-btn" class="pomo-play-btn" aria-label="Start or pause 25 minute focus timer" title="Start / Pause Focus Timer">
-      <span id="pomo-toggle-label">Start</span>
-    </button>
-    <button type="button" id="pomo-reset-btn" class="pomo-reset-btn" aria-label="Reset focus timer" title="Reset 25:00" hidden>
-      Reset
-    </button>
+  <!-- Persistent Picture-in-Picture (PiP) Focus Mode Floating HUD Card (Bottom-Right, stays across all 4 tabs) -->
+  <div id="pip-focus-hud" class="pip-focus-hud" role="region" aria-label="Picture-in-Picture Active Focus Mode" hidden>
+    <div class="pip-hud-top">
+      <span class="pip-badge-group">
+        <span id="pip-cat-dot" class="status-dot dot-blue" aria-hidden="true"></span>
+        <span id="pip-cat-label" class="pip-kicker">FOCUS MODE ACTIVE</span>
+      </span>
+      <span id="pip-status-tag" class="pip-live-pill">LIVE</span>
+    </div>
+    <div class="pip-hud-body">
+      <div class="pip-task-info">
+        <strong id="pip-task-title" class="pip-task-title">Study Session</strong>
+        <span id="pip-task-slot" class="pip-task-slot">Scheduled Session</span>
+      </div>
+      <div id="pip-countdown-display" class="pip-countdown-mono">25:00</div>
+    </div>
+    <div class="pip-progress-track" aria-hidden="true">
+      <div id="pip-progress-fill" class="pip-progress-fill" style="width: 100%"></div>
+    </div>
+    <div class="pip-hud-actions">
+      <button type="button" id="pip-pause-btn" class="notion-btn notion-btn-subtle pip-action-btn">
+        <span id="pip-pause-label">Pause</span>
+      </button>
+      <button type="button" id="pip-disable-btn" class="notion-btn notion-btn-primary pip-disable-btn">
+        <span data-i18n="disableFocusMode">Disable Focus Mode</span>
+      </button>
+    </div>
   </div>
 
   <!-- ======================================================================= -->
@@ -860,7 +1075,7 @@
       </form>
 
       <!-- PART 3.3: Sequential Task Grouping ("Link to Next Task") -->
-      <div class="popover-group-box">
+      <div class="popover-group-box" id="popover-group-box">
         <label for="popover-link-target" class="field-label">Sequential Task Chain</label>
         <div class="inline-form-row">
           <select id="popover-link-target" class="notion-input" style="flex: 1;">
@@ -869,9 +1084,14 @@
           <button type="button" id="popover-link-btn" class="notion-btn notion-btn-subtle">Link</button>
           <button type="button" id="popover-unlink-btn" class="notion-btn notion-btn-ghost" hidden>Unlink</button>
         </div>
+        <span id="popover-chain-hint" class="field-hint" hidden>No subsequent tasks later today to link forward.</span>
       </div>
 
       <div class="popover-actions">
+        <button type="button" id="popover-focus-btn" class="popover-action-btn">
+          <span class="action-main" id="popover-focus-main">Enable Focus Mode</span>
+          <span class="action-sub">Pin Picture-in-Picture countdown HUD &amp; approach alert</span>
+        </button>
         <button type="button" id="popover-pin-btn" class="popover-action-btn">
           <span class="action-main">Pin Time Slot</span>
           <span class="action-sub">Keep this time fixed when schedule updates</span>
@@ -904,8 +1124,15 @@
           <span class="detail-label">Type</span>
           <span id="popover-fixed-category" class="priority-tag tag-fixed">Routine / Class</span>
         </div>
+        <p id="popover-fixed-lock-note" class="field-hint">
+          University lectures and fixed routines are immovable and cannot be dragged by task chains. Right-click or use the button below to schedule a study session immediately after this slot ends.
+        </p>
       </div>
       <div class="popover-actions">
+        <button type="button" id="popover-study-after-fixed-btn" class="popover-action-btn">
+          <span class="action-main">Schedule Study Right After</span>
+          <span class="action-sub">Anchor a study block immediately at this class's end time</span>
+        </button>
         <button type="button" id="popover-hide-fixed-btn" class="popover-action-btn popover-action-danger">
           <span class="action-main">Remove for This Week</span>
           <span class="action-sub">Skip this class or break slot to open free study time</span>

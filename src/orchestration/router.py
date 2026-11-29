@@ -47,7 +47,13 @@ from src.capabilities.reoptimizer import (
 )
 from src.capabilities.retrieval import RetrievalEngine
 from src.capabilities.scheduler import DAILY_CAP_HARD_MINUTES, calculate_priority_score, schedule_tasks
-from src.capabilities.vi_parser import classify_intent, fold, parse_clarification_answer, parse_time_window
+from src.capabilities.vi_parser import (
+    classify_intent,
+    fold,
+    is_continuous_single_session_title,
+    parse_clarification_answer,
+    parse_time_window,
+)
 from src.orchestration.state import SESSION_MANAGER
 from src.safety.guardrails import (
     ERR_GIBBERISH_INPUT,
@@ -735,6 +741,9 @@ def _plan_and_respond(
                        template_matches=template_matches, schedule_result=result, **fields)
 
     for task in extracted_tasks:
+        if is_continuous_single_session_title(task.title):
+            task.is_splittable = False
+            task.splittable = False
         task.priority_score = calculate_priority_score(task, now)
 
     # -----------------------------------------------------------------
@@ -815,7 +824,8 @@ def _plan_and_respond(
             needs_decomposition = (
                 (task.estimated_minutes or 0) > DECOMPOSITION_THRESHOLD_MINUTES
                 and task.task_id not in template_filled
-                and task.is_splittable                      # "làm liền một mạch" is respected
+                and task.is_splittable
+                and task.splittable                      # "làm liền một mạch" / continuous events are respected
                 and not _is_strict_pinned(task)
             )
             if needs_decomposition:

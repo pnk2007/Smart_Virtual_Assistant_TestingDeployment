@@ -84,6 +84,8 @@
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 10px;
+  --font-scale: 1;
+  --hour-height: 56px;
 }
 
 [data-theme="dark"] {
@@ -179,7 +181,7 @@ body {
   background-color: var(--bg-canvas);
   color: var(--text-primary);
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: calc(14px * var(--font-scale, 1));
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
@@ -2902,7 +2904,7 @@ h1, h2, h3, p {
   position: relative;
   display: grid;
   grid-template-columns: 54px repeat(7, minmax(0, 1fr));
-  height: 1344px; /* 24 hours (00:00 to 24:00) * 56px/hr */
+  height: calc(24 * var(--hour-height, 56px));
 }
 
 .gcal-time-axis {
@@ -2929,8 +2931,8 @@ h1, h2, h3, p {
   background-image:
     linear-gradient(to bottom, var(--border-hairline) 1px, transparent 1px),
     linear-gradient(to bottom, rgba(125, 125, 125, 0.08) 1px, transparent 1px);
-  background-size: 100% 56px, 100% 28px;
-  background-position: 0 0, 0 28px;
+  background-size: 100% var(--hour-height, 56px), 100% calc(var(--hour-height, 56px) / 2);
+  background-position: 0 0, 0 calc(var(--hour-height, 56px) / 2);
   cursor: cell;
 }
 
@@ -3870,6 +3872,352 @@ h1, h2, h3, p {
   font-size: 11.5px;
   text-align: right;
   color: var(--text-secondary);
+}
+
+/* ---------------- V11: History Stack, 4-Tab Views, Summary Strip, Chain Lines & PiP Focus HUD ---------------- */
+.history-btn-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-sidebar);
+}
+
+.history-btn {
+  padding: 4px 7px;
+  border-radius: 4px;
+}
+
+.history-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.calendar-summary-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  border-radius: var(--radius-md);
+  background: var(--bg-sidebar);
+  border: 1px solid var(--border-hairline);
+}
+
+.summary-strip-metrics {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.summary-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: calc(12px * var(--font-scale, 1));
+  color: var(--text-secondary);
+}
+
+.summary-pill strong {
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: calc(12px * var(--font-scale, 1));
+}
+
+.summary-hint {
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.summary-open-stats-btn {
+  padding: 4px 10px;
+  font-size: 11.5px;
+}
+
+/* Dedicated Stats & Settings Workspaces */
+.stats-workspace,
+.settings-workspace {
+  min-height: calc(100vh - 48px);
+  background-color: var(--bg-canvas);
+}
+
+.stats-main-canvas,
+.settings-main-canvas {
+  padding: 28px 36px;
+  display: flex;
+  justify-content: center;
+}
+
+.stats-shell,
+.settings-shell {
+  width: 100%;
+  max-width: 980px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.stats-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.stats-kpi-grid {
+  margin-bottom: 0;
+}
+
+.stats-goals-panel {
+  padding: 18px 20px;
+  border-radius: var(--radius-md);
+  background: var(--bg-sidebar);
+  border: 1px solid var(--border-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.edit-target-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.stats-target-form {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+  border: 1px solid var(--border-hairline);
+  align-items: center;
+}
+
+.settings-cards-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.settings-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 16px 20px;
+  border-radius: var(--radius-md);
+  background: var(--bg-sidebar);
+  border: 1px solid var(--border-hairline);
+}
+
+.settings-card-info {
+  flex: 1;
+  min-width: 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.settings-control-group {
+  min-width: 210px;
+}
+
+.settings-select {
+  width: 100%;
+  font-weight: 500;
+}
+
+/* Sequential Chain Vertical Connector Accent & Disabled Context Action */
+.gcal-time-block[data-group-id] {
+  border-left-width: 3.5px;
+  box-shadow: inset 2px 0 0 0 var(--accent-blue), 0 2px 6px rgba(0, 0, 0, 0.15);
+}
+
+.gcal-chain-connector {
+  position: absolute;
+  width: 2px;
+  background: repeating-linear-gradient(
+    to bottom,
+    var(--accent-blue) 0px,
+    var(--accent-blue) 4px,
+    transparent 4px,
+    transparent 7px
+  );
+  z-index: 3;
+  pointer-events: none;
+}
+
+.ctx-item.is-disabled,
+.ctx-item:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.field-hint {
+  font-size: 11px;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+/* Persistent Picture-in-Picture (PiP) Focus Mode Floating HUD Card (Bottom-Right) */
+.pip-focus-hud {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 950;
+  width: 315px;
+  padding: 13px 15px;
+  border-radius: var(--radius-lg);
+  background: var(--popover-glass-bg);
+  backdrop-filter: blur(18px) saturate(185%);
+  -webkit-backdrop-filter: blur(18px) saturate(185%);
+  border: 1px solid var(--accent-blue);
+  box-shadow: var(--shadow-popover), 0 0 0 1px rgba(82, 156, 202, 0.25);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  animation: toastSpringIn 260ms var(--ease-spring) both;
+}
+
+body.has-pip-focus .toast-stack {
+  bottom: 175px;
+}
+
+.pip-hud-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pip-badge-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pip-kicker {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--text-secondary);
+}
+
+.pip-live-pill {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(52, 211, 153, 0.18);
+  color: #34D399;
+}
+
+.pip-live-pill.is-paused {
+  background: rgba(245, 158, 11, 0.18);
+  color: #F59E0B;
+}
+
+.pip-hud-body {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pip-task-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pip-task-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pip-task-slot {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.pip-countdown-mono {
+  font-family: var(--font-mono);
+  font-size: 21px;
+  font-weight: 700;
+  color: var(--accent-blue);
+  letter-spacing: -0.02em;
+  flex-shrink: 0;
+}
+
+.pip-progress-track {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--block-fixed-bg);
+  overflow: hidden;
+}
+
+.pip-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent-blue);
+  transition: width 300ms linear;
+}
+
+.pip-hud-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pip-action-btn {
+  padding: 5px 10px;
+  font-size: 11.5px;
+}
+
+.pip-disable-btn {
+  flex: 1;
+  padding: 5px 10px;
+  font-size: 11.5px;
+  justify-content: center;
+}
+
+/* Font-scale responsive typography adjustments */
+.canvas-title {
+  font-size: calc(18px * var(--font-scale, 1));
+}
+.callout-title,
+.popover-title {
+  font-size: calc(13.5px * var(--font-scale, 1));
+}
+.notion-input,
+.notion-btn,
+.chat-msg {
+  font-size: calc(13px * var(--font-scale, 1));
+}
+.gcal-block-title,
+.pool-title {
+  font-size: calc(11.5px * var(--font-scale, 1));
 }
 
 /* ---------------- Accessibility: Reduced Motion ---------------- */
