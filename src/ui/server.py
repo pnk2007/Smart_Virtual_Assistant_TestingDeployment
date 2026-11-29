@@ -188,6 +188,16 @@ def _localize_response_message(resp: OrchestratorResponse, language: Optional[st
     msg = resp.message or ""
     if resp.status == "OK" and resp.committed and blocks:
         msg = f"Scheduled {len(blocks)} session(s) ({dur_str}) without conflicts."
+        # Keep the router's break reminder for a long fixed block (ADR-008 D11).
+        if "nên nghỉ" in (resp.message or ""):
+            long_blk = max(blocks, key=lambda b: b.duration_minutes)
+            lh, lm = divmod(int(long_blk.duration_minutes), 60)
+            long_str = f"{lh}h {lm}m" if lh and lm else (f"{lh}h" if lh else f"{lm}m")
+            msg += (
+                f" Note: '{long_blk.title}' runs {long_str} straight "
+                f"({long_blk.start_time:%H:%M}–{long_blk.end_time:%H:%M}); "
+                "take a 10–15 min break every 60–90 minutes."
+            )
     elif resp.status == "CLARIFICATION_NEEDED":
         field_en = {
             "deadline": "deadline",
@@ -201,8 +211,10 @@ def _localize_response_message(resp: OrchestratorResponse, language: Optional[st
         msg = f"More details needed. {prefix}Please specify the {missing_en}."
     elif resp.status == "PENDING_APPROVAL":
         parts = [t for t in (resp.extracted_tasks or []) if t.is_decomposed]
+        n_parts = len(parts) or len(blocks)
+        sessions = f" across {len(blocks)} sessions" if blocks and len(blocks) != n_parts else ""
         msg = (
-            f"Large task split into {len(parts) or len(blocks)} study sessions ({dur_str}). "
+            f"Large task split into {n_parts} parts ({dur_str}){sessions}. "
             "Click 'Save Study Sessions' to commit to your calendar."
         )
     elif resp.status == "OVERLOAD":
@@ -215,7 +227,19 @@ def _localize_response_message(resp: OrchestratorResponse, language: Optional[st
             req_h = ov.get("required_hours")
             avail_h = ov.get("available_free_hours")
             if req_h is not None and avail_h is not None:
-                msg = f"Schedule overload: {req_h}h needed before deadline, but only {avail_h}h of open capacity remains."
+                # Keep the requested time window and the shortfall (ADR-008 D13).
+                where = "before the deadline"
+                w_start, w_end = ov.get("window_start"), ov.get("deadline")
+                if w_start and w_end:
+                    try:
+                        ws, we = datetime.fromisoformat(w_start), datetime.fromisoformat(w_end)
+                        where = f"in the window {ws:%H:%M %d/%m}–{we:%H:%M %d/%m}"
+                    except ValueError:
+                        pass
+                msg = f"Schedule overload: {req_h}h needed {where}, but only {avail_h}h of open capacity remains"
+                deficit = ov.get("deficit_hours")
+                msg += f" ({deficit}h short)." if deficit else "."
+                msg += " Choose an option below."
             else:
                 msg = "Not enough open study slots before the deadline. Please select a resolution strategy below."
     elif resp.status == "REJECTED":
@@ -338,6 +362,17 @@ def create_ui_app(settings: Optional[Settings] = None) -> FastAPI:
     app.state.settings = settings or Settings.from_env()
     app.include_router(api_router)
     app.mount("/static", StaticFiles(directory=UI_STATIC_DIR), name="ui_static")
+
+    @app.middleware("http")
+    async def _revalidate_static(request: Request, call_next):
+        # The browser must re-check app.js / style.css on every load (cheap: ETag -> 304).
+        # Without this, Chrome kept an old app.js after a merge and the new index.html broke
+        # ("Current Week", empty grid, "reading 'addEventListener'" of null).
+        response = await call_next(request)
+        path = request.url.path
+        if path.startswith("/static/") or path in ("/app.js", "/style.css"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
 
     @app.get("/", include_in_schema=False)
     def index() -> FileResponse:
@@ -1262,6 +1297,8 @@ def create_ui_app(settings: Optional[Settings] = None) -> FastAPI:
             "updated": True,
             "block": updated_blk.model_dump(mode="json") if updated_blk else None,
             "rippled_block_ids": rippled_ids,
+            "recurrence_rule": eff_rule or "NONE",
+            "series_id": eff_series or None,
             "reference_now": now.isoformat(),
             "message": (
                 f"Task updated (+{len(rippled_ids)} linked session(s) shifted)"

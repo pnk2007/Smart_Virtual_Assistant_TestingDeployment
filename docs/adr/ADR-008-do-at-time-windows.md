@@ -124,6 +124,16 @@ analysis also counted the free time from *now* to the window end (24.75 h, defic
 window (1.5 h free, 1.5 h missing), says "trong khung 07:00 03/12–12:00 03/12" and offers D as "choose another or a
 wider window". Removing either fix fails a test.
 
+### D14. Merge with `feat/v11-qa-fixes-undo-tabs-and-focus-mode` (30/11)
+
+* The teammate's UI (Undo/Redo, Notes/Stats/Settings tabs, Focus Mode, right-click menus, 24 h grid, EN/VI
+  setting, recurrence) is taken as is. Our time and solver logic (D1–D13) is kept.
+* The teammate's rule "continuous events are one sitting" (mock exam, meeting, gym, movie, dentist) is kept,
+  but a study verb wins over an event word: "ôn bài kiểm tra 5 tiếng", "đọc tài liệu meeting" stay splittable.
+* The English reply text in `src/ui/server.py` keeps the D11 break reminder and the D13 window + shortfall.
+* The teammate's new test called `parse_request(..., use_llm=False)`, which does not exist; it was fixed to use
+  the real API. Regression tests: `tests/test_v11_merge.py`.
+
 ## 3. Evidence
 
 * `tests/data/time_expressions.json` (24 sentences: 17 Vietnamese "do it at", 2 deadlines, the 5 sentences of the
@@ -134,6 +144,7 @@ wider window". Removing either fix fails a test.
 * Mutation checks: removing Gemini's `start_iso` mapping fails 2 tests; removing the hand-in verbs fails 2 tests.
 * Live check (29/11): 23/24 PASS, 22/24 answered by Gemini; T18 and T20 led to D7 and D8 (tests added).
 * Live benchmark `v3_live` (29/11): 29/30; TC23 led to D9 (test added).
+* After the D14 merge: full suite 408 passed, Vietnamese 30/30, English 30/30.
 * Full suite 393 passed; disabling the intra-day rule fails its test. Benchmarks unchanged: Vietnamese 30/30, English 30/30 (128/128 entities).
 * Changed expectation: `test_router.py::test_v5_compound_bilingual_clause_splitting_and_multiday_parts` -
   "Đi chợ ngày mai" is now done tomorrow (07:00-23:00) instead of "before tomorrow 21:00".

@@ -737,7 +737,8 @@ def test_v10_block_create_grouping_recurrence_month_and_notes(tmp_path):
     assert n_get["notes"][0]["title"] == "Exam Notes"
 
 
-def test_v11_splittable_vs_continuous_events_and_history_restore(tmp_path):
+def test_v11_splittable_vs_continuous_events_and_history_restore(tmp_path, monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     from pathlib import Path
     from fastapi.testclient import TestClient
     from src.api.settings import Settings
@@ -759,12 +760,13 @@ def test_v11_splittable_vs_continuous_events_and_history_restore(tmp_path):
         "Làm bài thi thử 2 tiếng trước 21h tối mai",
         "Xem phim 2 tiếng trước 22h tối mai",
     ]:
-        intent, tasks = parse_request(text, REFERENCE_NOW, use_llm=False)
+        parsed = parse_request(text, REFERENCE_NOW)
+        intent, tasks = parsed.intent, parsed.tasks
         assert intent == "ADD_TASK" and len(tasks) == 1
         assert tasks[0].is_splittable is False, f"Expected splittable=False for {text!r}"
         assert tasks[0].splittable is False, f"Expected splittable=False for {text!r}"
         # Even if passed to decompose_large_task, continuous events are never split into Part 1/2
-        chunks = decompose_large_task(tasks[0], use_llm=False)
+        chunks = decompose_large_task(tasks[0])
         assert len(chunks) == 1 and chunks[0].splittable is False
 
     # 3. Divisible multi-hour study/reading/writing tasks get splittable=True
@@ -772,7 +774,8 @@ def test_v11_splittable_vs_continuous_events_and_history_restore(tmp_path):
         "Study Calculus 4 hours by Friday at 21:00",
         "Ôn tập Giải tích 4 tiếng trước 21h thứ Sáu",
     ]:
-        intent, tasks = parse_request(text, REFERENCE_NOW, use_llm=False)
+        parsed = parse_request(text, REFERENCE_NOW)
+        intent, tasks = parsed.intent, parsed.tasks
         assert intent == "ADD_TASK" and len(tasks) == 1
         assert tasks[0].is_splittable is True and tasks[0].splittable is True
 
@@ -842,6 +845,6 @@ def test_v11_splittable_vs_continuous_events_and_history_restore(tmp_path):
             "reference_now": ref_iso,
         },
     ).json()
-    assert restore_res["restored"] is True and restore_res["block_count"] == 1
+    assert restore_res["restored"] is True and restore_res["blocks_count"] == 1
 
 
