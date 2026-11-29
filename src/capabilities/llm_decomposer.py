@@ -622,6 +622,7 @@ def _deterministic_chunk_task(task: TaskItem) -> list[TaskItem]:
                 task_id=f"{task.task_id}_SUB{part_idx:02d}",
                 title=f"{task.title} (Phần {part_idx})",
                 deadline=task.deadline,
+                requested_start=task.requested_start,   # parts stay inside a "do it at" window (v11)
                 estimated_minutes=current_dur,
                 importance=task.importance,
                 priority_score=task.priority_score,
@@ -673,6 +674,7 @@ def _enforce_duration_conservation(
                 task_id=f"{parent_task.task_id}_SUB{idx:02d}",
                 title=f"{parent_task.title} — {st.subtask_title}",
                 deadline=parent_task.deadline,
+                requested_start=parent_task.requested_start,   # parts stay inside a "do it at" window (v11)
                 estimated_minutes=dur,
                 importance=parent_task.importance,
                 priority_score=parent_task.priority_score,

@@ -965,7 +965,12 @@ def parse_vietnamese_request(user_input: str, reference_now: datetime) -> Parsed
                 deadline=p.deadline or shared_deadline,
                 estimated_minutes=p.minutes,
                 importance=importance if importance is not None else DEFAULT_IMPORTANCE,
-                is_splittable=p.is_splittable and p.requested_start is None,
+                # Only an exact slot ("từ 13:00 … 5 tiếng" = 13:00-18:00) is kept in one piece. A soft window
+                # ("5 tiếng vào chủ nhật") is still split into study sessions inside it (v11 fix).
+                is_splittable=p.is_splittable and not (
+                    p.requested_start is not None and p.deadline is not None and p.minutes
+                    and p.deadline == p.requested_start + timedelta(minutes=p.minutes)
+                ),
                 requested_start=p.requested_start,
                 dependencies=[task_ids[j] for j in deps[i]],
                 duration_provenance="user_explicit" if p.minutes is not None else None,

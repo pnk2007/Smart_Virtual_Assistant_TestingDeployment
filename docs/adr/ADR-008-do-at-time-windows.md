@@ -91,6 +91,20 @@ ngày thứ Tư", came back splittable from Gemini, so 8 h were decomposed and s
 expected daily-cap overload. The rules mark a task non-splittable only on an explicit word ("liền", "liên tục",
 "không chia"), so that signal now overrides Gemini's `is_splittable`.
 
+### D10. Long work in a soft window is still split (user test, 29/11)
+"học vật lý 5 tiếng vào chủ nhật" was booked as one 5-hour block: the Step 5 rule "a task with a requested start is
+one piece" (meant for "từ 8h đến 10h") also caught the new soft windows, and decomposed parts lost the window start.
+Now only an **exact slot** (`deadline == start + duration`) is kept in one piece; soft windows are split and
+decomposed as usual, and every part keeps `requested_start`, so all sessions stay inside the window.
+
+### D11. A long exact slot is kept whole, with a break reminder (team decision, 29/11)
+"học vật lý trong 5 tiếng từ 13:00 chủ nhật" is an exact slot chosen by the user, so it stays one block
+(13:00-18:00): splitting it would either move work out of the slot or silently drop study time. Options considered:
+A keep it silently, B split into sessions with breaks inside the slot (4.5 h instead of 5 h), C keep it and remind.
+The team chose **C**: when an exact slot is longer than one study session (`LONG_PINNED_REMINDER_MINUTES` = 120),
+the confirmation adds "Lưu ý: '<task>' kéo dài 5 giờ liên tục (13:00–18:00); bạn nên nghỉ 10–15 phút sau mỗi
+60–90 phút học."
+
 ## 3. Evidence
 
 * `tests/data/time_expressions.json` (24 sentences: 17 Vietnamese "do it at", 2 deadlines, the 5 sentences of the
@@ -101,7 +115,7 @@ expected daily-cap overload. The rules mark a task non-splittable only on an exp
 * Mutation checks: removing Gemini's `start_iso` mapping fails 2 tests; removing the hand-in verbs fails 2 tests.
 * Live check (29/11): 23/24 PASS, 22/24 answered by Gemini; T18 and T20 led to D7 and D8 (tests added).
 * Live benchmark `v3_live` (29/11): 29/30; TC23 led to D9 (test added).
-* Full suite 383 passed. Benchmarks unchanged: Vietnamese 30/30, English 30/30 (128/128 entities).
+* Full suite 387 passed. Benchmarks unchanged: Vietnamese 30/30, English 30/30 (128/128 entities).
 * Changed expectation: `test_router.py::test_v5_compound_bilingual_clause_splitting_and_multiday_parts` -
   "Đi chợ ngày mai" is now done tomorrow (07:00-23:00) instead of "before tomorrow 21:00".
 

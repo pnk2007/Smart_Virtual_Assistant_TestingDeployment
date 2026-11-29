@@ -227,3 +227,33 @@ def test_rules_continuous_signal_wins_over_gemini_splittable(monkeypatch):
     t = llm.parse_request("Mình muốn cày liền 8 tiếng bài tập Đại số tuyến tính trong ngày thứ Tư tuần này, "
                           "hạn 23h00 tối thứ Tư.", NOW).tasks[0]
     assert t.is_splittable is False
+
+
+# ---------------------------------------------------------------------------------------------
+# User test 29/11: long work in a soft window is still split; an exact slot stays one block.
+# ---------------------------------------------------------------------------------------------
+def test_long_task_in_a_soft_window_is_split_and_stays_inside_it(tmp_path):
+    res = _run("học vật lý 5 tiếng vào chủ nhật", tmp_path)
+    assert res.route == "DECOMPOSE_AND_SCHEDULE"
+    blocks = res.schedule_result.scheduled_blocks
+    assert sum(b.duration_minutes for b in blocks) == 300
+    assert all(datetime(2026, 11, 29, 7, 0) <= b.start_time and b.end_time <= datetime(2026, 11, 29, 23, 0) for b in blocks)
+    assert all(b.duration_minutes <= 120 for b in blocks)
+
+
+def test_evening_window_is_split_into_sessions(tmp_path):
+    res = _run("học vật lý 3 tiếng vào tối chủ nhật", tmp_path)
+    blocks = res.schedule_result.scheduled_blocks
+    assert len(blocks) >= 2 and all(b.start_time >= datetime(2026, 11, 29, 18, 0) for b in blocks)
+
+
+def test_exact_slot_is_kept_in_one_piece(tmp_path):
+    res = _run("học vật lý trong 5 tiếng từ 13:00 chủ nhật", tmp_path)
+    blocks = res.schedule_result.scheduled_blocks
+    assert [(b.start_time, b.end_time) for b in blocks] == [(datetime(2026, 11, 29, 13, 0), datetime(2026, 11, 29, 18, 0))]
+    assert "kéo dài 5 giờ liên tục" in res.message and "nghỉ" in res.message     # D11: kept whole, with a reminder
+
+
+def test_short_exact_slot_has_no_break_reminder(tmp_path):
+    res = _run("lúc 19h tối nay đọc sách 1 tiếng", tmp_path)
+    assert "Lưu ý" not in res.message

@@ -89,6 +89,8 @@ ERR_DATA_SOURCE_UNAVAILABLE: str = "ERR_DATA_SOURCE_UNAVAILABLE"
 ERR_SOLVER_FAILURE: str = "ERR_SOLVER_FAILURE"
 ERR_CYCLIC_DEPENDENCY: str = "ERR_CYCLIC_DEPENDENCY"
 ERR_MISSING_TASK_TITLE: str = "ERR_MISSING_TASK_TITLE"
+# An exact slot longer than one study session (60-90 min, max 120) gets a break reminder (ADR-008 D11).
+LONG_PINNED_REMINDER_MINUTES: int = 120
 _PLACEHOLDER_TITLE_RE = re.compile(r"^(?:task|c[oô]ng vi[eệ]c)\s+\d+$", re.IGNORECASE)
 ERR_DRAFT_NOT_FOUND: str = "ERR_DRAFT_NOT_FOUND"
 ERR_PROPOSAL_NOT_FOUND: str = "ERR_PROPOSAL_NOT_FOUND"
@@ -936,12 +938,15 @@ def _plan_and_respond(
         )
 
     route = "RETRIEVE_TEMPLATE_AND_SCHEDULE" if template_matches else "SCHEDULE_EXECUTION"
-    return commit(
-        ready_tasks, new_blocks, route,
-        f"Đã xếp {len(new_blocks)} khung giờ ({_minutes_label(schedule_result.total_scheduled_minutes)}), "
-        "không trùng lịch cố định.",
-        explanation=schedule_result.explanation,
-    )
+    message = (f"Đã xếp {len(new_blocks)} khung giờ ({_minutes_label(schedule_result.total_scheduled_minutes)}), "
+               "không trùng lịch cố định.")
+    # v11 (ADR-008 D11): an exact slot the user chose is kept whole, even when it is long; only remind them.
+    long_pinned = [b for b in pinned_blocks if b.duration_minutes > LONG_PINNED_REMINDER_MINUTES]
+    if long_pinned:
+        b = long_pinned[0]
+        message += (f" Lưu ý: '{b.title}' kéo dài {_minutes_label(b.duration_minutes)} liên tục "
+                    f"({b.start_time:%H:%M}–{b.end_time:%H:%M}); bạn nên nghỉ 10–15 phút sau mỗi 60–90 phút học.")
+    return commit(ready_tasks, new_blocks, route, message, explanation=schedule_result.explanation)
 
 
 # =====================================================================
