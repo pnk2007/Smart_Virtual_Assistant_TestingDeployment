@@ -94,6 +94,15 @@ EXAM_PHRASES: list[str] = [
 SPLITTABLE_FALSE_PHRASES: list[str] = [
     "lien mot mach", "mot mach", "lien mach", "khong chia nho", "khong chia", "khong tach", "lien tuc",
 ]
+# Continuous single-session events (exams/tests, appointments, meetings, workouts/sports, movies, meals, trips/outings)
+# Note: "on thi" / "on tap" / "study for exam" are divisible study preparation and stay splittable.
+CONTINUOUS_EVENT_TITLE_PHRASES: list[str] = [
+    "thi thu", "bai kiem tra", "kiem tra thu", "lam bai thi", "di thi",
+    "hop nhom", "cuoc hop", "xem phim", "kham rang", "kham benh", "kham suc khoe", "nha si", "bac si",
+    "di bien", "tam bien", "tap gym", "gym", "workout", "da bong", "cau long", "boi loi", "chay bo",
+    "mock exam", "practice exam", "team meeting", "group meeting", "meeting", "watch a movie", "watch movie",
+    "dentist", "doctor appointment", "appointment", "go to the beach", "go beach",
+]
 
 # Words stripped from the start / end of a title (folded, whole words, applied repeatedly).
 LEADING_FILLERS: list[str] = [
@@ -650,6 +659,27 @@ _SPLIT_FALSE_RE = re.compile(r"\b(?:" + "|".join(re.escape(p) for p in SPLITTABL
 _CONTINUOUS_VERB_RE = re.compile(r"\b(?:cay|ngoi|lam|hoc)\s+(lien)\b")
 # "học vật lý liền 3 tiếng": "liền" right before the duration also means continuous (v11 fix).
 _LIEN_BEFORE_DURATION_RE = re.compile(r"\b(lien)(?=\s+\d)")
+_CONTINUOUS_EVENT_TITLE_RE = re.compile(
+    r"\b(?:" + "|".join(re.escape(p) for p in sorted(CONTINUOUS_EVENT_TITLE_PHRASES, key=len, reverse=True)) + r")\b"
+)
+_STUDY_PREP_OVERRIDE_RE = re.compile(
+    # Study verbs win over event words: "ôn bài kiểm tra", "đọc tài liệu meeting", "học với bác sĩ" stay splittable.
+    r"\b(?:on|hoc|doc|xem\s+lai|soan|viet|chuan\s+bi|tim\s+hieu"
+    r"|prepare|study|studying|review|read|reading|revise|write|writing)\b"
+)
+
+
+def is_continuous_single_session_title(title: str) -> bool:
+    """
+    Returns True if `title` represents a continuous single-session event (mock exam, meeting,
+    movie, dentist/doctor appointment, workout/gym, beach/outing) rather than divisible study prep.
+    """
+    f = fold(title or "")
+    if not f:
+        return False
+    if _STUDY_PREP_OVERRIDE_RE.search(f):
+        return False
+    return bool(_CONTINUOUS_EVENT_TITLE_RE.search(f))
 
 _DEP_PREFIX_RE = re.compile(
     r"[\s,;:-]*sau khi\s+(?:da\s+)?(?:co|xong|lam xong|hoan thanh|hoan tat)\s+(?:ca\s+)?(?P<refs>.+?)"
@@ -809,6 +839,9 @@ def _parse_segment(src: str, folded: str, seg: _Segment, now: datetime) -> _Pars
     title_s = seg.title_start if seg.title_start is not None else s
     title_e = seg.title_end if seg.title_end is not None else e
     title = _build_title(src, title_s, title_e, masked)
+
+    if is_splittable and is_continuous_single_session_title(title):
+        is_splittable = False
 
     if importance is None and _EXAM_RE.search(folded[s:e]):
         importance_inferred: Optional[int] = 4

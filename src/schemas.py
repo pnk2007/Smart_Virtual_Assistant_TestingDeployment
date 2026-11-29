@@ -1,6 +1,6 @@
 from datetime import datetime
 from typing import Literal, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 # ===========================================================================
@@ -116,6 +116,7 @@ class TaskItem(BaseModel):
     duration_provenance: Optional[str] = "user_explicit"
     dependencies: list[str] = Field(default_factory=list)
     is_splittable: bool = True
+    splittable: bool = True
     status: Literal["PENDING", "SCHEDULED", "COMPLETED", "CANCELLED"] = "PENDING"
     # Set when the user fixed the time ("từ 8h đến 10h"): the block must be exactly
     # [requested_start, requested_start + estimated_minutes] (TC24, ADR-005).
@@ -125,6 +126,15 @@ class TaskItem(BaseModel):
     group_order: Optional[int] = None
     recurrence_rule: Optional[str] = None
     series_id: Optional[str] = None
+
+    @model_validator(mode="after")
+    def _sync_splittable_fields(self) -> "TaskItem":
+        fields_set = getattr(self, "model_fields_set", set())
+        if "splittable" in fields_set and "is_splittable" not in fields_set:
+            self.is_splittable = self.splittable
+        else:
+            self.splittable = self.is_splittable
+        return self
 
 
 class FixedSlot(BaseModel):

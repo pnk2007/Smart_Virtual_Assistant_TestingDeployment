@@ -20,17 +20,128 @@ const FULL_MONTHS = [
   "July", "August", "September", "October", "November", "December",
 ];
 const DAILY_LIMIT_HOURS = 6.0;
-const GRID_START_HOUR = 6;
-const GRID_END_HOUR = 23;
-const PX_PER_HOUR = 56; // 14px per 15-minute slot
+const GRID_START_HOUR = 0;
+const GRID_END_HOUR = 24;
+const DEFAULT_PX_PER_HOUR = 56; // 14px per 15-minute slot (24 * 56 = 1344px default height)
+const MAX_HISTORY_STACK = 30;
 
 const THEME_STORAGE_KEY = "appa_theme_v10";
+const LANG_STORAGE_KEY = "appa_language_v11";
+const FONT_SCALE_STORAGE_KEY = "appa_font_scale_v11";
+const GRID_ZOOM_STORAGE_KEY = "appa_grid_zoom_v11";
 const NOTIF_STORAGE_KEY = "appa_notifications_v10";
 const NOTIF_SETTINGS_KEY = "appa_notif_settings_v10";
 const POOL_STORAGE_KEY = "appa_task_pool_v10";
 const NOTES_STORAGE_KEY = "appa_rich_notes_v10";
 const CHAT_STORAGE_KEY = "appa_chat_feed_v10";
 const SVG_NS = "http://www.w3.org/2000/svg";
+
+const I18N_STRINGS = {
+  en: {
+    brandTitle: "Academic Personal Productivity Assistant",
+    tabCalendar: "Calendar",
+    tabNotes: "Notes",
+    tabStats: "Stats",
+    tabSettings: "Settings",
+    blockBusyTime: "+ Block Busy Time",
+    aiAssistantHeader: "AI SCHEDULING ASSISTANT",
+    sendSchedule: "Send / Schedule",
+    clearBtn: "Clear",
+    addBtn: "+ Add",
+    calendarFeedsHeader: "CALENDAR FEEDS & VIEW SETTINGS",
+    feedFixedClasses: "Fixed University Classes",
+    feedStudyPrep: "Study & Exam Prep",
+    feedCodingLabs: "Coding Labs & Homework",
+    feedPersonal: "Personal Commitments",
+    scheduledStudy: "Scheduled Study",
+    openFreeTime: "Open Free Time",
+    busiestDay: "Busiest Day",
+    openStatsAnalytics: "Full Stats & Goals",
+    weeklyTimetable: "Weekly Timetable",
+    viewWeek: "Week",
+    viewMonth: "Month",
+    viewAgenda: "Agenda",
+    todayBtn: "Today",
+    statsPageTitle: "Workload Statistics & Weekly Goals",
+    statsPageSubtitle: "Live interactive charts, capacity metrics, and weekly study targets.",
+    backToCalendar: "Back to Calendar",
+    weeklyGoalsHeader: "WEEKLY GOALS & PROGRESS",
+    editTargetBtn: "Edit Target",
+    weeklyTargetHoursLabel: "Weekly Focus Target (hours):",
+    saveBtn: "Save",
+    cancelBtn: "Cancel",
+    focusHoursLabel: "Focus Hours",
+    completedTasksLabel: "Completed Tasks",
+    weeklyEfficiencyLabel: "Weekly Efficiency",
+    settingsPageTitle: "Workspace Preferences & Settings",
+    settingsPageSubtitle: "Customize language consistency, font scaling, theme appearance, and Focus Mode notification defaults.",
+    settingLangTitle: "Interface & AI Assistant Language",
+    settingLangDesc: "Updates all UI labels and instructs the AI Scheduling Assistant to reply strictly in your chosen language.",
+    settingFontTitle: "Font Size & UI Scale",
+    settingFontDesc: "Adjusts the root --font-scale across calendar blocks, chat messages, and notes.",
+    settingThemeTitle: "Workspace Theme",
+    settingThemeDesc: "Switch between high-contrast Obsidian Dark Mode and warm Paper Light Mode.",
+    settingZoomTitle: "24-Hour Timetable Vertical Zoom",
+    settingZoomDesc: "You can also hold Ctrl + Scroll directly over the 24-hour calendar grid to zoom smoothly between 40px/hr and 96px/hr.",
+    settingFocusTitle: "Notifications & Picture-in-Picture Focus Mode",
+    settingFocusDesc: "Configure reminder lead time before sessions start and automatic Picture-in-Picture Focus HUD launch.",
+    enableFocusMode: "Enable Focus Mode",
+    disableFocusMode: "Disable Focus Mode",
+    nlPlaceholder: "Ask the AI assistant to schedule tasks, split exam prep, or check free slots...",
+  },
+  vi: {
+    brandTitle: "Academic Personal Productivity Assistant",
+    tabCalendar: "Lịch biểu",
+    tabNotes: "Ghi chú",
+    tabStats: "Thống kê",
+    tabSettings: "Cài đặt",
+    blockBusyTime: "+ Chặn giờ bận",
+    aiAssistantHeader: "TRỢ LÝ LẬP LỊCH AI",
+    sendSchedule: "Gửi / Xếp lịch",
+    clearBtn: "Xóa",
+    addBtn: "+ Thêm",
+    calendarFeedsHeader: "DANH MỤC LỊCH & HIỂN THỊ",
+    feedFixedClasses: "Lịch học cố định trên trường",
+    feedStudyPrep: "Ôn tập & Luyện thi",
+    feedCodingLabs: "Thực hành Code & Bài tập",
+    feedPersonal: "Công việc cá nhân",
+    scheduledStudy: "Giờ tự học",
+    openFreeTime: "Thời gian trống",
+    busiestDay: "Ngày bận nhất",
+    openStatsAnalytics: "Xem Thống kê & Mục tiêu",
+    weeklyTimetable: "Thời khóa biểu tuần",
+    viewWeek: "Tuần",
+    viewMonth: "Tháng",
+    viewAgenda: "Danh sách",
+    todayBtn: "Hôm nay",
+    statsPageTitle: "Thống kê khối lượng & Mục tiêu tuần",
+    statsPageSubtitle: "Biểu đồ tương tác trực quan, chỉ số năng suất và mục tiêu giờ tự học hàng tuần.",
+    backToCalendar: "Quay lại Lịch biểu",
+    weeklyGoalsHeader: "MỤC TIÊU & TIẾN ĐỘ TUẦN",
+    editTargetBtn: "Sửa mục tiêu",
+    weeklyTargetHoursLabel: "Mục tiêu giờ tập trung (giờ/tuần):",
+    saveBtn: "Lưu",
+    cancelBtn: "Hủy",
+    focusHoursLabel: "Giờ tập trung",
+    completedTasksLabel: "Nhiệm vụ hoàn thành",
+    weeklyEfficiencyLabel: "Hiệu suất tuần",
+    settingsPageTitle: "Tùy chỉnh & Cài đặt không gian làm việc",
+    settingsPageSubtitle: "Đồng bộ ngôn ngữ giao diện và trợ lý AI, cỡ chữ, giao diện Sáng/Tối và chế độ Tập trung PiP.",
+    settingLangTitle: "Ngôn ngữ Giao diện & Trợ lý AI",
+    settingLangDesc: "Cập nhật toàn bộ nhãn giao diện và yêu cầu Trợ lý AI phản hồi đúng ngôn ngữ đã chọn.",
+    settingFontTitle: "Cỡ chữ & Tỷ lệ hiển thị",
+    settingFontDesc: "Điều chỉnh tỷ lệ chữ (--font-scale) trên lịch, khung chat và ghi chú.",
+    settingThemeTitle: "Giao diện Sáng / Tối",
+    settingThemeDesc: "Chuyển đổi giữa giao diện Tối (Obsidian Dark) và Sáng (Paper Light).",
+    settingZoomTitle: "Độ thu phóng dọc thời khóa biểu 24h",
+    settingZoomDesc: "Giữ Ctrl + Cuộn chuột trực tiếp trên bảng lịch 24 giờ để thu phóng mượt từ 40px/giờ đến 96px/giờ.",
+    settingFocusTitle: "Thông báo & Chế độ Tập trung (PiP Focus Mode)",
+    settingFocusDesc: "Cấu hình thời gian nhắc trước buổi học và bảng đếm ngược nổi góc màn hình.",
+    enableFocusMode: "Bật Chế độ Tập trung",
+    disableFocusMode: "Tắt Chế độ Tập trung",
+    nlPlaceholder: "Yêu cầu trợ lý AI xếp lịch học, chia nhỏ bài ôn thi hoặc kiểm tra giờ trống...",
+  },
+};
 
 const DEFAULT_TASK_POOL = [
   { id: "POOL_01", title: "Review OOP Lecture slides", minutes: 30, importance: 3, urgent: false },
@@ -90,12 +201,15 @@ function getCurrentWeekMondayIso(dt = new Date()) {
 const nowInit = new Date();
 
 const state = {
-  workspaceMode: "calendar", // "calendar" | "notes"
+  workspaceMode: "calendar", // "calendar" | "notes" | "stats" | "settings"
   referenceNow: null,
   weekStart: getCurrentWeekMondayIso(nowInit),
   monthYear: { year: nowInit.getFullYear(), month: nowInit.getMonth() + 1 },
   viewMode: "grid", // "grid" (Week) | "month" (Month) | "agenda" (Agenda)
   theme: "dark",
+  language: "en",
+  fontScale: 1,
+  pxPerHour: DEFAULT_PX_PER_HOUR,
   weeklyGoalHours: 15.0,
   activeDraftId: null,
   activeProposalId: null,
@@ -127,17 +241,27 @@ const state = {
     coding: true,
     personal: true,
   },
-  pomo: {
-    remainingSeconds: 25 * 60,
+  focusMode: {
+    active: false,
     running: false,
+    totalSeconds: 25 * 60,
+    remainingSeconds: 25 * 60,
     timerId: null,
+    blockId: null,
     taskTitle: null,
+    slotLabel: null,
+    catDotClass: "dot-blue",
+    catLabel: "FOCUS MODE ACTIVE",
   },
   metricValues: {
     scheduledHours: 0,
     openFreeHours: 42.0,
     busiestDayHours: 0,
   },
+  undoStack: [],
+  redoStack: [],
+  copiedTask: null, // For Context Menu Copy & Paste
+  hasAutoScrolledGrid: false,
 };
 
 const $ = (sel) => document.querySelector(sel);
@@ -243,18 +367,20 @@ function classifyBlockCategory(title, kind = "scheduled", slotCategory = "") {
     if (slotCategory === "lab" || /\b(thực hành|lab|oop|dsa)\b/.test(low)) {
       return { key: "coding", cardClass: "cat-coding", dotClass: "dot-coding", label: "Coding Lab" };
     }
-    if (slotCategory === "busy" || /\b(personal|appointment|doctor|beach|đi chợ)\b/.test(low)) {
-      return { key: "personal", cardClass: "cat-personal", dotClass: "dot-personal", label: "Personal" };
-    }
     return { key: "fixed", cardClass: "cat-fixed", dotClass: "dot-fixed", label: "Fixed Class" };
   }
-  if (/\b(c\+\+|python|java|oop|dsa|ctdl|lab|code|coding|homework|assignment|debug|docker|fastapi|sql|git|thực hành|lập trình)\b/.test(low)) {
+  if (/\b(c\+\+|python|java|oop|dsa|ctdl|lab|code|coding|homework|assignment|debug|docker|fastapi|sql|git|thực hành|lập trình|bài tập)\b/.test(low)) {
     return { key: "coding", cardClass: "cat-coding", dotClass: "dot-coding", label: "Coding Lab" };
   }
-  if (/\b(đi chợ|di cho|siêu thị|grocery|groceries|shopping|errand|laundry|beach|gym|workout|exercise|doctor|appointment|personal|mua đồ|giặt đồ)\b/.test(low)) {
-    return { key: "personal", cardClass: "cat-personal", dotClass: "dot-personal", label: "Personal" };
+  if (
+    /\b(study|exam|midterm|final|quiz|calculus|algebra|physics|chemistry|biology|math|lecture|review|read|reading|chapter|textbook|slide|slides|notes|essay|report|thesis|research|problem set|revision|ôn|ôn thi|ôn tập|giữa kỳ|cuối kỳ|giải tích|đại số|vật lý|mạng máy tính|giáo trình|đọc|chương|báo cáo|tiểu luận|tiếng anh|ielts|toeic)\b/.test(
+      low,
+    )
+  ) {
+    return { key: "study", cardClass: "cat-study", dotClass: "dot-study", label: "Study Prep" };
   }
-  return { key: "study", cardClass: "cat-study", dotClass: "dot-study", label: "Study Prep" };
+  // Custom / unrecognized tasks default to Personal Commitments (Emerald Green) rather than Study & Exam Prep
+  return { key: "personal", cardClass: "cat-personal", dotClass: "dot-personal", label: "Personal" };
 }
 
 function addDaysIso(dateStr, offsetDays) {
@@ -278,6 +404,14 @@ function minutesToHHMM(totalMinutes) {
   const hh = Math.floor(clamped / 60);
   const mm = clamped % 60;
   return `${pad2(hh)}:${pad2(mm)}`;
+}
+
+function hhmmToMinutes(hhmmStr) {
+  if (!hhmmStr || typeof hhmmStr !== "string") return 9 * 60;
+  const parts = hhmmStr.trim().split(":");
+  const hh = Number(parts[0]) || 0;
+  const mm = Number(parts[1]) || 0;
+  return hh * 60 + mm;
 }
 
 function snapMinutes15(mins) {
@@ -346,6 +480,9 @@ function applyTheme(theme, animate = false) {
     if (labelEl) {
       labelEl.textContent = nextTheme === "dark" ? "Light" : "Dark";
     }
+    if ($("#settings-theme-select")) {
+      $("#settings-theme-select").value = nextTheme;
+    }
     try {
       localStorage.setItem(THEME_STORAGE_KEY, nextTheme);
     } catch (_) {
@@ -370,6 +507,222 @@ function initTheme() {
     saved = null;
   }
   applyTheme(saved || "dark", false);
+}
+
+function applyLanguage(lang, showConfirmation = false) {
+  const nextLang = lang === "vi" ? "vi" : "en";
+  state.language = nextLang;
+  document.documentElement.lang = nextLang;
+  const dict = I18N_STRINGS[nextLang] || I18N_STRINGS.en;
+
+  document.querySelectorAll("[data-i18n]").forEach((node) => {
+    const key = node.dataset.i18n;
+    if (key && dict[key]) {
+      node.textContent = dict[key];
+    }
+  });
+
+  if ($("#nl-input") && dict.nlPlaceholder) {
+    $("#nl-input").placeholder = dict.nlPlaceholder;
+  }
+  if ($("#settings-language-select")) {
+    $("#settings-language-select").value = nextLang;
+  }
+
+  try {
+    localStorage.setItem(LANG_STORAGE_KEY, nextLang);
+  } catch (_) {
+    // ignore
+  }
+
+  if (showConfirmation) {
+    showToast(
+      nextLang === "vi"
+        ? "Đã chuyển sang Tiếng Việt (Giao diện & Trợ lý AI)"
+        : "Language set to English (UI & AI Assistant)",
+      { log: false },
+    );
+  }
+}
+
+function applyFontScale(scaleVal, showConfirmation = false) {
+  const numeric = Number(scaleVal) || 1;
+  const clamped = Math.max(0.85, Math.min(1.35, numeric));
+  state.fontScale = clamped;
+  document.documentElement.style.setProperty("--font-scale", String(clamped));
+  if ($("#settings-font-scale-select")) {
+    $("#settings-font-scale-select").value = String(clamped);
+  }
+  try {
+    localStorage.setItem(FONT_SCALE_STORAGE_KEY, String(clamped));
+  } catch (_) {
+    // ignore
+  }
+  if (showConfirmation) {
+    showToast(`UI font scale set to ${Math.round(clamped * 100)}%`, { log: false });
+  }
+}
+
+function applyGridZoom(pxVal, showConfirmation = false) {
+  const numeric = Number(pxVal) || DEFAULT_PX_PER_HOUR;
+  const clamped = moveClamp(Math.round(numeric), 40, 96);
+  state.pxPerHour = clamped;
+  document.documentElement.style.setProperty("--hour-height", `${clamped}px`);
+  const zoomPct = Math.round((clamped / DEFAULT_PX_PER_HOUR) * 100);
+  if ($("#cal-zoom-readout")) {
+    $("#cal-zoom-readout").textContent = `${zoomPct}%`;
+  }
+  if ($("#settings-grid-zoom-select")) {
+    const options = Array.from($("#settings-grid-zoom-select").options);
+    const closest = options.reduce((prev, curr) =>
+      Math.abs(Number(curr.value) - clamped) < Math.abs(Number(prev.value) - clamped) ? curr : prev,
+    );
+    $("#settings-grid-zoom-select").value = closest.value;
+  }
+  try {
+    localStorage.setItem(GRID_ZOOM_STORAGE_KEY, String(clamped));
+  } catch (_) {
+    // ignore
+  }
+  if (state.weekData && state.viewMode === "grid") {
+    renderWeekTimeGrid(buildDayItems(state.weekData));
+  }
+  if (showConfirmation) {
+    showToast(`Timetable vertical zoom set to ${clamped}px/hr (${zoomPct}%)`, { log: false });
+  }
+}
+
+function initPreferences() {
+  let savedLang = "en";
+  let savedScale = "1";
+  let savedZoom = String(DEFAULT_PX_PER_HOUR);
+  try {
+    savedLang = localStorage.getItem(LANG_STORAGE_KEY) || "en";
+    savedScale = localStorage.getItem(FONT_SCALE_STORAGE_KEY) || "1";
+    savedZoom = localStorage.getItem(GRID_ZOOM_STORAGE_KEY) || String(DEFAULT_PX_PER_HOUR);
+  } catch (_) {
+    // ignore
+  }
+  applyLanguage(savedLang, false);
+  applyFontScale(Number(savedScale) || 1, false);
+  applyGridZoom(Number(savedZoom) || DEFAULT_PX_PER_HOUR, false);
+}
+
+// =====================================================================
+// GLOBAL UNDO / REDO HISTORY STACK (MAX 30 SNAPSHOTS)
+// =====================================================================
+
+function captureScheduleSnapshot(label = "Change") {
+  const blocks = ((state.weekData && state.weekData.blocks) || []).map((b) => ({
+    block_id: b.block_id,
+    task_id: b.task_id,
+    title: b.title,
+    start_time: b.start_time,
+    end_time: b.end_time,
+    duration_minutes: b.duration_minutes,
+    locked: Boolean(b.locked),
+    is_Fallback: Boolean(b.is_Fallback),
+    group_id: b.group_id || null,
+    group_order: b.group_order || null,
+    recurrence_rule: b.recurrence_rule || null,
+    series_id: b.series_id || null,
+  }));
+  const busySlots = ((state.weekData && state.weekData.busy_slots) || []).map((s) => ({
+    event_id: s.event_id,
+    title: s.title,
+    start_time: s.start_time,
+    end_time: s.end_time,
+    category: s.category || "busy",
+  }));
+  return {
+    label,
+    blocks,
+    busy_slots: busySlots,
+    pinned_block_ids: Array.from(state.pinnedBlockIds),
+    completed_block_ids: Array.from(state.completedBlockIds),
+    task_pool: state.taskPool.map((t) => ({ ...t })),
+    hidden_fixed_count: state.hiddenFixedCount,
+  };
+}
+
+function syncUndoRedoButtons() {
+  const undoBtn = $("#undo-btn");
+  const redoBtn = $("#redo-btn");
+  if (undoBtn) {
+    undoBtn.disabled = state.undoStack.length === 0;
+    const topUndo = state.undoStack[state.undoStack.length - 1];
+    undoBtn.title = topUndo ? `Undo ${topUndo.label} (Ctrl+Z)` : "Undo (Ctrl+Z)";
+  }
+  if (redoBtn) {
+    redoBtn.disabled = state.redoStack.length === 0;
+    const topRedo = state.redoStack[state.redoStack.length - 1];
+    redoBtn.title = topRedo ? `Redo ${topRedo.label} (Ctrl+Y)` : "Redo (Ctrl+Y / Ctrl+Shift+Z)";
+  }
+}
+
+function pushUndoSnapshot(label = "Schedule change") {
+  if (!state.weekData) return;
+  const snap = captureScheduleSnapshot(label);
+  state.undoStack.push(snap);
+  if (state.undoStack.length > MAX_HISTORY_STACK) {
+    state.undoStack.shift();
+  }
+  state.redoStack = [];
+  syncUndoRedoButtons();
+}
+
+async function applyHistorySnapshot(snap) {
+  await fetchJson("/api/schedule/restore", {
+    method: "POST",
+    body: JSON.stringify({
+      blocks: snap.blocks,
+      busy_slots: snap.busy_slots,
+      pinned_block_ids: snap.pinned_block_ids,
+      completed_block_ids: snap.completed_block_ids,
+      reference_now: effectiveReferenceNow(),
+    }),
+  });
+  state.pinnedBlockIds = new Set(snap.pinned_block_ids || []);
+  state.completedBlockIds = new Set(snap.completed_block_ids || []);
+  state.taskPool = (snap.task_pool || []).map((t) => ({ ...t }));
+  state.hiddenFixedCount = Number(snap.hidden_fixed_count || 0);
+  saveTaskPool();
+  renderTaskPool();
+  await loadActiveScheduleView();
+}
+
+async function performUndo() {
+  if (!state.undoStack.length) return;
+  const targetSnap = state.undoStack.pop();
+  const currentSnap = captureScheduleSnapshot(targetSnap.label);
+  state.redoStack.push(currentSnap);
+  if (state.redoStack.length > MAX_HISTORY_STACK) {
+    state.redoStack.shift();
+  }
+  syncUndoRedoButtons();
+  try {
+    await applyHistorySnapshot(targetSnap);
+    showToast(`Undid: ${targetSnap.label}`, { log: false });
+  } catch (err) {
+    showToast(err.message, { log: false });
+  }
+}
+
+async function performRedo() {
+  if (!state.redoStack.length) return;
+  const targetSnap = state.redoStack.pop();
+  const currentSnap = captureScheduleSnapshot(targetSnap.label);
+  state.undoStack.push(currentSnap);
+  if (state.undoStack.length > MAX_HISTORY_STACK) {
+    state.undoStack.shift();
+  }
+  syncUndoRedoButtons();
+  try {
+    await applyHistorySnapshot(targetSnap);
+    showToast(`Redid: ${targetSnap.label}`, { log: false });
+  } catch (err) {
+    showToast(err.message, { log: false });
+  }
 }
 
 async function fetchJson(url, options = {}) {
@@ -499,6 +852,7 @@ function saveTaskPool() {
 }
 
 async function schedulePoolTaskDirect(poolItem, targetDateIso, snappedStartHHMM = "auto") {
+  pushUndoSnapshot(`Schedule '${poolItem.title}'`);
   try {
     const resp = await fetchJson("/api/block/create", {
       method: "POST",
@@ -539,10 +893,11 @@ function renderTaskPool() {
   clearNode(listEl);
 
   if (counterEl) {
-    counterEl.textContent = `TASK POOL / DRAFTS (${state.taskPool.length})`;
+    counterEl.textContent = `TASK POOL / INBOX (${state.taskPool.length})`;
   }
 
   for (const item of state.taskPool) {
+    const catInfo = classifyBlockCategory(item.title, "scheduled");
     const badges = [el("span", { class: "pool-dur-badge" }, `${item.minutes}m`)];
     if (item.urgent) {
       badges.push(el("span", { class: "pool-urgent-badge" }, "Urgent"));
@@ -551,9 +906,9 @@ function renderTaskPool() {
     const card = el(
       "div",
       {
-        class: "pool-task-card",
+        class: `pool-task-card ${catInfo.cardClass}`,
         draggable: "true",
-        title: "Drag onto any day column or time slot on the calendar, or click to schedule today",
+        title: `Category: ${catInfo.label} · Drag onto any day column or time slot on the calendar, or click to schedule today`,
         onclick: () => {
           const todayIso = toLocalDateIso(new Date());
           schedulePoolTaskDirect(item, todayIso, "auto");
@@ -563,6 +918,7 @@ function renderTaskPool() {
         "div",
         { class: "pool-card-left" },
         el("span", { class: "pool-grip", "aria-hidden": "true" }, createGripSvg()),
+        el("span", { class: `status-dot ${catInfo.dotClass}`, "aria-hidden": "true" }),
         el("span", { class: "pool-title" }, item.title),
       ),
       el("div", { class: "pool-card-badges" }, badges),
@@ -586,10 +942,351 @@ function renderTaskPool() {
 }
 
 // =====================================================================
-// PART 2.2: QUICK-CREATE POPOVER (FOR "+ ADD HERE" & 2D GRID SLOT CLICK)
+// UNIFIED RIGHT-CLICK CONTEXT MENU CONTROLLER
+// =====================================================================
+
+let activeContextMenuTarget = null;
+
+function closeContextMenu() {
+  const menu = $("#calendar-context-menu");
+  if (menu) {
+    menu.hidden = true;
+    menu.querySelectorAll(".ctx-item").forEach((it) => it.classList.remove("is-selected"));
+  }
+  activeContextMenuTarget = null;
+}
+
+function getSubsequentSameDayBlocks(currentItem) {
+  if (!currentItem || !currentItem.start_time) return [];
+  const dayKey = currentItem.start_time.slice(0, 10);
+  const currentStart = currentItem.start_time;
+  const allBlocks = (state.weekData && state.weekData.blocks) || [];
+  return allBlocks
+    .filter((b) => {
+      if (b.block_id === currentItem.block_id) return false;
+      if (b.start_time.slice(0, 10) !== dayKey) return false;
+      return b.start_time.localeCompare(currentStart) > 0;
+    })
+    .sort((a, b) => a.start_time.localeCompare(b.start_time));
+}
+
+function openContextMenu({ clientX, clientY, type, payload }) {
+  closeBlockPopover(true);
+  closeQuickCreatePopover();
+  const notifPop = $("#notif-popover");
+  if (notifPop) notifPop.hidden = true;
+
+  const menu = $("#calendar-context-menu");
+  if (!menu) return;
+  if (menu.parentElement !== document.body) {
+    document.body.appendChild(menu);
+  }
+
+  activeContextMenuTarget = { type, payload };
+
+  const emptyGroup = $("#ctx-empty-group");
+  const schedGroup = $("#ctx-scheduled-group");
+  const fixedGroup = $("#ctx-fixed-group");
+
+  emptyGroup.hidden = type !== "empty";
+  schedGroup.hidden = type !== "scheduled";
+  fixedGroup.hidden = type !== "fixed";
+
+  if (type === "empty") {
+    const pasteBtn = $("#ctx-paste-btn");
+    const pasteLbl = $("#ctx-paste-label");
+    if (state.copiedTask) {
+      pasteBtn.hidden = false;
+      pasteLbl.textContent = `Paste '${state.copiedTask.title.slice(0, 18)}'`;
+    } else {
+      pasteBtn.hidden = true;
+    }
+  } else if (type === "scheduled") {
+    const isCompleted = state.completedBlockIds.has(payload.block_id);
+    const isPinned = state.pinnedBlockIds.has(payload.block_id);
+    const isFocused = state.focusMode.active && state.focusMode.blockId === payload.block_id;
+    const compLbl = $("#ctx-complete-label");
+    const pinLbl = $("#ctx-pin-label");
+    const focusLbl = $("#ctx-focus-label");
+    const chainBtn = $("#ctx-chain-btn");
+    const chainLbl = $("#ctx-chain-label");
+    if (compLbl) compLbl.textContent = isCompleted ? "Reopen task" : "Mark completed";
+    if (pinLbl) pinLbl.textContent = isPinned ? "Unpin time slot" : "Pin time slot";
+    if (focusLbl) {
+      const dict = I18N_STRINGS[state.language] || I18N_STRINGS.en;
+      focusLbl.textContent = isFocused ? dict.disableFocusMode : dict.enableFocusMode;
+    }
+
+    const subsequentSameDay = getSubsequentSameDayBlocks(payload);
+    if (payload.group_id) {
+      if (chainLbl) chainLbl.textContent = "Unlink sequence chain";
+      if (chainBtn) {
+        chainBtn.disabled = false;
+        chainBtn.classList.remove("is-disabled");
+        chainBtn.title = "Unlink this task from its sequential chain";
+      }
+    } else if (subsequentSameDay.length === 0) {
+      if (chainLbl) chainLbl.textContent = "Link to next task (Last task today)";
+      if (chainBtn) {
+        chainBtn.disabled = true;
+        chainBtn.classList.add("is-disabled");
+        chainBtn.title = "End-of-day task: no subsequent tasks scheduled later today to link forward.";
+      }
+    } else {
+      if (chainLbl) chainLbl.textContent = "Link to next task";
+      if (chainBtn) {
+        chainBtn.disabled = false;
+        chainBtn.classList.remove("is-disabled");
+        chainBtn.title = `Link forward to ${subsequentSameDay[0].title}`;
+      }
+    }
+  }
+
+  menu.style.visibility = "hidden";
+  menu.style.display = "flex";
+  menu.hidden = false;
+
+  const rect = menu.getBoundingClientRect();
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+
+  let left = clientX;
+  let top = clientY;
+
+  // Horizontal clamping & auto-flip
+  if (left + rect.width > vw - 12) {
+    left = Math.max(12, clientX - rect.width);
+  }
+  // Vertical clamping & auto-flip
+  if (top + rect.height > vh - 12) {
+    top = Math.max(12, clientY - rect.height);
+  }
+
+  menu.style.left = `${Math.round(left)}px`;
+  menu.style.top = `${Math.round(top)}px`;
+  menu.style.display = "";
+  menu.style.visibility = "visible";
+}
+
+async function handleContextMenuAction(action) {
+  const target = activeContextMenuTarget
+    ? {
+        type: activeContextMenuTarget.type,
+        payload: activeContextMenuTarget.payload ? { ...activeContextMenuTarget.payload } : null,
+      }
+    : null;
+  closeContextMenu();
+  if (!target || !target.payload) return;
+
+  const { type, payload } = target;
+
+  if (type === "empty") {
+    const { dateIso, startHHMM, clientX, clientY } = payload;
+    if (action === "create-event") {
+      openQuickCreatePopover({ dateIso, startHHMM, clientX, clientY });
+    } else if (action === "block-busy") {
+      pushUndoSnapshot("Block 1h busy time");
+      const startMin = hhmmToMinutes(startHHMM);
+      const endMin = Math.min(24 * 60, startMin + 60);
+      try {
+        await fetchJson("/api/busy", {
+          method: "POST",
+          body: JSON.stringify({
+            title: "Busy Time",
+            label: "Busy Time",
+            date: dateIso,
+            day: dateIso,
+            start_time: startHHMM,
+            end_time: minutesToHHMM(endMin),
+            duration_minutes: 60,
+            reference_now: effectiveReferenceNow(),
+          }),
+        });
+        await loadActiveScheduleView();
+        showToast("Blocked 1-hour busy time and adjusted schedule", {
+          detail: `${dateIso} · ${startHHMM} – ${minutesToHHMM(endMin)}`,
+        });
+      } catch (err) {
+        showToast(err.message, { log: false });
+      }
+    } else if (action === "paste-task") {
+      if (!state.copiedTask) return;
+      const t = state.copiedTask;
+      pushUndoSnapshot(`Paste '${t.title}'`);
+      try {
+        const resp = await fetchJson("/api/block/create", {
+          method: "POST",
+          body: JSON.stringify({
+            title: t.title,
+            date: dateIso,
+            start_time: startHHMM,
+            duration_minutes: t.duration_minutes || 60,
+            importance: (t.task && t.task.importance) || 3,
+            allow_overlap: true,
+            auto_slot: false,
+            reference_now: effectiveReferenceNow(),
+          }),
+        });
+        await loadActiveScheduleView();
+        showToast(resp.message || `Pasted '${t.title}' at ${startHHMM}`);
+      } catch (err) {
+        showToast(err.message, { log: false });
+      }
+    }
+  } else if (type === "scheduled") {
+    const blk = payload;
+    if (action === "edit-block") {
+      openBlockPopover(blk, document.querySelector(`[data-block-id="${CSS.escape(blk.block_id)}"]`));
+    } else if (action === "toggle-complete") {
+      pushUndoSnapshot(`Complete '${blk.title}'`);
+      try {
+        const res = await fetchJson("/api/block/complete", {
+          method: "POST",
+          body: JSON.stringify({
+            block_id: blk.block_id,
+            task_id: blk.task_id,
+            reference_now: effectiveReferenceNow(),
+          }),
+        });
+        if (res.completed) {
+          state.completedBlockIds.add(blk.block_id);
+        } else {
+          state.completedBlockIds.delete(blk.block_id);
+        }
+        await loadActiveScheduleView();
+        showToast(res.message || (res.completed ? `Completed '${blk.title}'` : `Reopened '${blk.title}'`));
+      } catch (err) {
+        showToast(err.message, { log: false });
+      }
+    } else if (action === "toggle-pin") {
+      pushUndoSnapshot(`Pin '${blk.title}'`);
+      try {
+        const res = await fetchJson("/api/block/pin", {
+          method: "POST",
+          body: JSON.stringify({
+            block_id: blk.block_id,
+            task_id: blk.task_id,
+            start_time: blk.start_time,
+            end_time: blk.end_time,
+            title: blk.title,
+            reference_now: effectiveReferenceNow(),
+          }),
+        });
+        if (res.pinned) {
+          state.pinnedBlockIds.add(blk.block_id);
+        } else {
+          state.pinnedBlockIds.delete(blk.block_id);
+        }
+        await loadActiveScheduleView();
+        showToast(res.message || (res.pinned ? `Pinned '${blk.title}'` : `Unpinned '${blk.title}'`));
+      } catch (err) {
+        showToast(err.message, { log: false });
+      }
+    } else if (action === "start-focus") {
+      if (state.focusMode.active && state.focusMode.blockId === blk.block_id) {
+        disableFocusMode();
+      } else {
+        enableFocusMode(blk);
+      }
+    } else if (action === "toggle-chain") {
+      if (blk.group_id) {
+        pushUndoSnapshot(`Unlink '${blk.title}'`);
+        try {
+          await fetchJson("/api/block/group", {
+            method: "POST",
+            body: JSON.stringify({
+              action: "unlink",
+              block_ids: [blk.block_id],
+              reference_now: effectiveReferenceNow(),
+            }),
+          });
+          await loadActiveScheduleView();
+          showToast(`Unlinked '${blk.title}' from sequential chain`);
+        } catch (err) {
+          showToast(err.message, { log: false });
+        }
+      } else {
+        const subsequentSameDay = getSubsequentSameDayBlocks(blk);
+        if (subsequentSameDay.length === 0) {
+          showToast("End-of-day task: no subsequent task later today to link forward.", { log: false });
+          return;
+        }
+        openBlockPopover(blk, document.querySelector(`[data-block-id="${CSS.escape(blk.block_id)}"]`));
+        const linkSel = $("#popover-link-target");
+        if (linkSel) linkSel.focus();
+      }
+    } else if (action === "duplicate-task") {
+      state.copiedTask = { ...blk };
+      showToast(`Copied '${blk.title}'`, {
+        detail: "Right-click any empty slot or date cell and choose 'Paste task'",
+      });
+    } else if (action === "delete-task") {
+      const deletedCopy = { ...blk };
+      pushUndoSnapshot(`Delete '${deletedCopy.title}'`);
+      try {
+        await fetchJson("/api/block/delete", {
+          method: "POST",
+          body: JSON.stringify({
+            block_id: blk.block_id,
+            task_id: blk.task_id,
+            delete_mode: "single",
+            reference_now: effectiveReferenceNow(),
+          }),
+        });
+        state.pinnedBlockIds.delete(blk.block_id);
+        state.completedBlockIds.delete(blk.block_id);
+        await loadActiveScheduleView();
+
+        showToast(`Deleted '${deletedCopy.title}' — Undo`, {
+          detail: formatTimeRange(deletedCopy.start_time, deletedCopy.end_time),
+          duration: 5000,
+          action: {
+            label: "Undo",
+            onClick: () => {
+              performUndo();
+            },
+          },
+        });
+      } catch (err) {
+        showToast(err.message, { log: false });
+      }
+    }
+  } else if (type === "fixed") {
+    const slot = payload;
+    if (action === "view-fixed") {
+      openBlockPopover(slot, document.querySelector(`[data-event-id="${CSS.escape(slot.event_id || "")}"]`));
+    } else if (action === "study-after-fixed") {
+      const fixedEndIso = slot.end_time;
+      const targetDate = fixedEndIso.slice(0, 10);
+      const targetStart = fixedEndIso.slice(11, 16);
+      openQuickCreatePopover({ dateIso: targetDate, startHHMM: targetStart });
+    } else if (action === "skip-fixed") {
+      pushUndoSnapshot(`Skip '${slot.title}'`);
+      try {
+        await fetchJson("/api/fixed-slot/toggle", {
+          method: "POST",
+          body: JSON.stringify({
+            event_id: slot.event_id || "",
+            start_time: slot.start_time,
+            title: slot.title,
+          }),
+        });
+        state.hiddenFixedCount += 1;
+        await loadActiveScheduleView();
+        showToast(`Removed '${slot.title}' for this week`);
+      } catch (err) {
+        showToast(err.message, { log: false });
+      }
+    }
+  }
+}
+
+// =====================================================================
+// PART 2.2: QUICK-CREATE POPOVER (FOR 2D GRID & MONTH RIGHT-CLICK QUICK-CREATE)
 // =====================================================================
 
 let activeQuickCreateAnchor = null;
+let quickCreateOpenedAt = 0;
 
 function openQuickCreatePopover({ dateIso, startHHMM = "09:00", anchorEl = null, clientX = null, clientY = null }) {
   closeBlockPopover(true);
@@ -602,16 +1299,19 @@ function openQuickCreatePopover({ dateIso, startHHMM = "09:00", anchorEl = null,
     document.body.appendChild(pop);
   }
 
+  quickCreateOpenedAt = Date.now();
   activeQuickCreateAnchor = anchorEl;
   $("#qc-slot-label").textContent = `${dateIso} · ${startHHMM}`;
   $("#qc-title").value = "";
   $("#qc-date").value = dateIso;
   $("#qc-start").value = startHHMM;
   $("#qc-duration").value = "60";
+  if ($("#qc-category")) $("#qc-category").value = "study";
   $("#qc-importance").value = "3";
   $("#qc-recurrence").value = "NONE";
-  $("#qc-recurrence-count").value = "4";
+  if ($("#qc-recurrence-count")) $("#qc-recurrence-count").value = "4";
 
+  pop.style.zIndex = "9999";
   pop.style.visibility = "hidden";
   pop.style.display = "block";
   pop.hidden = false;
@@ -642,7 +1342,9 @@ function openQuickCreatePopover({ dateIso, startHHMM = "09:00", anchorEl = null,
   pop.style.left = `${Math.round(left)}px`;
   pop.style.display = "";
   pop.style.visibility = "visible";
-  $("#qc-title").focus();
+  setTimeout(() => {
+    if ($("#qc-title")) $("#qc-title").focus();
+  }, 15);
 }
 
 function closeQuickCreatePopover() {
@@ -672,6 +1374,7 @@ function loadNotifSettings() {
     // ignore
   }
   if ($("#notif-lead-select")) $("#notif-lead-select").value = String(state.notifSettings.leadMinutes);
+  if ($("#settings-lead-time-select")) $("#settings-lead-time-select").value = String(state.notifSettings.leadMinutes);
   if ($("#notif-scope-select")) $("#notif-scope-select").value = state.notifSettings.scope;
   if ($("#notif-sound-checkbox")) $("#notif-sound-checkbox").checked = state.notifSettings.soundEnabled;
 }
@@ -831,6 +1534,15 @@ function triggerReminderBanner(block, leadLabel = "Starts in 10 mins", forceSoun
 
   const cleanTitle = normalizeSinglePartTitle(block.title);
   const timeRange = formatTimeRange(block.start_time, block.end_time);
+  const blockId = block.block_id || block.id || "reminder";
+  const lead = Number(state.notifSettings.leadMinutes ?? 10);
+  const dedupTag = `task-reminder-${blockId}-${lead}`;
+
+  if (!forceSound && notifiedEvents.has(dedupTag)) {
+    return;
+  }
+  notifiedEvents.add(dedupTag);
+
   logNotification(`${leadLabel}: ${cleanTitle}`, `${timeRange} (${block.duration_minutes || 60} mins)`);
   playReminderChime(forceSound);
 
@@ -840,8 +1552,12 @@ function triggerReminderBanner(block, leadLabel = "Starts in 10 mins", forceSoun
     Notification.permission === "granted"
   ) {
     try {
-      new Notification(`Upcoming: ${cleanTitle}`, {
-        body: `${leadLabel} · ${timeRange}`,
+      new Notification("Academic Personal Productivity Assistant", {
+        body: `${cleanTitle} (${timeRange}) — ${leadLabel}`,
+        icon: "/static/favicon.svg",
+        badge: "/static/favicon.svg",
+        tag: dedupTag,
+        renotify: false,
       });
     } catch (_) {
       // ignore
@@ -864,11 +1580,11 @@ function triggerReminderBanner(block, leadLabel = "Starts in 10 mins", forceSoun
       type: "button",
       class: "notion-btn notion-btn-primary",
       onclick: () => {
-        startPomodoroForTask(cleanTitle);
+        enableFocusMode(block);
         card.remove();
       },
     },
-    "Start Focus",
+    "Enable Focus Mode",
   );
 
   card.append(
@@ -1006,98 +1722,204 @@ function positionNotifPopover() {
   pop.style.visibility = "visible";
 }
 
-// ---------------- Pomodoro 25:00 Focus Pill (Zero emojis) ----------------
-function renderPomodoroDisplay() {
-  const timeEl = $("#pomo-time-display");
-  const labelEl = $("#pomo-toggle-label");
-  const resetBtn = $("#pomo-reset-btn");
-  const pill = $("#pomodoro-pill");
-  const taskLabel = $("#pomo-task-label");
-  if (!timeEl) return;
+// ---------------- Persistent Picture-in-Picture (PiP) Focus Mode HUD ----------------
+function renderPipFocusHud() {
+  const hud = $("#pip-focus-hud");
+  if (!hud) return;
 
-  const mins = Math.floor(state.pomo.remainingSeconds / 60);
-  const secs = state.pomo.remainingSeconds % 60;
-  timeEl.textContent = `${pad2(mins)}:${pad2(secs)}`;
-  if (labelEl) labelEl.textContent = state.pomo.running ? "Pause" : "Start";
-  if (resetBtn) resetBtn.hidden = state.pomo.remainingSeconds === 25 * 60 && !state.pomo.running;
-  if (pill) pill.classList.toggle("is-running", state.pomo.running);
-  if (taskLabel) {
-    if (state.pomo.taskTitle) {
-      taskLabel.hidden = false;
-      taskLabel.textContent = state.pomo.taskTitle;
-    } else {
-      taskLabel.hidden = true;
-    }
-  }
-}
-
-function togglePomodoroTimer() {
-  if (state.pomo.running) {
-    clearInterval(state.pomo.timerId);
-    state.pomo.timerId = null;
-    state.pomo.running = false;
-    renderPomodoroDisplay();
+  if (!state.focusMode.active) {
+    hud.hidden = true;
+    document.body.classList.remove("has-pip-focus");
     return;
   }
-  state.pomo.running = true;
-  renderPomodoroDisplay();
-  state.pomo.timerId = setInterval(() => {
-    if (state.pomo.remainingSeconds > 0) {
-      state.pomo.remainingSeconds -= 1;
-      renderPomodoroDisplay();
+
+  hud.hidden = false;
+  document.body.classList.add("has-pip-focus");
+
+  const dotEl = $("#pip-cat-dot");
+  const catLabelEl = $("#pip-cat-label");
+  const statusTagEl = $("#pip-status-tag");
+  const titleEl = $("#pip-task-title");
+  const slotEl = $("#pip-task-slot");
+  const timeEl = $("#pip-countdown-display");
+  const fillEl = $("#pip-progress-fill");
+  const pauseLabelEl = $("#pip-pause-label");
+
+  if (dotEl) dotEl.className = `status-dot ${state.focusMode.catDotClass || "dot-blue"}`;
+  if (catLabelEl) catLabelEl.textContent = state.focusMode.catLabel || "FOCUS MODE ACTIVE";
+  if (statusTagEl) {
+    statusTagEl.textContent = state.focusMode.running ? "LIVE" : "PAUSED";
+    statusTagEl.classList.toggle("is-paused", !state.focusMode.running);
+  }
+  if (titleEl) titleEl.textContent = state.focusMode.taskTitle || "Study Session";
+  if (slotEl) slotEl.textContent = state.focusMode.slotLabel || "Active Focus Session";
+
+  const rem = Math.max(0, state.focusMode.remainingSeconds);
+  const hrs = Math.floor(rem / 3600);
+  const mins = Math.floor((rem % 3600) / 60);
+  const secs = rem % 60;
+  if (timeEl) {
+    timeEl.textContent = hrs > 0 ? `${pad2(hrs)}:${pad2(mins)}:${pad2(secs)}` : `${pad2(mins)}:${pad2(secs)}`;
+  }
+
+  const total = Math.max(1, state.focusMode.totalSeconds || 1500);
+  const pct = Math.max(0, Math.min(100, Math.round((rem / total) * 100)));
+  if (fillEl) fillEl.style.width = `${pct}%`;
+  if (pauseLabelEl) pauseLabelEl.textContent = state.focusMode.running ? "Pause" : "Resume";
+}
+
+function startFocusModeInterval() {
+  if (state.focusMode.timerId) {
+    clearInterval(state.focusMode.timerId);
+    state.focusMode.timerId = null;
+  }
+  state.focusMode.running = true;
+  renderPipFocusHud();
+  state.focusMode.timerId = setInterval(() => {
+    if (state.focusMode.remainingSeconds > 0) {
+      state.focusMode.remainingSeconds -= 1;
+      renderPipFocusHud();
     } else {
-      clearInterval(state.pomo.timerId);
-      state.pomo.timerId = null;
-      state.pomo.running = false;
-      state.pomo.remainingSeconds = 25 * 60;
-      renderPomodoroDisplay();
+      clearInterval(state.focusMode.timerId);
+      state.focusMode.timerId = null;
+      state.focusMode.running = false;
+      renderPipFocusHud();
       playReminderChime(true);
-      showToast("25:00 Focus session completed. Take a 5-minute break.");
+      showToast(`Focus Mode completed: '${state.focusMode.taskTitle || "Session"}'`);
     }
   }, 1000);
 }
 
-function resetPomodoroTimer() {
-  if (state.pomo.timerId) {
-    clearInterval(state.pomo.timerId);
-    state.pomo.timerId = null;
+function enableFocusMode(blockOrTitle) {
+  let title = "Study Session";
+  let blockId = null;
+  let durMins = 25;
+  let slotLabel = "25m Focus Session";
+  let catDotClass = "dot-blue";
+  let catLabel = "FOCUS MODE · STUDY PREP";
+
+  if (blockOrTitle && typeof blockOrTitle === "object") {
+    title = normalizeSinglePartTitle(blockOrTitle.title || "Study Session");
+    blockId = blockOrTitle.block_id || blockOrTitle.id || null;
+    durMins = Number(blockOrTitle.duration_minutes || 25);
+    if (blockOrTitle.start_time && blockOrTitle.end_time) {
+      slotLabel = `${formatTimeRange(blockOrTitle.start_time, blockOrTitle.end_time)} (${durMins}m)`;
+    } else {
+      slotLabel = `${durMins}m Focus Session`;
+    }
+    const catInfo = blockOrTitle.catInfo || classifyBlockCategory(title, blockOrTitle.kind || "scheduled");
+    catDotClass = catInfo.dotClass || "dot-blue";
+    catLabel = `FOCUS MODE · ${(catInfo.label || "STUDY").toUpperCase()}`;
+  } else if (typeof blockOrTitle === "string" && blockOrTitle.trim()) {
+    title = normalizeSinglePartTitle(blockOrTitle.trim());
+    const catInfo = classifyBlockCategory(title, "scheduled");
+    catDotClass = catInfo.dotClass || "dot-blue";
+    catLabel = `FOCUS MODE · ${(catInfo.label || "STUDY").toUpperCase()}`;
   }
-  state.pomo.running = false;
-  state.pomo.remainingSeconds = 25 * 60;
-  renderPomodoroDisplay();
+
+  const totalSecs = Math.max(60, Math.min(4 * 3600, durMins * 60));
+  state.focusMode.active = true;
+  state.focusMode.blockId = blockId;
+  state.focusMode.taskTitle = title;
+  state.focusMode.slotLabel = slotLabel;
+  state.focusMode.catDotClass = catDotClass;
+  state.focusMode.catLabel = catLabel;
+  state.focusMode.totalSeconds = totalSecs;
+  state.focusMode.remainingSeconds = totalSecs;
+
+  startFocusModeInterval();
+  showToast(`Focus Mode enabled for '${title}'`, {
+    detail: "Picture-in-Picture HUD pinned to bottom-right across all tabs",
+  });
+}
+
+function togglePauseFocusMode() {
+  if (!state.focusMode.active) return;
+  if (state.focusMode.running) {
+    if (state.focusMode.timerId) {
+      clearInterval(state.focusMode.timerId);
+      state.focusMode.timerId = null;
+    }
+    state.focusMode.running = false;
+    renderPipFocusHud();
+  } else {
+    startFocusModeInterval();
+  }
+}
+
+function disableFocusMode() {
+  if (state.focusMode.timerId) {
+    clearInterval(state.focusMode.timerId);
+    state.focusMode.timerId = null;
+  }
+  const prevTitle = state.focusMode.taskTitle;
+  state.focusMode.active = false;
+  state.focusMode.running = false;
+  state.focusMode.blockId = null;
+  renderPipFocusHud();
+  if (prevTitle) {
+    showToast(`Disabled Focus Mode for '${prevTitle}'`, { log: false });
+  }
+}
+
+function startPomodoroFocus(taskTitle) {
+  enableFocusMode(taskTitle);
 }
 
 function startPomodoroForTask(taskTitle) {
-  state.pomo.taskTitle = taskTitle || "Study Session";
-  state.pomo.remainingSeconds = 25 * 60;
-  if (!state.pomo.running) {
-    togglePomodoroTimer();
-  } else {
-    renderPomodoroDisplay();
-  }
-  showToast(`Started 25:00 focus session: ${state.pomo.taskTitle}`);
+  enableFocusMode(taskTitle);
 }
 
 // ---------------- Stacked Spring Toasts ----------------
 function showToast(message, options = {}) {
-  const { detail = "", log = true } = options;
+  const { detail = "", log = true, action = null, duration = 2850 } = options;
   if (log) {
     logNotification(message, detail);
   }
   const stack = $("#toast-stack");
   if (!stack) return;
+
+  const children = [
+    createCheckSvg("toast-icon-svg"),
+    el("span", {}, message),
+  ];
+
+  if (action && action.label && typeof action.onClick === "function") {
+    const actionBtn = el(
+      "button",
+      {
+        type: "button",
+        class: "notif-link-btn",
+        style: "color: #529CCA; font-weight: 700; margin-left: 6px; cursor: pointer; text-decoration: underline;",
+        onclick: (e) => {
+          e.stopPropagation();
+          action.onClick();
+          toast.remove();
+        },
+      },
+      action.label,
+    );
+    children.push(actionBtn);
+  }
+
+  const progressBar = el("span", {
+    class: "toast-progress-bar",
+    "aria-hidden": "true",
+    style: `animation-duration: ${duration}ms;`,
+  });
+  children.push(progressBar);
+
   const toast = el(
     "div",
     { class: "notion-toast" },
-    createCheckSvg("toast-icon-svg"),
-    el("span", {}, message),
-    el("span", { class: "toast-progress-bar", "aria-hidden": "true" }),
+    ...children,
   );
   stack.append(toast);
+
   setTimeout(() => {
     toast.classList.add("is-exiting");
     setTimeout(() => toast.remove(), 170);
-  }, 2850);
+  }, duration);
 }
 
 // ---------------- Contextual Callout ----------------
@@ -1252,10 +2074,225 @@ function animateHoursCounter(node, fromVal, toVal, durationMs = 450, formatFn = 
   window.requestAnimationFrame(step);
 }
 
+function highlightCalendarDayByKey(dateKey, active) {
+  if (!dateKey) return;
+  document.querySelectorAll(`[data-date-key="${CSS.escape(dateKey)}"]`).forEach((elNode) => {
+    elNode.classList.toggle("is-kpi-highlighted", active);
+  });
+}
+
+function generateSparklineSvgPath(values, width = 240, height = 44, paddingX = 6, paddingY = 5) {
+  if (!values || values.length === 0) {
+    const baselineY = height - paddingY;
+    return {
+      line: `M${paddingX} ${baselineY} L${width - paddingX} ${baselineY}`,
+      area: `M${paddingX} ${baselineY} L${width - paddingX} ${baselineY} L${width - paddingX} ${height} L${paddingX} ${height} Z`,
+      points: [],
+    };
+  }
+  const minVal = 0;
+  const maxVal = Math.max(...values, 1.0);
+  const n = values.length;
+  const innerW = width - paddingX * 2;
+  const innerH = height - paddingY * 2;
+
+  const points = values.map((v, i) => {
+    const x = paddingX + (n > 1 ? (i / (n - 1)) * innerW : innerW / 2);
+    const norm = (v - minVal) / (maxVal - minVal);
+    const y = height - paddingY - norm * innerH;
+    return [Math.round(x * 10) / 10, Math.round(y * 10) / 10];
+  });
+
+  // Smooth cubic bezier / Catmull-Rom curve for area & line charts
+  let lineD = "";
+  if (points.length === 1) {
+    lineD = `M${paddingX} ${points[0][1]} L${width - paddingX} ${points[0][1]}`;
+  } else {
+    lineD = `M${points[0][0]} ${points[0][1]}`;
+    for (let i = 0; i < points.length - 1; i += 1) {
+      const p0 = points[i];
+      const p1 = points[i + 1];
+      const midX = Math.round(((p0[0] + p1[0]) / 2) * 10) / 10;
+      lineD += ` C${midX} ${p0[1]}, ${midX} ${p1[1]}, ${p1[0]} ${p1[1]}`;
+    }
+  }
+  const areaD = `${lineD} L${points[points.length - 1][0]} ${height} L${points[0][0]} ${height} Z`;
+  return { line: lineD, area: areaD, points };
+}
+
+function renderInteractiveAreaKpiChart(svgNode, subBadgeEl, defaultSubText, days, values, colorHex, formatTooltip) {
+  if (!svgNode) return;
+  const width = 240;
+  const height = 44;
+  const { line, area, points } = generateSparklineSvgPath(values, width, height);
+  const lineEl = svgNode.querySelector(".spark-line");
+  const areaEl = svgNode.querySelector(".spark-area");
+  if (lineEl) lineEl.setAttribute("d", line);
+  if (areaEl) areaEl.setAttribute("d", area);
+
+  let hoverLayer = svgNode.querySelector(".spark-hover-layer");
+  if (!hoverLayer) {
+    hoverLayer = svgEl("g", { class: "spark-hover-layer" });
+    svgNode.appendChild(hoverLayer);
+  }
+  clearNode(hoverLayer);
+
+  if (subBadgeEl && !subBadgeEl.classList.contains("is-scrubbing")) {
+    subBadgeEl.textContent = defaultSubText;
+  }
+
+  const n = days.length;
+  if (!n || !points.length) return;
+  const colW = width / n;
+
+  days.forEach((day, idx) => {
+    const pt = points[idx] || [colW * idx + colW / 2, height - 6];
+    const guideLine = svgEl("line", {
+      x1: String(pt[0]),
+      y1: "2",
+      x2: String(pt[0]),
+      y2: String(height),
+      stroke: colorHex,
+      "stroke-width": "1",
+      "stroke-dasharray": "2 2",
+      opacity: "0",
+    });
+    const dot = svgEl("circle", {
+      class: "spark-scrub-dot",
+      cx: String(pt[0]),
+      cy: String(pt[1]),
+      r: n > 14 ? "2.4" : "3.4",
+      fill: colorHex,
+      stroke: "var(--bg-sidebar)",
+      "stroke-width": "1.5",
+      opacity: n <= 7 ? "0.85" : "0",
+    });
+    const hitRect = svgEl("rect", {
+      class: "spark-hit-col",
+      x: String(Math.round(idx * colW * 10) / 10),
+      y: "0",
+      width: String(Math.ceil(colW)),
+      height: String(height),
+    });
+
+    hitRect.addEventListener("mouseenter", () => {
+      dot.setAttribute("opacity", "1");
+      dot.setAttribute("r", "4.5");
+      guideLine.setAttribute("opacity", "0.55");
+      if (subBadgeEl) {
+        subBadgeEl.textContent = formatTooltip(day, values[idx]);
+        subBadgeEl.classList.add("is-scrubbing");
+      }
+      highlightCalendarDayByKey(day.dateKey, true);
+    });
+
+    hitRect.addEventListener("mouseleave", () => {
+      dot.setAttribute("opacity", n <= 7 ? "0.85" : "0");
+      dot.setAttribute("r", n > 14 ? "2.4" : "3.4");
+      guideLine.setAttribute("opacity", "0");
+      if (subBadgeEl) {
+        subBadgeEl.textContent = defaultSubText;
+        subBadgeEl.classList.remove("is-scrubbing");
+      }
+      highlightCalendarDayByKey(day.dateKey, false);
+    });
+
+    hitRect.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const targetEl = document.querySelector(`[data-date-key="${CSS.escape(day.dateKey)}"]`);
+      if (targetEl) {
+        targetEl.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+      }
+    });
+
+    hoverLayer.append(guideLine, dot, hitRect);
+  });
+}
+
+function renderInteractiveBarKpiChart(svgNode, subBadgeEl, defaultSubText, days, values, busiestIdx) {
+  if (!svgNode) return;
+  const width = 240;
+  const height = 44;
+  let barsLayer = svgNode.querySelector(".spark-bars-layer");
+  if (!barsLayer) {
+    barsLayer = svgEl("g", { class: "spark-bars-layer" });
+    svgNode.appendChild(barsLayer);
+  }
+  clearNode(barsLayer);
+
+  if (subBadgeEl && !subBadgeEl.classList.contains("is-scrubbing")) {
+    subBadgeEl.textContent = defaultSubText;
+  }
+
+  const n = days.length;
+  if (!n) return;
+  const maxVal = Math.max(...values, 1.0);
+  const gap = n <= 7 ? 6 : 1.5;
+  const totalGap = gap * (n - 1);
+  const barW = Math.max(2.5, (width - 12 - totalGap) / n);
+
+  days.forEach((day, idx) => {
+    const val = values[idx] || 0;
+    const norm = val / maxVal;
+    const barH = Math.max(4, Math.round(norm * (height - 10)));
+    const x = 6 + idx * (barW + gap);
+    const y = height - barH - 2;
+    const isBusiest = idx === busiestIdx && val > 0;
+
+    const barRect = svgEl("rect", {
+      class: `spark-bar-rect ${isBusiest ? "is-busiest" : "is-muted"}`,
+      x: String(Math.round(x * 10) / 10),
+      y: String(y),
+      width: String(Math.round(barW * 10) / 10),
+      height: String(barH),
+    });
+
+    const hitRect = svgEl("rect", {
+      class: "spark-hit-col",
+      x: String(Math.round((x - gap / 2) * 10) / 10),
+      y: "0",
+      width: String(Math.round((barW + gap) * 10) / 10),
+      height: String(height),
+    });
+
+    const onEnter = () => {
+      barRect.classList.add("is-hovered");
+      if (subBadgeEl) {
+        const labelDay = days.length > 7 ? `${day.dayName} ${day.dateKey.slice(8, 10)}` : day.dayName;
+        subBadgeEl.textContent = `${labelDay}: ${val.toFixed(1)} hrs total load`;
+        subBadgeEl.classList.add("is-scrubbing");
+      }
+      highlightCalendarDayByKey(day.dateKey, true);
+    };
+
+    const onLeave = () => {
+      barRect.classList.remove("is-hovered");
+      if (subBadgeEl) {
+        subBadgeEl.textContent = defaultSubText;
+        subBadgeEl.classList.remove("is-scrubbing");
+      }
+      highlightCalendarDayByKey(day.dateKey, false);
+    };
+
+    hitRect.addEventListener("mouseenter", onEnter);
+    hitRect.addEventListener("mouseleave", onLeave);
+    hitRect.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const targetEl = document.querySelector(`[data-date-key="${CSS.escape(day.dateKey)}"]`);
+      if (targetEl) {
+        targetEl.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+      }
+    });
+
+    barsLayer.append(barRect, hitRect);
+  });
+}
+
 function updateOverviewAndGoals(days) {
   let totalScheduledMins = 0;
   let busiestDayName = null;
   let busiestDayMins = 0;
+  let busiestDayIdx = -1;
   let hasCompletedBlocks = false;
   let totalScheduledCount = 0;
   let completedCount = 0;
@@ -1263,8 +2300,13 @@ function updateOverviewAndGoals(days) {
 
   const nowIso = toLocalDateTimeIso(new Date());
 
-  for (const day of days) {
-    let dayMins = 0;
+  const studyHoursPerDay = [];
+  const freeHoursPerDay = [];
+  const busiestWorkloadPerDay = [];
+
+  days.forEach((day, idx) => {
+    let dayStudyMins = 0;
+    let dayFixedMins = 0;
     for (const item of day.items) {
       if (item.kind === "scheduled") {
         totalScheduledCount += 1;
@@ -1273,35 +2315,51 @@ function updateOverviewAndGoals(days) {
           completedCount += 1;
         } else {
           totalScheduledMins += item.duration_minutes;
-          dayMins += item.duration_minutes;
+          dayStudyMins += item.duration_minutes;
           if (item.end_time >= nowIso) {
             if (!earliestUpcoming || item.start_time.localeCompare(earliestUpcoming.start_time) < 0) {
               earliestUpcoming = item;
             }
           }
         }
+      } else {
+        dayFixedMins += item.duration_minutes;
       }
     }
-    if (dayMins > busiestDayMins) {
-      busiestDayMins = dayMins;
-      busiestDayName = day.dayName;
+    const dayTotalMins = dayStudyMins + dayFixedMins;
+    if (dayTotalMins > busiestDayMins) {
+      busiestDayMins = dayTotalMins;
+      busiestDayName = days.length > 7 ? `${day.dayName} ${day.dateKey.slice(5)}` : day.dayName;
+      busiestDayIdx = idx;
     }
-  }
+    const dayStudyHrs = dayStudyMins / 60;
+    const dayFreeHrs = Math.max(0, DAILY_LIMIT_HOURS - dayStudyHrs);
+    studyHoursPerDay.push(dayStudyHrs);
+    freeHoursPerDay.push(dayFreeHrs);
+    busiestWorkloadPerDay.push(dayTotalMins / 60);
+  });
 
   state.upNextBlock = earliestUpcoming;
 
   const scheduledHours = totalScheduledMins / 60;
-  const maxWeekHours = 7 * DAILY_LIMIT_HOURS;
-  const openFreeHours = Math.max(0, maxWeekHours - scheduledHours);
+  const maxPeriodHours = days.length * DAILY_LIMIT_HOURS;
+  const openFreeHours = Math.max(0, maxPeriodHours - scheduledHours);
   const busiestHours = busiestDayMins / 60;
 
   animateHoursCounter($("#metric-scheduled-study"), state.metricValues.scheduledHours, scheduledHours, 450);
   animateHoursCounter($("#metric-open-free"), state.metricValues.openFreeHours, openFreeHours, 450);
 
+  if ($("#cal-mini-scheduled")) $("#cal-mini-scheduled").textContent = `${scheduledHours.toFixed(1)} hrs`;
+  if ($("#cal-mini-free")) $("#cal-mini-free").textContent = `${openFreeHours.toFixed(1)} hrs`;
+
   const busiestNode = $("#metric-busiest-day");
-  if (!busiestDayName) {
-    busiestNode.textContent = "None yet";
+  if (!busiestDayName || busiestHours === 0) {
+    if (busiestNode) busiestNode.textContent = "None yet";
+    if ($("#cal-mini-busiest")) $("#cal-mini-busiest").textContent = "None yet";
   } else {
+    if ($("#cal-mini-busiest")) {
+      $("#cal-mini-busiest").textContent = `${busiestDayName} (${busiestHours.toFixed(1)}h)`;
+    }
     animateHoursCounter(
       busiestNode,
       state.metricValues.busiestDayHours,
@@ -1310,6 +2368,46 @@ function updateOverviewAndGoals(days) {
       (v) => `${busiestDayName} (${v.toFixed(1)} hrs)`,
     );
   }
+
+  const periodLabel = days.length > 7 ? "Planned this month" : "Planned this week";
+
+  // 1. Scheduled Study Full-Width Interactive Sapphire Blue Area Chart
+  renderInteractiveAreaKpiChart(
+    $("#spark-scheduled"),
+    $("#metric-scheduled-sub"),
+    periodLabel,
+    days,
+    studyHoursPerDay,
+    "#529CCA",
+    (d, val) => {
+      const labelDay = days.length > 7 ? `${d.dayName} ${d.dateKey.slice(8, 10)}` : d.dayName;
+      return `${labelDay}: ${val.toFixed(1)} hrs scheduled`;
+    },
+  );
+
+  // 2. Open Free Time Full-Width Interactive Emerald Green Area Chart
+  renderInteractiveAreaKpiChart(
+    $("#spark-free"),
+    $("#metric-free-sub"),
+    "Available before daily limit",
+    days,
+    freeHoursPerDay,
+    "#34D399",
+    (d, val) => {
+      const labelDay = days.length > 7 ? `${d.dayName} ${d.dateKey.slice(8, 10)}` : d.dayName;
+      return `${labelDay}: ${val.toFixed(1)} hrs free`;
+    },
+  );
+
+  // 3. Busiest Day Full-Width Interactive Amber Orange Mini-Bar Chart
+  renderInteractiveBarKpiChart(
+    $("#spark-busiest"),
+    $("#metric-busiest-sub"),
+    "Heaviest daily workload",
+    days,
+    busiestWorkloadPerDay,
+    busiestDayIdx,
+  );
 
   state.metricValues.scheduledHours = scheduledHours;
   state.metricValues.openFreeHours = openFreeHours;
@@ -1381,9 +2479,9 @@ function buildDayItems(weekData) {
   for (const busy of weekData.busy_slots || []) {
     const bucket = byDate.get(busy.start_time.slice(0, 10));
     if (!bucket) continue;
-    const cleanTitle = normalizeSinglePartTitle(busy.title || "Personal Appointment");
+    const cleanTitle = normalizeSinglePartTitle(busy.title || "Busy Time");
     const catInfo = classifyBlockCategory(cleanTitle, "fixed", "busy");
-    if (!state.feedVisibility[catInfo.key]) continue;
+    if (!state.feedVisibility[catInfo.key] && !state.feedVisibility.fixed) continue;
 
     bucket.items.push({
       kind: "fixed",
@@ -1500,18 +2598,20 @@ function setChainHighlight(groupId, active) {
 
 /**
  * Attaches direct pointer drag-to-move (vertical + horizontal across day columns)
- * and bottom-edge duration resize with 15-minute snapping and Esc cancellation.
+ * and bottom-edge duration resize with tactile physics, live snap previews,
+ * floating timestamp pill, and Esc cancellation.
  */
 function attachGridBlockInteractions(blockEl, item) {
   if (item.kind !== "scheduled") return;
   const resizeHandle = blockEl.querySelector(".block-resize-handle");
 
-  // 1. Bottom-Edge Duration Resize
+  // 1. Bottom-Edge Duration Resize with 15-minute increments & live duration pill
   if (resizeHandle) {
     resizeHandle.addEventListener("pointerdown", (e) => {
       e.stopPropagation();
       e.preventDefault();
       closeBlockPopover(true);
+      closeContextMenu();
       const colEl = blockEl.parentElement;
       if (!colEl) return;
 
@@ -1523,22 +2623,33 @@ function attachGridBlockInteractions(blockEl, item) {
 
       const timeLabelEl = blockEl.querySelector(".gcal-block-time");
 
+      // Floating live duration tooltip pill
+      const tooltipPill = el(
+        "div",
+        { class: "drag-timestamp-pill" },
+        `${minutesToHHMM(startMin)} – ${minutesToHHMM(startMin + origDuration)} (${origDuration}m)`,
+      );
+      blockEl.appendChild(tooltipPill);
+
       const onMove = (moveEv) => {
         if (cancelled) return;
         const deltaPx = moveEv.clientY - startY;
-        const deltaMins = snapMinutes15((deltaPx / PX_PER_HOUR) * 60);
-        newDuration = Math.max(15, Math.min(23 * 60 - startMin, origDuration + deltaMins));
-        const heightPx = Math.max(22, (newDuration / 60) * PX_PER_HOUR);
+        const deltaMins = snapMinutes15((deltaPx / state.pxPerHour) * 60);
+        newDuration = Math.max(15, Math.min(24 * 60 - startMin, origDuration + deltaMins));
+        const heightPx = Math.max(22, (newDuration / 60) * state.pxPerHour);
         blockEl.style.height = `${Math.round(heightPx)}px`;
+        const timeText = `${minutesToHHMM(startMin)} – ${minutesToHHMM(startMin + newDuration)} (${newDuration}m)`;
         if (timeLabelEl) {
-          timeLabelEl.textContent = `${minutesToHHMM(startMin)} – ${minutesToHHMM(startMin + newDuration)} (${newDuration}m)`;
+          timeLabelEl.textContent = timeText;
         }
+        tooltipPill.textContent = timeText;
       };
 
       const cleanup = () => {
         window.removeEventListener("pointermove", onMove);
         window.removeEventListener("pointerup", onUp);
         window.removeEventListener("keydown", onKey);
+        tooltipPill.remove();
       };
 
       const onKey = (keyEv) => {
@@ -1555,6 +2666,7 @@ function attachGridBlockInteractions(blockEl, item) {
           renderTimetable();
           return;
         }
+        pushUndoSnapshot(`Resize '${item.title}'`);
         try {
           await fetchJson("/api/block/update", {
             method: "POST",
@@ -1584,9 +2696,9 @@ function attachGridBlockInteractions(blockEl, item) {
     });
   }
 
-  // 2. Direct Drag-to-Move across time slots and day columns
+  // 2. Direct Pointer Drag-to-Move across 24h Grid (Lift, Magnetic Ghost, Live Pill, FLIP Drop)
   blockEl.addEventListener("pointerdown", (e) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0) return; // Only primary left-click drags
     if (e.target.closest(".block-resize-handle")) return;
 
     const startX = e.clientX;
@@ -1598,8 +2710,12 @@ function attachGridBlockInteractions(blockEl, item) {
     let isDragging = false;
     let cancelled = false;
     let ghostEl = null;
+    let timestampPill = null;
     let targetDateKey = origDateKey;
     let targetStartMin = origStartMin;
+    let autoScrollRaf = null;
+
+    const scrollContainer = document.querySelector(".gcal-week-container");
 
     const onMove = (moveEv) => {
       if (cancelled) return;
@@ -1610,11 +2726,32 @@ function attachGridBlockInteractions(blockEl, item) {
       if (!isDragging) {
         isDragging = true;
         closeBlockPopover(true);
-        blockEl.style.opacity = "0.45";
+        closeContextMenu();
+        blockEl.classList.add("is-drag-origin");
+
+        // Lift chained blocks if part of group_id
+        if (item.group_id) {
+          document.querySelectorAll(`[data-group-id="${CSS.escape(item.group_id)}"]`).forEach((n) => {
+            if (n !== blockEl) n.classList.add("is-chain-lifted");
+          });
+        }
+
         ghostEl = el("div", { class: "gcal-drag-ghost" });
+        timestampPill = el("div", { class: "drag-timestamp-pill" });
+        ghostEl.appendChild(timestampPill);
       }
 
-      // Identify which day column pointer is over
+      // Auto-scroll when near top or bottom 60px of the grid container
+      if (scrollContainer) {
+        const cRect = scrollContainer.getBoundingClientRect();
+        if (moveEv.clientY < cRect.top + 60) {
+          scrollContainer.scrollTop -= 10;
+        } else if (moveEv.clientY > cRect.bottom - 60) {
+          scrollContainer.scrollTop += 10;
+        }
+      }
+
+      // Identify which day column pointer is currently over
       const dayCols = Array.from(document.querySelectorAll(".gcal-day-col"));
       let hoveredCol = dayCols.find((col) => {
         const r = col.getBoundingClientRect();
@@ -1628,22 +2765,45 @@ function attachGridBlockInteractions(blockEl, item) {
       targetDateKey = hoveredCol.dataset.dateKey || origDateKey;
       const colRect = hoveredCol.getBoundingClientRect();
       const relY = Math.max(0, Math.min(colRect.height - 10, moveEv.clientY - colRect.top));
-      const rawMinsFromGridTop = (relY / PX_PER_HOUR) * 60;
+      const rawMinsFromGridTop = (relY / state.pxPerHour) * 60;
       const snappedOffset = snapMinutes15(rawMinsFromGridTop);
       targetStartMin = Math.max(
         GRID_START_HOUR * 60,
         Math.min(GRID_END_HOUR * 60 - durMins, GRID_START_HOUR * 60 + snappedOffset),
       );
 
-      const topPx = ((targetStartMin - GRID_START_HOUR * 60) / 60) * PX_PER_HOUR;
-      const heightPx = Math.max(22, (durMins / 60) * PX_PER_HOUR);
+      const topPx = ((targetStartMin - GRID_START_HOUR * 60) / 60) * state.pxPerHour;
+      const heightPx = Math.max(22, (durMins / 60) * state.pxPerHour);
 
       if (ghostEl.parentElement !== hoveredCol) {
         hoveredCol.appendChild(ghostEl);
       }
       ghostEl.style.top = `${Math.round(topPx)}px`;
       ghostEl.style.height = `${Math.round(heightPx)}px`;
-      ghostEl.textContent = `${minutesToHHMM(targetStartMin)} – ${minutesToHHMM(targetStartMin + durMins)} · ${ item.title }`;
+
+      // Check whether slot overlaps with any locked FixedSlot
+      const targetDayObj = state.weekData ? buildDayItems(state.weekData).find((d) => d.dateKey === targetDateKey) : null;
+      let hasConflictWithFixed = false;
+      if (targetDayObj) {
+        const candidateEnd = targetStartMin + durMins;
+        for (const it of targetDayObj.items) {
+          if (it.kind !== "scheduled") {
+            const fStart = isoToMinutesFromMidnight(it.start_time);
+            const fEnd = isoToMinutesFromMidnight(it.end_time);
+            if (Math.max(targetStartMin, fStart) < Math.min(candidateEnd, fEnd)) {
+              hasConflictWithFixed = true;
+              break;
+            }
+          }
+        }
+      }
+
+      ghostEl.classList.toggle("is-conflict", hasConflictWithFixed);
+      ghostEl.classList.toggle("is-valid", !hasConflictWithFixed);
+
+      const dayAbbr = targetDayObj ? targetDayObj.dayName : targetDateKey.slice(5);
+      const timeRangeText = `${dayAbbr} · ${minutesToHHMM(targetStartMin)} – ${minutesToHHMM(targetStartMin + durMins)} (${durMins}m)`;
+      timestampPill.textContent = hasConflictWithFixed ? `${timeRangeText} — Conflicts with fixed schedule` : timeRangeText;
     };
 
     const cleanup = () => {
@@ -1651,13 +2811,19 @@ function attachGridBlockInteractions(blockEl, item) {
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("keydown", onKey);
       if (ghostEl && ghostEl.parentElement) ghostEl.remove();
-      blockEl.style.opacity = "";
+      blockEl.classList.remove("is-drag-origin");
+      if (item.group_id) {
+        document.querySelectorAll(`[data-group-id="${CSS.escape(item.group_id)}"]`).forEach((n) => {
+          n.classList.remove("is-chain-lifted");
+        });
+      }
     };
 
     const onKey = (keyEv) => {
       if (keyEv.key === "Escape" && isDragging) {
         cancelled = true;
         cleanup();
+        renderTimetable();
       }
     };
 
@@ -1672,6 +2838,7 @@ function attachGridBlockInteractions(blockEl, item) {
       if (targetDateKey === origDateKey && targetStartMin === origStartMin) {
         return;
       }
+      pushUndoSnapshot(`Move '${item.title}'`);
       const newStartHHMM = minutesToHHMM(targetStartMin);
       try {
         const res = await fetchJson("/api/block/update", {
@@ -1692,6 +2859,7 @@ function attachGridBlockInteractions(blockEl, item) {
         showToast(res.message || `Moved '${item.title}' to ${targetDateKey} · ${newStartHHMM}`);
       } catch (err) {
         showToast(err.message, { log: false });
+        renderTimetable();
       }
     };
 
@@ -1707,7 +2875,7 @@ function renderWeekTimeGrid(days) {
 
   const barColors = ["#34D399", "#A371F7", "#529CCA", "#34D399", "#529CCA", "#34D399", "#529CCA"];
 
-  // 1. Top Day Header Row (with workload bars + "+ Add here" button)
+  // 1. Top Day Header Row (with workload bars, NO overlapping "+ Add here" buttons)
   const headerRow = el(
     "div",
     { class: "gcal-header-row" },
@@ -1719,27 +2887,28 @@ function renderWeekTimeGrid(days) {
     const dayTotalMins = day.items.reduce((acc, it) => acc + (it.duration_minutes || 60), 0);
     const loadPct = Math.min(100, Math.max(14, Math.round((dayTotalMins / 420) * 100)));
 
-    const addHereBtn = el(
-      "button",
+    const dayHeader = el(
+      "div",
       {
-        type: "button",
-        class: "gcal-header-add-btn",
-        title: `Quick-add task on ${day.dayName} (${day.dateKey})`,
-        onclick: (e) => {
+        class: `gcal-day-header${day.isToday ? " is-today" : ""}`,
+        dataset: { dateKey: day.dateKey },
+        title: `Right-click empty space or click date header to add tasks on ${day.dayName}`,
+        oncontextmenu: (e) => {
+          e.preventDefault();
           e.stopPropagation();
-          openQuickCreatePopover({
-            dateIso: day.dateKey,
-            startHHMM: "09:00",
-            anchorEl: e.currentTarget,
+          openContextMenu({
+            clientX: e.clientX,
+            clientY: e.clientY,
+            type: "empty",
+            payload: {
+              dateIso: day.dateKey,
+              startHHMM: "09:00",
+              clientX: e.clientX,
+              clientY: e.clientY,
+            },
           });
         },
       },
-      "+ Add here",
-    );
-
-    const dayHeader = el(
-      "div",
-      { class: `gcal-day-header${day.isToday ? " is-today" : ""}` },
       el(
         "div",
         { class: "gcal-day-header-top" },
@@ -1754,7 +2923,6 @@ function renderWeekTimeGrid(days) {
           style: `width: ${loadPct}%; background: ${barColors[colIdx % barColors.length]};`,
         }),
       ),
-      addHereBtn,
     );
 
     // Allow dropping Task Pool cards onto the day header to auto-find an open slot on that day
@@ -1774,10 +2942,11 @@ function renderWeekTimeGrid(days) {
     headerRow.append(dayHeader);
   });
 
-  // 2. Proportional 2D Time-Grid Body (06:00 to 23:00)
+  // 2. Full 24-Hour Vertical Time Grid (00:00 to 24:00)
+  const pxHr = state.pxPerHour || DEFAULT_PX_PER_HOUR;
   const timeAxis = el("div", { class: "gcal-time-axis" });
   for (let h = GRID_START_HOUR; h <= GRID_END_HOUR; h += 1) {
-    const topPx = (h - GRID_START_HOUR) * PX_PER_HOUR;
+    const topPx = (h - GRID_START_HOUR) * pxHr;
     timeAxis.append(
       el(
         "span",
@@ -1787,7 +2956,7 @@ function renderWeekTimeGrid(days) {
     );
   }
 
-  const gridBody = el("div", { class: "gcal-grid-body" }, timeAxis);
+  const gridBody = el("div", { class: "gcal-grid-body", style: `height: ${24 * pxHr}px;` }, timeAxis);
   const now = new Date();
   const nowTotalMins = now.getHours() * 60 + now.getMinutes();
 
@@ -1795,14 +2964,39 @@ function renderWeekTimeGrid(days) {
     const dayCol = el("div", {
       class: `gcal-day-col${day.isToday ? " is-today" : ""}`,
       dataset: { dateKey: day.dateKey },
+      oncontextmenu: (e) => {
+        if (e.target !== dayCol) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const rect = dayCol.getBoundingClientRect();
+        const relY = Math.max(0, moveClamp(e.clientY - rect.top, 0, rect.height));
+        const minsFromGridStart = snapMinutes15((relY / pxHr) * 60);
+        const snappedStartMin = Math.max(
+          GRID_START_HOUR * 60,
+          Math.min((GRID_END_HOUR - 1) * 60, GRID_START_HOUR * 60 + minsFromGridStart),
+        );
+        const startHHMM = minutesToHHMM(snappedStartMin);
+        openContextMenu({
+          clientX: e.clientX,
+          clientY: e.clientY,
+          type: "empty",
+          payload: {
+            dateIso: day.dateKey,
+            startHHMM,
+            clientX: e.clientX,
+            clientY: e.clientY,
+          },
+        });
+      },
     });
 
     // Clicking any empty 15-minute slot on the 2D column opens Quick-Create Popover at that snapped time
     dayCol.addEventListener("click", (e) => {
       if (e.target !== dayCol) return;
+      closeContextMenu();
       const rect = dayCol.getBoundingClientRect();
       const relY = Math.max(0, moveClamp(e.clientY - rect.top, 0, rect.height));
-      const minsFromGridStart = snapMinutes15((relY / PX_PER_HOUR) * 60);
+      const minsFromGridStart = snapMinutes15((relY / pxHr) * 60);
       const snappedStartMin = Math.max(
         GRID_START_HOUR * 60,
         Math.min((GRID_END_HOUR - 1) * 60, GRID_START_HOUR * 60 + minsFromGridStart),
@@ -1832,7 +3026,7 @@ function renderWeekTimeGrid(days) {
       if (!poolItem) return;
       const rect = dayCol.getBoundingClientRect();
       const relY = Math.max(0, Math.min(rect.height, e.clientY - rect.top));
-      const snappedOffset = snapMinutes15((relY / PX_PER_HOUR) * 60);
+      const snappedOffset = snapMinutes15((relY / pxHr) * 60);
       const dropStartMin = Math.max(
         GRID_START_HOUR * 60,
         Math.min(GRID_END_HOUR * 60 - (poolItem.minutes || 45), GRID_START_HOUR * 60 + snappedOffset),
@@ -1842,13 +3036,25 @@ function renderWeekTimeGrid(days) {
 
     // Position every block proportionally with automatic overlap side-by-side column splitting
     const positionedItems = layoutOverlappingDayItems(day.items);
+    const chainPositionsByGroup = new Map();
 
     for (const pos of positionedItems) {
       const { item, startMin, endMin, colIndex, colCount, hasConflict } = pos;
       const clampedStart = Math.max(GRID_START_HOUR * 60, Math.min(GRID_END_HOUR * 60 - 15, startMin));
       const durationMins = Math.max(15, endMin - startMin);
-      const topPx = ((clampedStart - GRID_START_HOUR * 60) / 60) * PX_PER_HOUR;
-      const heightPx = Math.max(22, (durationMins / 60) * PX_PER_HOUR);
+      const topPx = ((clampedStart - GRID_START_HOUR * 60) / 60) * pxHr;
+      const heightPx = Math.max(22, (durationMins / 60) * pxHr);
+
+      if (item.group_id) {
+        if (!chainPositionsByGroup.has(item.group_id)) {
+          chainPositionsByGroup.set(item.group_id, []);
+        }
+        chainPositionsByGroup.get(item.group_id).push({
+          topPx,
+          bottomPx: topPx + heightPx,
+          order: item.group_order || 1,
+        });
+      }
 
       const widthCalc = colCount > 1 ? `calc((100% - 6px) / ${colCount})` : "calc(100% - 6px)";
       const leftCalc = colCount > 1 ? `calc(3px + ${colIndex} * ((100% - 6px) / ${colCount}))` : "3px";
@@ -1897,11 +3103,21 @@ function renderWeekTimeGrid(days) {
             .filter(Boolean)
             .join(" "),
           dataset: {
-            ...(isScheduled ? { blockId: item.block_id } : {}),
+            ...(isScheduled ? { blockId: item.block_id } : { eventId: item.event_id || "" }),
             ...(item.group_id ? { groupId: item.group_id } : {}),
           },
           style: `top: ${Math.round(topPx)}px; height: ${Math.round(heightPx)}px; left: ${leftCalc}; width: ${widthCalc};`,
           title: `${item.title} · ${formatTimeRange(item.start_time, item.end_time)} (${item.duration_minutes}m)`,
+          oncontextmenu: (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            openContextMenu({
+              clientX: e.clientX,
+              clientY: e.clientY,
+              type: isScheduled ? "scheduled" : "fixed",
+              payload: item,
+            });
+          },
         },
         el(
           "div",
@@ -1930,9 +3146,28 @@ function renderWeekTimeGrid(days) {
       dayCol.append(blockNode);
     }
 
-    // Glowing live current-time line across Today's column
-    if (day.isToday && nowTotalMins >= GRID_START_HOUR * 60 && nowTotalMins <= GRID_END_HOUR * 60) {
-      const nowTopPx = ((nowTotalMins - GRID_START_HOUR * 60) / 60) * PX_PER_HOUR;
+    // Draw vertical connector line between sequentially chained tasks on this day
+    for (const [, chainPts] of chainPositionsByGroup.entries()) {
+      if (chainPts.length > 1) {
+        chainPts.sort((a, b) => a.topPx - b.topPx);
+        for (let ci = 0; ci < chainPts.length - 1; ci += 1) {
+          const fromBottom = chainPts[ci].bottomPx;
+          const toTop = chainPts[ci + 1].topPx;
+          const spanPx = Math.max(4, toTop - fromBottom + 6);
+          dayCol.append(
+            el("div", {
+              class: "gcal-chain-connector",
+              style: `left: 10px; top: ${Math.round(fromBottom - 2)}px; height: ${Math.round(spanPx)}px;`,
+              "aria-hidden": "true",
+            }),
+          );
+        }
+      }
+    }
+
+    // Glowing live current-time line across Today's column (00:00 - 24:00 scale)
+    if (day.isToday && nowTotalMins >= 0 && nowTotalMins <= 1440) {
+      const nowTopPx = (nowTotalMins / 60) * pxHr;
       dayCol.append(
         el(
           "div",
@@ -1947,6 +3182,15 @@ function renderWeekTimeGrid(days) {
   });
 
   gridHost.append(headerRow, el("div", { class: "gcal-grid-scroll" }, gridBody));
+
+  // Auto-scroll smoothly to 06:30 on initial load so daytime hours are centered
+  if (!state.hasAutoScrolledGrid) {
+    state.hasAutoScrolledGrid = true;
+    requestAnimationFrame(() => {
+      const targetScrollPx = 6.5 * pxHr;
+      gridHost.scrollTo({ top: targetScrollPx, behavior: "smooth" });
+    });
+  }
 }
 
 function moveClamp(v, lo, hi) {
@@ -1974,6 +3218,58 @@ function renderMonthBoard() {
   const { year, month, grid_start: gridStart } = state.monthData;
   $("#canvas-main-title").textContent = `${FULL_MONTHS[month - 1]} ${year}`;
   $("#week-range-label").textContent = `${state.monthData.grid_start} – ${state.monthData.grid_end}`;
+
+  // Recalculate KPI summary metrics and sparklines for Month view
+  const monthDaysForKPI = [];
+  const daysInMonthCount = new Date(year, month, 0).getDate();
+  for (let d = 1; d <= daysInMonthCount; d += 1) {
+    const dk = `${year}-${pad2(month)}-${pad2(d)}`;
+    const dObj = new Date(dk + "T00:00:00");
+    const jsDay = dObj.getDay();
+    const dayName = DAY_NAMES[jsDay === 0 ? 6 : jsDay - 1];
+    monthDaysForKPI.push({
+      dateKey: dk,
+      dayName,
+      items: [],
+    });
+  }
+  const kpiMap = new Map(monthDaysForKPI.map((d) => [d.dateKey, d.items]));
+  for (const blk of state.monthData.blocks || []) {
+    const dk = blk.start_time.slice(0, 10);
+    if (kpiMap.has(dk)) {
+      kpiMap.get(dk).push({
+        kind: "scheduled",
+        block_id: blk.block_id,
+        duration_minutes: blk.duration_minutes,
+        start_time: blk.start_time,
+        end_time: blk.end_time,
+      });
+    }
+  }
+  for (const slot of state.monthData.fixed_slots || []) {
+    if (slot.category === "sleep") continue;
+    const dk = slot.start_time.slice(0, 10);
+    if (kpiMap.has(dk)) {
+      kpiMap.get(dk).push({
+        kind: "fixed",
+        duration_minutes: Math.max(15, Math.round((new Date(slot.end_time) - new Date(slot.start_time)) / 60000)),
+        start_time: slot.start_time,
+        end_time: slot.end_time,
+      });
+    }
+  }
+  for (const busy of state.monthData.busy_slots || []) {
+    const dk = busy.start_time.slice(0, 10);
+    if (kpiMap.has(dk)) {
+      kpiMap.get(dk).push({
+        kind: "fixed",
+        duration_minutes: Math.max(15, Math.round((new Date(busy.end_time) - new Date(busy.start_time)) / 60000)),
+        start_time: busy.start_time,
+        end_time: busy.end_time,
+      });
+    }
+  }
+  updateOverviewAndGoals(monthDaysForKPI);
 
   const weekdaysHeader = el(
     "div",
@@ -2005,6 +3301,24 @@ function renderMonthBoard() {
       category: slot.category,
       catInfo,
       duration_minutes: Math.max(15, Math.round((new Date(slot.end_time) - new Date(slot.start_time)) / 60000)),
+    });
+  }
+
+  for (const busy of state.monthData.busy_slots || []) {
+    const dk = busy.start_time.slice(0, 10);
+    if (!byDate.has(dk)) continue;
+    const cleanTitle = normalizeSinglePartTitle(busy.title || "Busy Time");
+    const catInfo = classifyBlockCategory(cleanTitle, "fixed", "busy");
+    if (!state.feedVisibility[catInfo.key] && !state.feedVisibility.fixed) continue;
+    byDate.get(dk).push({
+      kind: "fixed",
+      event_id: busy.event_id,
+      start_time: busy.start_time,
+      end_time: busy.end_time,
+      title: cleanTitle,
+      category: "busy",
+      catInfo,
+      duration_minutes: Math.max(15, Math.round((new Date(busy.end_time) - new Date(busy.start_time)) / 60000)),
     });
   }
 
@@ -2046,18 +3360,48 @@ function renderMonthBoard() {
 
     const pillsContainer = el("div", { class: "month-pills-list" });
     for (const item of visibleItems) {
+      const isSched = item.kind === "scheduled";
       const pill = el(
         "div",
         {
           class: `month-task-pill ${item.catInfo.cardClass}`,
-          title: `${formatTimeRange(item.start_time, item.end_time)} · ${item.title}`,
+          title: `${formatTimeRange(item.start_time, item.end_time)} · ${item.title} (Right-click for options)`,
+          draggable: isSched ? "true" : "false",
           onclick: (e) => {
             e.stopPropagation();
+            closeContextMenu();
             openBlockPopover(item, e.currentTarget, e);
+          },
+          oncontextmenu: (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            openContextMenu({
+              clientX: e.clientX,
+              clientY: e.clientY,
+              type: isSched ? "scheduled" : "fixed",
+              payload: item,
+            });
           },
         },
         `${item.start_time.slice(11, 16)} ${item.title}`,
       );
+
+      if (isSched) {
+        pill.addEventListener("dragstart", (e) => {
+          e.stopPropagation();
+          e.dataTransfer.effectAllowed = "move";
+          e.dataTransfer.setData("application/x-planner-block-id", item.block_id);
+          e.dataTransfer.setData("application/x-planner-block-item", JSON.stringify({
+            block_id: item.block_id,
+            task_id: item.task_id,
+            title: item.title,
+            duration_minutes: item.duration_minutes,
+            origDate: item.start_time.slice(0, 10),
+            origStart: item.start_time.slice(11, 16),
+          }));
+        });
+      }
+
       pillsContainer.append(pill);
     }
 
@@ -2090,7 +3434,23 @@ function renderMonthBoard() {
           .filter(Boolean)
           .join(" "),
         dataset: { dateKey },
+        oncontextmenu: (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          openContextMenu({
+            clientX: e.clientX,
+            clientY: e.clientY,
+            type: "empty",
+            payload: {
+              dateIso: dateKey,
+              startHHMM: "09:00",
+              clientX: e.clientX,
+              clientY: e.clientY,
+            },
+          });
+        },
         onclick: (e) => {
+          closeContextMenu();
           openQuickCreatePopover({
             dateIso: dateKey,
             startHHMM: "09:00",
@@ -2102,7 +3462,17 @@ function renderMonthBoard() {
       },
       el(
         "div",
-        { class: "month-day-top" },
+        {
+          class: "month-day-top",
+          title: "Click date number to jump to Week view for this date",
+          onclick: (e) => {
+            e.stopPropagation();
+            closeContextMenu();
+            const cellDate = new Date(dateKey + "T00:00:00");
+            state.weekStart = getCurrentWeekMondayIso(cellDate);
+            switchCalendarViewMode("grid");
+          },
+        },
         el("span", { class: "month-day-num" }, dateKey.slice(8, 10)),
         items.length ? el("span", {}, `${items.length}`) : null,
       ),
@@ -2116,9 +3486,40 @@ function renderMonthBoard() {
     cell.addEventListener("dragleave", () => {
       cell.classList.remove("is-drop-target");
     });
-    cell.addEventListener("drop", (e) => {
+    cell.addEventListener("drop", async (e) => {
       e.preventDefault();
       cell.classList.remove("is-drop-target");
+
+      // Check if dragging an existing block pill from month view
+      const blockItemRaw = e.dataTransfer.getData("application/x-planner-block-item");
+      if (blockItemRaw) {
+        try {
+          const bInfo = JSON.parse(blockItemRaw);
+          if (bInfo.origDate !== dateKey) {
+            pushUndoSnapshot(`Move '${bInfo.title}'`);
+            await fetchJson("/api/block/update", {
+              method: "POST",
+              body: JSON.stringify({
+                block_id: bInfo.block_id,
+                task_id: bInfo.task_id,
+                title: bInfo.title,
+                date: dateKey,
+                start_time: bInfo.origStart,
+                duration_minutes: bInfo.duration_minutes,
+                ripple_group: true,
+                allow_overlap: true,
+                reference_now: effectiveReferenceNow(),
+              }),
+            });
+            await loadMonthSchedule();
+            showToast(`Moved '${bInfo.title}' to ${dateKey}`);
+          }
+        } catch (err) {
+          showToast(err.message, { log: false });
+        }
+        return;
+      }
+
       const poolId = e.dataTransfer.getData("application/x-planner-pool-id");
       const poolItem = state.taskPool.find((t) => t.id === poolId);
       if (poolItem) {
@@ -2218,24 +3619,38 @@ function closeBlockPopover(immediate = false) {
 
 function populateSequenceLinkSelect(currentItem) {
   const selectEl = $("#popover-link-target");
+  const linkBtn = $("#popover-link-btn");
   const unlinkBtn = $("#popover-unlink-btn");
   const groupRow = $("#popover-group-row");
   const groupBadge = $("#popover-group-badge");
+  const chainHint = $("#popover-chain-hint");
   if (!selectEl) return;
 
   clearNode(selectEl);
-  selectEl.append(el("option", { value: "" }, "Select task to link after this..."));
 
-  const allBlocks = (state.weekData && state.weekData.blocks) || [];
-  for (const b of allBlocks) {
-    if (b.block_id === currentItem.block_id) continue;
-    selectEl.append(
-      el(
-        "option",
-        { value: b.block_id },
-        `${b.start_time.slice(5, 10)} ${b.start_time.slice(11, 16)} · ${normalizeSinglePartTitle(b.title)}`,
-      ),
-    );
+  const subsequentSameDay = getSubsequentSameDayBlocks(currentItem);
+  if (subsequentSameDay.length === 0) {
+    selectEl.append(el("option", { value: "" }, "No subsequent task later today..."));
+    selectEl.disabled = true;
+    if (linkBtn) linkBtn.disabled = true;
+    if (chainHint) {
+      chainHint.hidden = false;
+      chainHint.textContent = "End-of-day task: no subsequent task scheduled later today to link forward.";
+    }
+  } else {
+    selectEl.disabled = false;
+    if (linkBtn) linkBtn.disabled = false;
+    if (chainHint) chainHint.hidden = true;
+    selectEl.append(el("option", { value: "" }, "Select next task today to link..."));
+    for (const b of subsequentSameDay) {
+      selectEl.append(
+        el(
+          "option",
+          { value: b.block_id },
+          `${b.start_time.slice(11, 16)} · ${normalizeSinglePartTitle(b.title)}`,
+        ),
+      );
+    }
   }
 
   if (currentItem.group_id) {
@@ -2279,7 +3694,14 @@ function openBlockPopover(item, anchorNode, event) {
     $("#popover-edit-start").value = item.start_time.slice(11, 16);
     $("#popover-edit-duration").value = String(item.duration_minutes);
     $("#popover-edit-recurrence").value = item.recurrence_rule || "NONE";
-    $("#popover-edit-scope").value = "this";
+    $("#popover-edit-scope").value = item.series_id ? "all" : "this";
+
+    const focusMain = $("#popover-focus-main");
+    if (focusMain) {
+      const dict = I18N_STRINGS[state.language] || I18N_STRINGS.en;
+      const isFocused = state.focusMode.active && state.focusMode.blockId === item.block_id;
+      focusMain.textContent = isFocused ? dict.disableFocusMode : dict.enableFocusMode;
+    }
 
     populateSequenceLinkSelect(item);
   } else {
@@ -2311,11 +3733,29 @@ function renderAgendaList(days) {
       "div",
       {
         class: `agenda-day-group${day.isToday ? " is-today" : ""}`,
+        dataset: { dateKey: day.dateKey },
         style: `animation-delay: ${groupIdx * 40}ms`,
       },
       el(
         "div",
-        { class: "agenda-day-header" },
+        {
+          class: "agenda-day-header",
+          oncontextmenu: (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            openContextMenu({
+              clientX: e.clientX,
+              clientY: e.clientY,
+              type: "empty",
+              payload: {
+                dateIso: day.dateKey,
+                startHHMM: "09:00",
+                clientX: e.clientX,
+                clientY: e.clientY,
+              },
+            });
+          },
+        },
         el("span", {}, dayTitleChildren),
         el("span", {}, `${day.items.length} item(s)`),
       ),
@@ -2360,7 +3800,20 @@ function renderAgendaList(days) {
             .join(" "),
           dataset: isScheduled ? { blockId: item.block_id } : {},
           style: `animation-delay: ${groupIdx * 35 + cardIdx * 35}ms`,
-          onclick: (e) => openBlockPopover(item, e.currentTarget, e),
+          onclick: (e) => {
+            closeContextMenu();
+            openBlockPopover(item, e.currentTarget, e);
+          },
+          oncontextmenu: (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            openContextMenu({
+              clientX: e.clientX,
+              clientY: e.clientY,
+              type: isScheduled ? "scheduled" : "fixed",
+              payload: item,
+            });
+          },
         },
         el(
           "div",
@@ -2945,6 +4398,7 @@ async function submitScheduleRequest(text, draftId = null) {
   const clean = (text || "").trim();
   if (!clean) return;
 
+  pushUndoSnapshot(`AI Schedule '${clean.slice(0, 22)}'`);
   appendChatMessage("user", clean);
   renderChatFeed(true);
 
@@ -2954,7 +4408,7 @@ async function submitScheduleRequest(text, draftId = null) {
   const skeleton = $("#skeleton-loader");
   btn.disabled = true;
   if (spinner) spinner.hidden = false;
-  if (label) label.textContent = "Scheduling...";
+  if (label) label.textContent = state.language === "vi" ? "Đang xếp lịch..." : "Scheduling...";
   skeleton.hidden = false;
 
   if (draftId === null) {
@@ -2969,6 +4423,7 @@ async function submitScheduleRequest(text, draftId = null) {
         user_input: clean,
         reference_now: effectiveReferenceNow(),
         draft_id: draftId,
+        language: state.language,
       }),
     });
     state.activeDraftId = resp.draft_id || null;
@@ -2983,7 +4438,8 @@ async function submitScheduleRequest(text, draftId = null) {
   } finally {
     skeleton.hidden = true;
     if (spinner) spinner.hidden = true;
-    if (label) label.textContent = "Send / Schedule";
+    const dict = I18N_STRINGS[state.language] || I18N_STRINGS.en;
+    if (label) label.textContent = dict.sendSchedule || "Send / Schedule";
     btn.disabled = false;
   }
 }
@@ -3021,8 +4477,10 @@ function exportIcsFile() {
 async function executeBlockDelete(deleteMode = "single") {
   const blk = state.selectedBlock;
   if (!blk || blk.kind !== "scheduled") return;
+  const deletedCopy = { ...blk };
   closeBlockPopover();
 
+  pushUndoSnapshot(`Delete '${deletedCopy.title}'`);
   try {
     const res = await fetchJson("/api/block/delete", {
       method: "POST",
@@ -3039,7 +4497,16 @@ async function executeBlockDelete(deleteMode = "single") {
     state.completedBlockIds.delete(blk.block_id);
     state.selectedBlock = null;
     await loadActiveScheduleView();
-    showToast(res.message || `Deleted '${blk.title}'`, { detail: formatTimeRange(blk.start_time, blk.end_time) });
+    showToast(res.message || `Deleted '${deletedCopy.title}' — Undo`, {
+      detail: formatTimeRange(deletedCopy.start_time, deletedCopy.end_time),
+      duration: 5000,
+      action: {
+        label: "Undo",
+        onClick: () => {
+          performUndo();
+        },
+      },
+    });
   } catch (err) {
     showToast(err.message, { log: false });
   }
@@ -3075,9 +4542,17 @@ function handleDeleteButtonClick() {
 }
 
 function switchWorkspaceMode(mode) {
-  state.workspaceMode = mode === "notes" ? "notes" : "calendar";
+  const validModes = ["calendar", "notes", "stats", "settings"];
+  state.workspaceMode = validModes.includes(mode) ? mode : "calendar";
+
   $("#calendar-workspace-view").hidden = state.workspaceMode !== "calendar";
   $("#notes-workspace-view").hidden = state.workspaceMode !== "notes";
+  if ($("#stats-workspace-view")) {
+    $("#stats-workspace-view").hidden = state.workspaceMode !== "stats";
+  }
+  if ($("#settings-workspace-view")) {
+    $("#settings-workspace-view").hidden = state.workspaceMode !== "settings";
+  }
 
   document.querySelectorAll("[data-ws-mode]").forEach((btn) => {
     const active = btn.dataset.wsMode === state.workspaceMode;
@@ -3087,7 +4562,11 @@ function switchWorkspaceMode(mode) {
 
   if (state.workspaceMode === "notes") {
     renderNotesWorkspace();
-  } else {
+  } else if (state.workspaceMode === "stats") {
+    if (state.weekData) {
+      updateOverviewAndGoals(buildDayItems(state.weekData));
+    }
+  } else if (state.workspaceMode === "calendar") {
     syncSegmentedSlider();
     renderTimetable();
   }
@@ -3116,6 +4595,7 @@ function switchCalendarViewMode(view) {
 
 async function initPlanner() {
   initTheme();
+  initPreferences();
   loadChatFeed();
   renderChatFeed(false);
   loadTaskPool();
@@ -3124,7 +4604,8 @@ async function initPlanner() {
   loadStoredNotifications();
   renderNotificationFeed();
   syncDesktopAlertsButton();
-  renderPomodoroDisplay();
+  renderPipFocusHud();
+  syncUndoRedoButtons();
   loadNotes();
 
   updateLiveClock();
@@ -3143,10 +4624,74 @@ async function initPlanner() {
   if ($("#busy-date")) $("#busy-date").value = todayIso;
   if ($("#manual-deadline")) $("#manual-deadline").value = `${tomorrowIso}T21:00`;
 
-  // Top Workspace Switcher ("Calendar" | "Notes")
+  // Top Workspace Switcher ("Calendar" | "Notes" | "Stats" | "Settings")
   document.querySelectorAll("[data-ws-mode]").forEach((btn) => {
     btn.addEventListener("click", () => switchWorkspaceMode(btn.dataset.wsMode));
   });
+
+  if ($("#open-stats-tab-btn")) {
+    $("#open-stats-tab-btn").addEventListener("click", () => switchWorkspaceMode("stats"));
+  }
+  if ($("#stats-back-calendar-btn")) {
+    $("#stats-back-calendar-btn").addEventListener("click", () => switchWorkspaceMode("calendar"));
+  }
+  if ($("#settings-back-calendar-btn")) {
+    $("#settings-back-calendar-btn").addEventListener("click", () => switchWorkspaceMode("calendar"));
+  }
+
+  // Global Undo & Redo buttons
+  if ($("#undo-btn")) {
+    $("#undo-btn").addEventListener("click", performUndo);
+  }
+  if ($("#redo-btn")) {
+    $("#redo-btn").addEventListener("click", performRedo);
+  }
+
+  // Smart Ctrl + Scroll Timetable Zoom over the Calendar container
+  const calendarCanvas = $(".main-canvas");
+  if (calendarCanvas) {
+    calendarCanvas.addEventListener(
+      "wheel",
+      (e) => {
+        if ((e.ctrlKey || e.metaKey) && state.workspaceMode === "calendar" && state.viewMode === "grid") {
+          e.preventDefault();
+          const step = e.deltaY < 0 ? 4 : -4;
+          applyGridZoom(state.pxPerHour + step, false);
+        }
+      },
+      { passive: false },
+    );
+  }
+
+  // Settings Tab event listeners
+  if ($("#settings-language-select")) {
+    $("#settings-language-select").addEventListener("change", (e) => {
+      applyLanguage(e.target.value, true);
+    });
+  }
+  if ($("#settings-font-scale-select")) {
+    $("#settings-font-scale-select").addEventListener("change", (e) => {
+      applyFontScale(Number(e.target.value), true);
+    });
+  }
+  if ($("#settings-theme-select")) {
+    $("#settings-theme-select").addEventListener("change", (e) => {
+      applyTheme(e.target.value, true);
+    });
+  }
+  if ($("#settings-grid-zoom-select")) {
+    $("#settings-grid-zoom-select").addEventListener("change", (e) => {
+      applyGridZoom(Number(e.target.value), true);
+    });
+  }
+  if ($("#settings-lead-time-select")) {
+    $("#settings-lead-time-select").addEventListener("change", (e) => {
+      state.notifSettings.leadMinutes = Number(e.target.value);
+      if ($("#notif-lead-select")) $("#notif-lead-select").value = String(state.notifSettings.leadMinutes);
+      saveNotifSettings();
+      showToast(`Default reminder lead time set to ${state.notifSettings.leadMinutes}m`, { log: false });
+    });
+  }
 
   $("#theme-toggle-btn").addEventListener("click", () => {
     applyTheme(state.theme === "dark" ? "light" : "dark", true);
@@ -3154,25 +4699,52 @@ async function initPlanner() {
 
   // Analytics Modal controls
   const analyticsModal = $("#analytics-modal-backdrop");
-  $("#analytics-open-btn").addEventListener("click", openAnalyticsModal);
-  $("#analytics-modal-close-btn").addEventListener("click", () => {
-    analyticsModal.hidden = true;
-  });
-  $("#analytics-close-footer-btn").addEventListener("click", () => {
-    analyticsModal.hidden = true;
-  });
-  analyticsModal.addEventListener("click", (e) => {
-    if (e.target === analyticsModal) analyticsModal.hidden = true;
-  });
+  if ($("#analytics-open-btn")) {
+    $("#analytics-open-btn").addEventListener("click", openAnalyticsModal);
+  }
+  if ($("#analytics-modal-close-btn")) {
+    $("#analytics-modal-close-btn").addEventListener("click", () => {
+      if (analyticsModal) analyticsModal.hidden = true;
+    });
+  }
+  if ($("#analytics-close-footer-btn")) {
+    $("#analytics-close-footer-btn").addEventListener("click", () => {
+      if (analyticsModal) analyticsModal.hidden = true;
+    });
+  }
+  if (analyticsModal) {
+    analyticsModal.addEventListener("click", (e) => {
+      if (e.target === analyticsModal) analyticsModal.hidden = true;
+    });
+  }
 
-  // Weekly Goals target button
+  // Weekly Goals explicit "Edit Target" button & inline form
   $("#goals-target-btn").addEventListener("click", () => {
-    state.weeklyGoalHours = state.weeklyGoalHours === 15.0 ? 20.0 : state.weeklyGoalHours === 20.0 ? 12.0 : 15.0;
-    if (state.weekData) {
-      updateOverviewAndGoals(buildDayItems(state.weekData));
+    const form = $("#goals-target-form");
+    if (!form) return;
+    form.hidden = !form.hidden;
+    if (!form.hidden && $("#goals-target-input")) {
+      $("#goals-target-input").value = String(state.weeklyGoalHours);
+      $("#goals-target-input").focus();
     }
-    showToast(`Weekly focus target set to ${state.weeklyGoalHours.toFixed(1)}h`, { log: false });
   });
+  if ($("#goals-target-cancel-btn")) {
+    $("#goals-target-cancel-btn").addEventListener("click", () => {
+      if ($("#goals-target-form")) $("#goals-target-form").hidden = true;
+    });
+  }
+  if ($("#goals-target-form")) {
+    $("#goals-target-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const rawVal = Number(($("#goals-target-input") && $("#goals-target-input").value) || 15);
+      state.weeklyGoalHours = Math.max(2.0, Math.min(42.0, rawVal));
+      $("#goals-target-form").hidden = true;
+      if (state.weekData) {
+        updateOverviewAndGoals(buildDayItems(state.weekData));
+      }
+      showToast(`Weekly focus target set to ${state.weeklyGoalHours.toFixed(1)}h`, { log: false });
+    });
+  }
 
   // Task Pool "+ Add" form
   $("#pool-add-toggle-btn").addEventListener("click", () => {
@@ -3188,6 +4760,7 @@ async function initPlanner() {
     const title = $("#pool-new-title").value.trim();
     const mins = Number($("#pool-new-mins").value || 45);
     if (!title) return;
+    pushUndoSnapshot(`Add '${title}' to Task Pool`);
     state.taskPool.unshift({
       id: `POOL_${Date.now()}`,
       title,
@@ -3203,20 +4776,39 @@ async function initPlanner() {
   });
 
   // Quick-Create Popover form (POST /api/block/create)
-  $("#qc-close-btn").addEventListener("click", closeQuickCreatePopover);
-  $("#qc-cancel-btn").addEventListener("click", closeQuickCreatePopover);
+  $("#qc-close-btn").addEventListener("click", (e) => {
+    e.stopPropagation();
+    closeQuickCreatePopover();
+  });
+  $("#qc-cancel-btn").addEventListener("click", (e) => {
+    e.stopPropagation();
+    closeQuickCreatePopover();
+  });
+  $("#quick-create-popover").addEventListener("click", (e) => {
+    e.stopPropagation();
+  });
   $("#quick-create-form").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const title = $("#qc-title").value.trim();
-    if (!title) return;
+    let title = $("#qc-title").value.trim();
+    if (!title) {
+      $("#qc-title").focus();
+      return;
+    }
+    const cat = ($("#qc-category") && $("#qc-category").value) || "study";
+    if (cat === "coding" && !/\b(lab|code|coding|oop|dsa|python|java|homework|assignment|thực hành|lập trình)\b/i.test(title)) {
+      title = `${title} (Lab)`;
+    } else if (cat === "personal" && !/\b(personal|appointment|workout|exercise|grocery|errand|beach|đi chợ)\b/i.test(title)) {
+      title = `${title} (Personal)`;
+    }
     const dateIso = $("#qc-date").value || toLocalDateIso(new Date());
     const startHHMM = $("#qc-start").value || "09:00";
     const durMins = Number($("#qc-duration").value || 60);
     const imp = Number($("#qc-importance").value || 3);
     const recurRule = $("#qc-recurrence").value || "NONE";
-    const recurCount = Number($("#qc-recurrence-count").value || 4);
+    const recurCount = Number(($("#qc-recurrence-count") && $("#qc-recurrence-count").value) || 4);
 
     closeQuickCreatePopover();
+    pushUndoSnapshot(`Create '${title}'`);
     try {
       const resp = await fetchJson("/api/block/create", {
         method: "POST",
@@ -3266,6 +4858,7 @@ async function initPlanner() {
 
   $("#notif-lead-select").addEventListener("change", (e) => {
     state.notifSettings.leadMinutes = Number(e.target.value);
+    if ($("#settings-lead-time-select")) $("#settings-lead-time-select").value = String(state.notifSettings.leadMinutes);
     saveNotifSettings();
   });
   $("#notif-scope-select").addEventListener("change", (e) => {
@@ -3306,9 +4899,13 @@ async function initPlanner() {
     triggerReminderBanner(sample, label, true);
   });
 
-  // Pomodoro controls
-  $("#pomo-toggle-btn").addEventListener("click", togglePomodoroTimer);
-  $("#pomo-reset-btn").addEventListener("click", resetPomodoroTimer);
+  // Picture-in-Picture Focus Mode controls
+  if ($("#pip-pause-btn")) {
+    $("#pip-pause-btn").addEventListener("click", togglePauseFocusMode);
+  }
+  if ($("#pip-disable-btn")) {
+    $("#pip-disable-btn").addEventListener("click", disableFocusMode);
+  }
 
   // AI Chat Form controls
   $("#schedule-btn").addEventListener("click", (e) => {
@@ -3430,6 +5027,8 @@ async function initPlanner() {
   });
 
   document.addEventListener("click", (e) => {
+    if (e.target.closest("#calendar-context-menu")) return;
+
     const pop = $("#block-popover");
     if (pop && !pop.hidden) {
       if (!pop.contains(e.target) && (!activeAnchorCardEl || !activeAnchorCardEl.contains(e.target))) {
@@ -3438,8 +5037,10 @@ async function initPlanner() {
     }
     const qcPop = $("#quick-create-popover");
     if (qcPop && !qcPop.hidden) {
-      if (!qcPop.contains(e.target) && (!activeQuickCreateAnchor || !activeQuickCreateAnchor.contains(e.target))) {
-        closeQuickCreatePopover();
+      if (Date.now() - quickCreateOpenedAt >= 120) {
+        if (!qcPop.contains(e.target) && (!activeQuickCreateAnchor || !activeQuickCreateAnchor.contains(e.target))) {
+          closeQuickCreatePopover();
+        }
       }
     }
     const notifPop = $("#notif-popover");
@@ -3463,6 +5064,7 @@ async function initPlanner() {
     const newRecur = $("#popover-edit-recurrence").value || "NONE";
     const scope = $("#popover-edit-scope").value || "this";
     if (!newTitle) return;
+    pushUndoSnapshot(`Edit '${blk.title}'`);
     try {
       const res = await fetchJson("/api/block/update", {
         method: "POST",
@@ -3493,6 +5095,7 @@ async function initPlanner() {
     const blk = state.selectedBlock;
     const targetId = $("#popover-link-target").value;
     if (!blk || !targetId) return;
+    pushUndoSnapshot(`Link '${blk.title}'`);
     try {
       const res = await fetchJson("/api/block/group", {
         method: "POST",
@@ -3514,6 +5117,7 @@ async function initPlanner() {
   $("#popover-unlink-btn").addEventListener("click", async () => {
     const blk = state.selectedBlock;
     if (!blk) return;
+    pushUndoSnapshot(`Unlink '${blk.title}'`);
     try {
       await fetchJson("/api/block/group", {
         method: "POST",
@@ -3531,11 +5135,25 @@ async function initPlanner() {
     }
   });
 
-  // Popover Pin, Complete, Delete & Sequence/Series Delete Prompts
+  // Popover Focus Mode, Pin, Complete, Delete & Sequence/Series Delete Prompts
+  if ($("#popover-focus-btn")) {
+    $("#popover-focus-btn").addEventListener("click", () => {
+      const blk = state.selectedBlock;
+      if (!blk || blk.kind !== "scheduled") return;
+      closeBlockPopover();
+      if (state.focusMode.active && state.focusMode.blockId === blk.block_id) {
+        disableFocusMode();
+      } else {
+        enableFocusMode(blk);
+      }
+    });
+  }
+
   $("#popover-pin-btn").addEventListener("click", async () => {
     const blk = state.selectedBlock;
     if (!blk || blk.kind !== "scheduled") return;
     closeBlockPopover();
+    pushUndoSnapshot(`Pin '${blk.title}'`);
     await fetchJson("/api/block/pin", {
       method: "POST",
       body: JSON.stringify({
@@ -3557,6 +5175,7 @@ async function initPlanner() {
     const blk = state.selectedBlock;
     if (!blk || blk.kind !== "scheduled") return;
     closeBlockPopover();
+    pushUndoSnapshot(`Complete '${blk.title}'`);
     await fetchJson("/api/block/complete", {
       method: "POST",
       body: JSON.stringify({
@@ -3578,10 +5197,23 @@ async function initPlanner() {
     executeBlockDelete(mode);
   });
 
+  if ($("#popover-study-after-fixed-btn")) {
+    $("#popover-study-after-fixed-btn").addEventListener("click", () => {
+      const item = state.selectedBlock;
+      if (!item || item.kind !== "fixed") return;
+      closeBlockPopover();
+      openQuickCreatePopover({
+        dateIso: item.end_time.slice(0, 10),
+        startHHMM: item.end_time.slice(11, 16),
+      });
+    });
+  }
+
   $("#popover-hide-fixed-btn").addEventListener("click", async () => {
     const item = state.selectedBlock;
     if (!item || item.kind !== "fixed") return;
     closeBlockPopover();
+    pushUndoSnapshot(`Skip '${item.title}'`);
     await fetchJson("/api/fixed-slot/toggle", {
       method: "POST",
       body: JSON.stringify({
@@ -3596,6 +5228,7 @@ async function initPlanner() {
   });
 
   $("#clear-completed-btn").addEventListener("click", async () => {
+    pushUndoSnapshot("Clear completed tasks");
     await fetchJson("/api/tasks/clear-completed", { method: "POST" });
     state.completedBlockIds.clear();
     await loadActiveScheduleView();
@@ -3603,6 +5236,7 @@ async function initPlanner() {
   });
 
   $("#restore-fixed-btn").addEventListener("click", async () => {
+    pushUndoSnapshot("Restore fixed routine slots");
     await fetchJson("/api/fixed-slot/restore", { method: "POST" });
     state.hiddenFixedCount = 0;
     await loadActiveScheduleView();
@@ -3630,23 +5264,30 @@ async function initPlanner() {
 
   $("#busy-form").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const title = $("#busy-title").value.trim() || "Busy Commitment";
+    const title = $("#busy-title").value.trim() || "Busy Time";
     const date = $("#busy-date").value || toLocalDateIso(new Date());
     const startTime = $("#busy-start").value || "14:00";
     const endTime = $("#busy-end").value || "16:00";
     busyModal.hidden = true;
-    await fetchJson("/api/disrupt", {
-      method: "POST",
-      body: JSON.stringify({
-        title,
-        date,
-        start_time: startTime,
-        end_time: endTime,
-        reference_now: effectiveReferenceNow(),
-      }),
-    });
-    await loadActiveScheduleView();
-    showToast(`Blocked '${title}'`, { detail: `${date} · ${startTime}–${endTime}` });
+    pushUndoSnapshot(`Block '${title}'`);
+    try {
+      await fetchJson("/api/busy", {
+        method: "POST",
+        body: JSON.stringify({
+          title,
+          label: title,
+          date,
+          day: date,
+          start_time: startTime,
+          end_time: endTime,
+          reference_now: effectiveReferenceNow(),
+        }),
+      });
+      await loadActiveScheduleView();
+      showToast(`Blocked '${title}'`, { detail: `${date} · ${startTime}–${endTime}` });
+    } catch (err) {
+      showToast(err.message, { log: false });
+    }
   });
 
   // Notes Workspace event listeners
@@ -3729,16 +5370,30 @@ async function initPlanner() {
     });
   });
 
-  // Global keyboard shortcuts (Escape, Delete, and W / M / A view switchers)
+  // Global keyboard shortcuts (Ctrl+Z Undo, Ctrl+Y / Ctrl+Shift+Z Redo, Escape, and W / M / A view switchers)
   document.addEventListener("keydown", (e) => {
     const tag = (document.activeElement && document.activeElement.tagName) || "";
     const inInput = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
 
+    if (!inInput && (e.ctrlKey || e.metaKey) && !e.altKey) {
+      if ((e.key === "z" || e.key === "Z") && !e.shiftKey) {
+        e.preventDefault();
+        performUndo();
+        return;
+      }
+      if (e.key === "y" || e.key === "Y" || ((e.key === "z" || e.key === "Z") && e.shiftKey)) {
+        e.preventDefault();
+        performRedo();
+        return;
+      }
+    }
+
     if (e.key === "Escape") {
-      busyModal.hidden = true;
-      analyticsModal.hidden = true;
+      if (busyModal) busyModal.hidden = true;
+      if (analyticsModal) analyticsModal.hidden = true;
       closeBlockPopover();
       closeQuickCreatePopover();
+      closeContextMenu();
       const notifPop = $("#notif-popover");
       if (notifPop) notifPop.hidden = true;
       return;
@@ -3806,6 +5461,59 @@ async function initPlanner() {
   });
 
   $("#export-ics-btn").addEventListener("click", exportIcsFile);
+
+  // Context menu actions and keyboard dismissal
+  const contextMenuEl = $("#calendar-context-menu");
+  if (contextMenuEl) {
+    contextMenuEl.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const btn = e.target.closest(".ctx-item");
+      if (btn && btn.dataset.action) {
+        handleContextMenuAction(btn.dataset.action);
+      }
+    });
+  }
+
+  // Dismiss context menu on outside click, window scroll or Escape
+  window.addEventListener("click", (e) => {
+    if (!e.target.closest("#calendar-context-menu")) {
+      closeContextMenu();
+    }
+  });
+
+  window.addEventListener("scroll", () => closeContextMenu(), true);
+
+  window.addEventListener("keydown", (e) => {
+    const menu = $("#calendar-context-menu");
+    if (!menu || menu.hidden) return;
+
+    if (e.key === "Escape") {
+      closeContextMenu();
+      return;
+    }
+
+    const items = Array.from(menu.querySelectorAll(".ctx-group:not([hidden]) .ctx-item:not([hidden])"));
+    if (!items.length) return;
+
+    const currentIdx = items.findIndex((it) => it.classList.contains("is-selected"));
+
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      const nextIdx = currentIdx < items.length - 1 ? currentIdx + 1 : 0;
+      items.forEach((it, idx) => it.classList.toggle("is-selected", idx === nextIdx));
+      items[nextIdx].focus();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      const prevIdx = currentIdx > 0 ? currentIdx - 1 : items.length - 1;
+      items.forEach((it, idx) => it.classList.toggle("is-selected", idx === prevIdx));
+      items[prevIdx].focus();
+    } else if (e.key === "Enter") {
+      if (currentIdx >= 0) {
+        e.preventDefault();
+        items[currentIdx].click();
+      }
+    }
+  });
 
   syncSegmentedSlider();
   await loadWeekSchedule();
