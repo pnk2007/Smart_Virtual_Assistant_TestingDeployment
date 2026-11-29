@@ -451,6 +451,23 @@ def calculate_priority_score(
     return scorer.compute_score(task, reference_time=reference_now)
 
 
+def _part_of_day(dt: datetime) -> str:
+    """Morning < 12:00 <= afternoon < 18:00 <= evening (intra-day spreading, ADR-008 D12)."""
+    return "MORNING" if dt.hour < 12 else ("AFTERNOON" if dt.hour < 18 else "EVENING")
+
+
+def _is_single_day_window(task: TaskItem) -> bool:
+    """A soft "do it on <day>" window (start and end on the same day, longer than the work itself)."""
+    if task.requested_start is None or task.deadline is None or not task.estimated_minutes:
+        return False
+    if task.requested_start.date() != task.deadline.date():
+        return False
+    span = (task.deadline - task.requested_start).total_seconds() / 60
+    return span > task.estimated_minutes and task.estimated_minutes > 120 or (
+        task.parent_task_id is not None and span > task.estimated_minutes
+    )
+
+
 # =====================================================================
 # COMPONENT 3: IntervalScheduler (Section 4.4 - Semi-Greedy Placement)
 # =====================================================================
@@ -528,6 +545,7 @@ class IntervalScheduler:
 
         daily_used_minutes: Dict[date, int] = dict(self.initial_daily_minutes)
         daily_task_counts: Dict[date, int] = {}
+        family_part_counts: Dict[Tuple[date, str, str], int] = {}
         window_task_tracker: Dict[Tuple[date, str], Set[str]] = {}
         completed_end_times: Dict[str, datetime] = {}
 
@@ -562,15 +580,24 @@ class IntervalScheduler:
             # 4. Hard Cap (6h) + Fallback ordinary earliest-slot
             # 5. Soft Ceiling (8h) when deadline pressure prevents 6h placement
             attempt_configs = [
-                (self.daily_cap_hard, True, 1),
-                (self.daily_cap_hard, True, 2),
-                (self.daily_cap_hard, True, None),
-                (self.daily_cap_hard, False, None),
-                (self.daily_cap_soft_ceiling, False, None),
+                (self.daily_cap_hard, True, 1, None),
+                (self.daily_cap_hard, True, 2, None),
+                (self.daily_cap_hard, True, None, None),
+                (self.daily_cap_hard, False, None, None),
+                (self.daily_cap_soft_ceiling, False, None, None),
             ]
+            # v11 (ADR-008 D12): intra-day anti-greedy. A "do it on <day>" window cannot be spread over days
+            # (the day rule above needs a deadline > 3 days away), so its sessions are spread over the parts
+            # of that day first: at most 1, then 2 sessions of the same task family per morning / afternoon /
+            # evening, before the ordinary earliest-slot ladder.
+            if _is_single_day_window(current_task):
+                attempt_configs = [
+                    (self.daily_cap_hard, False, None, 1),
+                    (self.daily_cap_hard, False, None, 2),
+                ] + attempt_configs
 
             placed = False
-            for active_cap, use_anti_greedy, max_chunks_day in attempt_configs:
+            for active_cap, use_anti_greedy, max_chunks_day, max_per_part in attempt_configs:
                 success, new_blocks, updated_slots, new_daily_mins = (
                     self._try_allocate_task(
                         task=current_task,
@@ -583,9 +610,15 @@ class IntervalScheduler:
                         active_daily_cap=active_cap,
                         enforce_anti_greedy=use_anti_greedy,
                         max_chunks_per_day=max_chunks_day,
+                        family_part_counts=family_part_counts,
+                        max_family_per_part=max_per_part,
                     )
                 )
                 if success:
+                    family = current_task.parent_task_id or current_task.task_id
+                    for b in new_blocks:
+                        key = (b.start_time.date(), _part_of_day(b.start_time), family)
+                        family_part_counts[key] = family_part_counts.get(key, 0) + 1
                     working_slots = updated_slots
                     daily_used_minutes = new_daily_mins
                     scheduled_blocks.extend(new_blocks)
@@ -625,7 +658,11 @@ class IntervalScheduler:
         active_daily_cap: int,
         enforce_anti_greedy: bool,
         max_chunks_per_day: Optional[int] = None,
+        family_part_counts: Optional[Dict[Tuple[date, str, str], int]] = None,
+        max_family_per_part: Optional[int] = None,
     ) -> Tuple[bool, List[ScheduledBlock], List[TimeSlot], Dict[date, int]]:
+        family = task.parent_task_id or task.task_id
+        part_counts: Dict[Tuple[date, str, str], int] = dict(family_part_counts or {})
         snapshot_slots = [
             TimeSlot(s.start_time, s.end_time, s.window_type) for s in slots
         ]
@@ -671,6 +708,10 @@ class IntervalScheduler:
                     and task_chunks_on_day.get(slot_day, 0) >= max_chunks_per_day
                 ):
                     continue
+                if max_family_per_part is not None and part_counts.get(
+                    (slot_day, _part_of_day(effective_start), family), 0
+                ) >= max_family_per_part:
+                    continue                    # intra-day spreading (D12): try another part of the day
                 used_today = snapshot_daily.get(slot_day, 0)
                 tasks_today = daily_task_counts.get(slot_day, 0)
                 # Part of day used by the anti-greedy rule (same key as the tracker update below).
@@ -728,6 +769,8 @@ class IntervalScheduler:
 
                     snapshot_daily[slot_day] = used_today + chunk_mins
                     task_chunks_on_day[slot_day] = task_chunks_on_day.get(slot_day, 0) + 1
+                    part_key = (slot_day, _part_of_day(effective_start), family)
+                    part_counts[part_key] = part_counts.get(part_key, 0) + 1
                     snapshot_window.setdefault(
                         (slot_day, window_key), set()
                     ).add(task.task_id)
@@ -938,6 +981,10 @@ class BacktrackingSolver:
 
         # Respect DAG prerequisite completion times and dependent start times
         earliest_start = datetime.min
+        # v11 fix (ADR-008 D13): the backtracking fallback must keep a "do it at" window too. Without this,
+        # "học lý 3 tiếng vào sáng thứ năm" (only 1.5 h free that morning) was booked on Sunday evening.
+        if task.requested_start is not None:
+            earliest_start = task.requested_start
         latest_end = task.deadline
 
         for b in schedule:

@@ -446,8 +446,8 @@ def test_v5_compound_bilingual_clause_splitting_and_multiday_parts():
     assert t1.title == "Đi chợ"
     assert t1.estimated_minutes == 45
     # v11 (ADR-008): "Đi chợ ngày mai" has no deadline word, so it is done tomorrow (07:00-23:00),
-    # not "any time before tomorrow 21:00".
-    assert (t1.requested_start, t1.deadline) == (datetime(2026, 10, 21, 7, 0), datetime(2026, 10, 21, 23, 0))
+    # not "any time before tomorrow 21:00". A whole day starts at 08:00 (ADR-008 D12).
+    assert (t1.requested_start, t1.deadline) == (datetime(2026, 10, 21, 8, 0), datetime(2026, 10, 21, 23, 0))
 
     assert t2.title == "Calculus midterm prep"
     assert t2.estimated_minutes == 240

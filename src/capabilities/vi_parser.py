@@ -56,8 +56,9 @@ DEFAULT_IMPORTANCE: int = 3
 
 # "Do it AT this time" windows (v11, ADR-008). When the user names a day / part of the day / clock
 # time WITHOUT a deadline word ("trước", "hạn"...), the work is done inside that window, not merely
-# before it: "tối mai" = tomorrow 18:00-23:00, "vào thứ 4" = Wednesday 07:00-23:00.
-DO_AT_DAY_WINDOW: tuple[tuple[int, int], tuple[int, int]] = ((7, 0), (23, 0))
+# before it: "tối mai" = tomorrow 18:00-23:00, "vào thứ 4" = Wednesday 08:00-23:00. A whole day starts at
+# 08:00 (team feedback: 07:00 on a Saturday is too early); "sáng" explicitly still starts at 07:00.
+DO_AT_DAY_WINDOW: tuple[tuple[int, int], tuple[int, int]] = ((8, 0), (23, 0))
 DO_AT_PERIOD_WINDOW: dict[str, tuple[tuple[int, int], tuple[int, int]]] = {
     "sang": ((7, 0), (12, 0)),
     "trua": ((11, 0), (14, 0)),
@@ -647,6 +648,8 @@ _PRIORITY_RE = re.compile(
 _EXAM_RE = re.compile(r"\b(?:" + "|".join(re.escape(p) for p in EXAM_PHRASES) + r")\b")
 _SPLIT_FALSE_RE = re.compile(r"\b(?:" + "|".join(re.escape(p) for p in SPLITTABLE_FALSE_PHRASES) + r")\b")
 _CONTINUOUS_VERB_RE = re.compile(r"\b(?:cay|ngoi|lam|hoc)\s+(lien)\b")
+# "học vật lý liền 3 tiếng": "liền" right before the duration also means continuous (v11 fix).
+_LIEN_BEFORE_DURATION_RE = re.compile(r"\b(lien)(?=\s+\d)")
 
 _DEP_PREFIX_RE = re.compile(
     r"[\s,;:-]*sau khi\s+(?:da\s+)?(?:co|xong|lam xong|hoan thanh|hoan tat)\s+(?:ca\s+)?(?P<refs>.+?)"
@@ -794,7 +797,7 @@ def _parse_segment(src: str, folded: str, seg: _Segment, now: datetime) -> _Pars
         importance = PRIORITY_PHRASES[pm.group(1)]
         masked.append((pm.start(), pm.end()))
     split_m = _SPLIT_FALSE_RE.search(folded[:e], s)
-    cont_m = _CONTINUOUS_VERB_RE.search(folded[:e], s)
+    cont_m = _CONTINUOUS_VERB_RE.search(folded[:e], s) or _LIEN_BEFORE_DURATION_RE.search(folded[:e], s)
     is_splittable = not (split_m or cont_m)
     if split_m:
         masked.append((split_m.start(), split_m.end()))

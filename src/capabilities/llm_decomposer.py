@@ -521,7 +521,7 @@ def _regex_fallback_parse(user_input: str, reference_now: datetime) -> list[Task
                 deadline = target_date.replace(hour=22, minute=0, second=0, microsecond=0)
         # 3. "on this saturday" / "on monday next week" without 'by/before' -> schedule on that target date
         elif target_date is not None and is_specific_day_target and target_date.date() > reference_now.date():
-            requested_start = target_date.replace(hour=7, minute=0, second=0, microsecond=0)
+            requested_start = target_date.replace(hour=8, minute=0, second=0, microsecond=0)   # same as vi_parser
             if explicit_time is None:
                 deadline = target_date.replace(hour=23, minute=0, second=0, microsecond=0)
 
@@ -804,8 +804,8 @@ def _build_extraction_instruction(reference_now: datetime) -> str:
         "   - 'từ 8h đến 10h': start_iso = 08:00, deadline_iso = 10:00.\n"
         "   - only a part of the day: sáng = 07:00-12:00, trưa = 11:00-14:00, chiều = 13:00-18:00, "
         "tối / tonight = 18:00-23:00, đêm = 20:00-23:30.\n"
-        "   - only a day ('vào thứ 4', 'chủ nhật này', 'ngày mai', 'on Saturday'): 07:00-23:00 that day.\n"
-        "   - 'cuối tuần' / 'this weekend': Saturday 07:00 to Sunday 23:00.\n"
+        "   - only a day ('vào thứ 4', 'chủ nhật này', 'ngày mai', 'on Saturday'): 08:00-23:00 that day.\n"
+        "   - 'cuối tuần' / 'this weekend': Saturday 08:00 to Sunday 23:00.\n"
         "   A window that starts before Now starts at Now instead.\n\n"
         "FEW-SHOT EXAMPLES (E_NLU_SCHEMA):\n"
         "- Input: 'Mình cần làm slide thuyết trình Marketing 90 phút trước 17h chiều thứ Năm, ưu tiên cao.'\n"

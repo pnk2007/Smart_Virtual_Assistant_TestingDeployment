@@ -134,14 +134,19 @@ def analyse_overload(
     deadlines = [t.deadline for t in new_tasks if t.deadline is not None]
     horizon = max(deadlines) if deadlines else now + timedelta(days=7)
     required = sum(t.estimated_minutes or 0 for t in new_tasks)
-    available = free_capacity(fixed_slots, existing_blocks, now, horizon)["total_minutes"]
+    # v11 (ADR-008 D13): a "do it at" window only counts the free time inside the window
+    # ("sáng thứ năm" = Thursday 07:00-12:00), not everything between now and its end.
+    starts = [t.requested_start for t in new_tasks]
+    window_start = max(now, min(starts)) if starts and all(x is not None for x in starts) else now
+    in_window = window_start > now
+    available = free_capacity(fixed_slots, existing_blocks, window_start, horizon)["total_minutes"]
     deficit = max(0, required - available)
 
     top_score = max((calculate_priority_score(t, now) for t in new_tasks), default=0.0)
     movable = []
     for b in existing_blocks:
         owner = existing_tasks.get(b.task_id)
-        if owner is None or not (now < b.end_time and b.start_time < horizon):
+        if owner is None or not (window_start < b.end_time and b.start_time < horizon):
             continue
         if calculate_priority_score(owner, now) < top_score:
             movable.append(b)
@@ -159,19 +164,24 @@ def analyse_overload(
         options.append({"id": "B", "action": "PARTIAL",
                         "label": f"Chỉ xếp {_h(partial_plan_minutes)} giờ trước hạn, để lại {_h(unscheduled)} giờ chưa xếp",
                         "scheduled_hours": _hours(partial_plan_minutes), "unscheduled_hours": _hours(unscheduled)})
-    extra = free_capacity(fixed_slots, existing_blocks, now, horizon, DAILY_CAP_SOFT_CEILING_MINUTES)["total_minutes"] - available
+    extra = free_capacity(fixed_slots, existing_blocks, window_start, horizon, DAILY_CAP_SOFT_CEILING_MINUTES)["total_minutes"] - available
     if extra > 0:
         options.append({"id": "C", "action": "RAISE_DAILY_CAP",
                         "label": f"Tăng trần lên 8 giờ/ngày, thêm tối đa {_h(extra)} giờ (dễ mệt)"})
-    options.append({"id": "D", "action": "EXTEND_DEADLINE", "label": "Lùi hạn chót để có thêm thời gian"})
+    options.append({"id": "D", "action": "EXTEND_DEADLINE",
+                    "label": "Chọn khung giờ khác hoặc rộng hơn (ví dụ cả ngày thay vì một buổi)" if in_window
+                    else "Lùi hạn chót để có thêm thời gian"})
 
     resolution = {
         "is_overloaded": True, "reason": "INSUFFICIENT_FREE_SLOTS",
+        "window_start": window_start.isoformat() if in_window else None,
         "required_hours": _hours(required), "available_free_hours": _hours(available),
         "deficit_hours": _hours(deficit), "deadline": horizon.isoformat(), "options": options,
     }
+    where = (f"trong khung {window_start:%H:%M} {window_start:%d/%m}–{horizon:%H:%M} {horizon:%d/%m}"
+             if in_window else "trước hạn")
     message = (
-        f"Không đủ thời gian: cần {_h(required)} giờ nhưng trước hạn chỉ còn tối đa "
+        f"Không đủ thời gian: cần {_h(required)} giờ nhưng {where} chỉ còn tối đa "
         f"{_h(available)} giờ học (đã tính lịch cố định, việc đã xếp và trần 6 giờ/ngày). "
         f"Thiếu {_h(deficit)} giờ. Bạn chọn một phương án bên dưới nhé."
     )

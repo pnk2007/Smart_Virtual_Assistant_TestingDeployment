@@ -257,3 +257,63 @@ def test_exact_slot_is_kept_in_one_piece(tmp_path):
 def test_short_exact_slot_has_no_break_reminder(tmp_path):
     res = _run("lúc 19h tối nay đọc sách 1 tiếng", tmp_path)
     assert "Lưu ý" not in res.message
+
+
+# ---------------------------------------------------------------------------------------------
+# Intra-day anti-greedy (ADR-008 D12, user test 29/11 "tự học 5 tiếng vào chủ nhật tuần sau").
+# ---------------------------------------------------------------------------------------------
+def _parts(blocks):
+    from src.capabilities.scheduler import _part_of_day
+    return [_part_of_day(b.start_time) for b in sorted(blocks, key=lambda b: b.start_time)]
+
+
+def test_sessions_of_a_one_day_window_are_spread_over_the_day(tmp_path):
+    res = _run("tự học 5 tiếng vào chủ nhật tuần sau", tmp_path)
+    blocks = res.schedule_result.scheduled_blocks
+    assert sum(b.duration_minutes for b in blocks) == 300
+    assert all(b.start_time.date() == datetime(2026, 12, 6).date() for b in blocks)
+    parts = _parts(blocks)
+    assert {"MORNING", "AFTERNOON", "EVENING"} <= set(parts), parts          # not 4 sessions in one morning
+    assert max(parts.count(p) for p in set(parts)) <= 2
+    assert min(b.start_time for b in blocks).hour >= 8                          # a whole day starts at 08:00
+
+
+def test_a_part_of_day_window_is_not_forced_elsewhere(tmp_path):
+    res = _run("học vật lý 3 tiếng vào tối chủ nhật", tmp_path)
+    assert set(_parts(res.schedule_result.scheduled_blocks)) == {"EVENING"}
+
+
+def test_deadline_tasks_keep_the_ordinary_ladder(tmp_path):
+    # A deadline (not a one-day window) is untouched by D12: the multi-day anti-greedy rule still applies.
+    from src.capabilities.scheduler import _is_single_day_window
+    res = _run("làm bài tập OOP 3 tiếng trước thứ 4", tmp_path)
+    assert not any(_is_single_day_window(t) for t in res.extracted_tasks)
+
+
+def test_lien_before_the_duration_means_continuous(tmp_path):
+    # user test 29/11: "học vật lý liền 3 tiếng" was split into two sessions and kept "liền" in the title
+    res = _run("học vật lý liền 3 tiếng vào thứ 3", tmp_path)
+    task = res.extracted_tasks[0]
+    assert task.title == "Học vật lý" and task.is_splittable is False
+    assert len(res.schedule_result.scheduled_blocks) == 1
+
+
+# ---------------------------------------------------------------------------------------------
+# User test 29/11 (ADR-008 D13): "sáng thứ năm" has only 1.5 h free (classes 07-10, lunch 11:30).
+# ---------------------------------------------------------------------------------------------
+def test_window_too_small_is_an_overload_never_a_booking_outside_it(tmp_path):
+    res = _run("học lý trong 3 tiếng vào sáng thứ năm", tmp_path)
+    assert (res.status, res.error_code) == ("OVERLOAD", "ERR_INSUFFICIENT_FREE_SLOTS")
+    assert res.schedule_result is None or all(
+        b.start_time >= datetime(2026, 12, 3, 7, 0) for b in res.schedule_result.scheduled_blocks)
+    resolution = res.overload_resolution
+    assert (resolution["required_hours"], resolution["available_free_hours"], resolution["deficit_hours"]) == (3.0, 1.5, 1.5)
+    assert "trong khung 07:00 03/12" in res.message
+    assert any(o["action"] == "EXTEND_DEADLINE" and "khung" in o["label"] for o in resolution["options"])
+
+
+def test_work_that_fits_the_small_window_is_booked_inside_it(tmp_path):
+    res = _run("học lý 1 tiếng 30 phút vào sáng thứ năm", tmp_path)
+    assert [(b.start_time, b.end_time) for b in res.schedule_result.scheduled_blocks] == [
+        (datetime(2026, 12, 3, 10, 0), datetime(2026, 12, 3, 11, 30))]
+

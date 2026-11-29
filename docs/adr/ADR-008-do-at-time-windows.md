@@ -105,6 +105,25 @@ The team chose **C**: when an exact slot is longer than one study session (`LONG
 the confirmation adds "Lưu ý: '<task>' kéo dài 5 giờ liên tục (13:00–18:00); bạn nên nghỉ 10–15 phút sau mỗi
 60–90 phút học."
 
+### D12. Intra-day anti-greedy and 08:00 day start (user tests, 29/11)
+"tự học 5 tiếng vào chủ nhật tuần sau" was booked 07:00-08:30, 08:45-09:45, 10:00-11:30, 12:45-13:45 on an almost
+empty Sunday. That is the semi-greedy rule working (earliest slot, 60-90 min sessions, 15 min breaks), but the
+anti-greedy rule never fires for a one-day window: it needs a deadline more than 3 days away and spreads over
+*days*. For a soft window that starts and ends on the same day (`_is_single_day_window`), the solver now first
+tries to place at most **1**, then **2** sessions of the same task family (a task and its decomposed parts) per
+part of the day (morning < 12:00 <= afternoon < 18:00 <= evening), and only then falls back to the ordinary ladder.
+Result: 08:00 morning, 12:45 and 14:00 afternoon, 19:00 evening. A "tối chủ nhật" window stays in the evening;
+deadline tasks keep the existing multi-day rule. A whole-day window now starts at **08:00** (was 07:00; "sáng" still
+starts at 07:00), in the Vietnamese rules, the English parser and the Gemini prompt.
+
+### D13. A window that is too small is an overload, never a booking outside it (user test, 29/11)
+"học lý trong 3 tiếng vào sáng thứ năm": Thursday morning (07:00-12:00) has classes 07:00-10:00 and lunch from 11:30,
+so only 1.5 h are free. The interval scheduler correctly failed, but the **backtracking fallback** ignored
+`requested_start` and booked Sunday 19:00-22:15. It now starts its search at the window start. The overload
+analysis also counted the free time from *now* to the window end (24.75 h, deficit 0); it now counts only the
+window (1.5 h free, 1.5 h missing), says "trong khung 07:00 03/12–12:00 03/12" and offers D as "choose another or a
+wider window". Removing either fix fails a test.
+
 ## 3. Evidence
 
 * `tests/data/time_expressions.json` (24 sentences: 17 Vietnamese "do it at", 2 deadlines, the 5 sentences of the
@@ -115,7 +134,7 @@ the confirmation adds "Lưu ý: '<task>' kéo dài 5 giờ liên tục (13:00–
 * Mutation checks: removing Gemini's `start_iso` mapping fails 2 tests; removing the hand-in verbs fails 2 tests.
 * Live check (29/11): 23/24 PASS, 22/24 answered by Gemini; T18 and T20 led to D7 and D8 (tests added).
 * Live benchmark `v3_live` (29/11): 29/30; TC23 led to D9 (test added).
-* Full suite 387 passed. Benchmarks unchanged: Vietnamese 30/30, English 30/30 (128/128 entities).
+* Full suite 393 passed; disabling the intra-day rule fails its test. Benchmarks unchanged: Vietnamese 30/30, English 30/30 (128/128 entities).
 * Changed expectation: `test_router.py::test_v5_compound_bilingual_clause_splitting_and_multiday_parts` -
   "Đi chợ ngày mai" is now done tomorrow (07:00-23:00) instead of "before tomorrow 21:00".
 
