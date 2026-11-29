@@ -2,122 +2,112 @@
   "metadata": {
     "owner": "undergraduate_cs_student (sample persona)",
     "timezone": "Asia/Ho_Chi_Minh",
-    "semester": "Học kỳ 1 - Năm học 2026-2027",
-    "source_provenance": "Lịch mẫu do nhóm soạn để phát triển và đánh giá hệ thống (mô phỏng thời khóa biểu sinh viên năm 2 Khoa CNTT); không phải dữ liệu xuất từ cổng đào tạo thật.",
+    "semester": "Semester 1 - AY 2026-2027",
+    "source_provenance": "Sample schedule for system evaluation",
     "reference_week_start": "2026-10-26",
     "last_updated": "2026-11-24",
-    "format_note": "recurring_slots lặp lại mỗi tuần; day_of_week: 2 = Thứ Hai ... 8 = Chủ Nhật; end_time sớm hơn start_time nghĩa là kết thúc vào ngày hôm sau. fixed_slots chứa các sự kiện một lần có ngày giờ cụ thể (ISO-8601)."
+    "format_note": "recurring_slots repeat every week; day_of_week: 2 = Monday ... 8 = Sunday; end_time > start_time means that the event ends on the next day."
   },
   "recurring_slots": [
     {
       "event_id": "FIXED_01",
-      "title": "Lý thuyết Cấu trúc Dữ liệu và Giải thuật (DSA)",
+      "title": "Physical Education",
       "category": "lecture",
       "days_of_week": [2],
-      "start_time": "07:00",
-      "end_time": "10:00",
-      "location": "Phòng I.51",
-      "source_provenance": "Lịch mẫu của nhóm - thời khóa biểu HK1 2026-2027"
+      "start_time": "07:30",
+      "end_time": "11:10",
+      "location": "Hoa Lu Stadium",
+      "source_provenance": "Sample calendar - Semester 1 (AY 2026-2027)"
     },
     {
       "event_id": "FIXED_02",
-      "title": "Lý thuyết Tư duy Máy tính (Computational Thinking)",
+      "title": "Computational Thinking (lecture)",
       "category": "lecture",
       "days_of_week": [2],
-      "start_time": "13:00",
-      "end_time": "16:00",
-      "location": "Phòng E.304",
-      "source_provenance": "Lịch mẫu của nhóm - thời khóa biểu HK1 2026-2027"
+      "start_time": "13:30",
+      "end_time": "17:10",
+      "location": "Room B.11A",
+      "source_provenance": "Sample calendar - Semester 1 (2026-2027)"
     },
     {
       "event_id": "FIXED_03",
-      "title": "Thực hành Lập trình Hướng Đối Tượng (OOP)",
-      "category": "lab",
+      "title": "Calculus 2 (lecture)",
+      "category": "lecture",
       "days_of_week": [3],
-      "start_time": "08:00",
-      "end_time": "11:00",
-      "location": "Phòng Lab F.202",
-      "source_provenance": "Lịch mẫu của nhóm - thời khóa biểu HK1 2026-2027"
+      "start_time": "07:30",
+      "end_time": "11:10",
+      "location": "Room C.33",
+      "source_provenance": "Sample calendar - Semester 1 (2026-2027)"
     },
     {
       "event_id": "FIXED_04",
-      "title": "Lý thuyết Mạng Máy Tính",
-      "category": "lecture",
-      "days_of_week": [4],
-      "start_time": "13:00",
-      "end_time": "15:00",
-      "location": "Phòng B.302",
-      "source_provenance": "Lịch mẫu của nhóm - thời khóa biểu HK1 2026-2027"
+      "title": "Calculus 2 (practice)",
+      "category": "lab",
+      "days_of_week": [3],
+      "start_time": "13:30",
+      "end_time": "15:30",
+      "location": "Room C.33",
+      "source_provenance": "Sample calendar - Semester 1 (2026-2027)"
     },
     {
       "event_id": "FIXED_05",
-      "title": "Lý thuyết Giải tích & Đại số Tuyến tính",
+      "title": "Computer Network (lecture)",
       "category": "lecture",
-      "days_of_week": [5],
-      "start_time": "07:00",
-      "end_time": "10:00",
-      "location": "Phòng C.201",
-      "source_provenance": "Lịch mẫu của nhóm - thời khóa biểu HK1 2026-2027"
+      "days_of_week": [4],
+      "start_time": "07:30",
+      "end_time": "11:10",
+      "location": "Room B.11A",
+      "source_provenance": "Sample calendar - Semester 1 (2026-2027)"
     },
     {
       "event_id": "FIXED_06",
-      "title": "Tiếng Anh Chuyên Ngành CNTT",
+      "title": "General Economics",
       "category": "lecture",
       "days_of_week": [5],
-      "start_time": "13:00",
-      "end_time": "16:00",
-      "location": "Phòng C.101",
-      "source_provenance": "Lịch mẫu của nhóm - thời khóa biểu HK1 2026-2027"
+      "start_time": "07:30",
+      "end_time": "11:10",
+      "location": "Room C.24",
+      "source_provenance": "Sample calendar - Semester 1 (2026-2027)"
     },
     {
       "event_id": "FIXED_07",
-      "title": "Thực hành Cấu trúc Dữ liệu và Giải thuật (DSA Lab)",
+      "title": "Computational Thinking (practice)",
       "category": "lab",
-      "days_of_week": [6],
-      "start_time": "13:00",
-      "end_time": "16:00",
-      "location": "Phòng Lab F.105",
-      "source_provenance": "Lịch mẫu của nhóm - thời khóa biểu HK1 2026-2027"
-    },
-    {
-      "event_id": "FIXED_08",
-      "title": "Họp định kỳ Nhóm Đồ án Tư duy Máy tính",
-      "category": "meeting",
       "days_of_week": [7],
-      "start_time": "09:00",
-      "end_time": "11:00",
-      "location": "Thư viện Khu A / Google Meet",
-      "source_provenance": "Lịch họp nhóm cố định (Team Logbook)"
+      "start_time": "09:30",
+      "end_time": "11:30",
+      "location": "Room I.52",
+      "source_provenance": "Sample calendar - Semester 1 (2026-2027)"
     },
     {
       "event_id": "ROUTINE_LUNCH",
-      "title": "Ăn trưa & nghỉ giữa ngày",
+      "title": "Lunch and Midday rest",
       "category": "meal",
       "days_of_week": [2, 3, 4, 5, 6, 7, 8],
       "start_time": "11:30",
       "end_time": "12:45",
       "location": null,
-      "source_provenance": "Thói quen sinh hoạt mặc định của người dùng (có thể chỉnh)"
+      "source_provenance": "Daily routine"
     },
     {
       "event_id": "ROUTINE_DINNER",
-      "title": "Ăn tối",
+      "title": "Dinner",
       "category": "meal",
       "days_of_week": [2, 3, 4, 5, 6, 7, 8],
       "start_time": "18:00",
       "end_time": "19:00",
       "location": null,
-      "source_provenance": "Thói quen sinh hoạt mặc định của người dùng (có thể chỉnh)"
+      "source_provenance": "Daily routine"
     },
     {
       "event_id": "ROUTINE_SLEEP",
-      "title": "Ngủ đêm",
+      "title": "Night sleep",
       "category": "sleep",
       "days_of_week": [2, 3, 4, 5, 6, 7, 8],
       "start_time": "23:00",
       "end_time": "07:00",
       "location": null,
-      "source_provenance": "Ràng buộc sức khỏe: chỉ xếp việc trong khung 07:00-23:00"
+      "source_provenance": "Daily routine"
     }
   ],
   "fixed_slots": []
