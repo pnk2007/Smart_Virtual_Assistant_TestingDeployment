@@ -121,3 +121,54 @@ def test_static_files_are_revalidated(ui_client):
         resp = ui_client.get(path)
         assert resp.status_code == 200
         assert resp.headers.get("cache-control") == "no-cache", path
+
+
+def test_go_gym_about_1_hour_daily_extracts_clean_title_and_schedules_7_days():
+    from src.orchestration.router import process_request
+    from src.storage.schedule_store import ScheduleStore
+
+    ref = datetime(2026, 11, 24, 9, 0)
+    parsed = parse_request("go gym about 1 hour daily", ref)
+    assert len(parsed.tasks) == 7
+    for t in parsed.tasks:
+        assert t.title == "Go gym"
+        assert "about" not in t.title.lower()
+        assert t.entry_type == "personal_commitment"
+        assert t.is_splittable is False and t.splittable is False
+        assert t.estimated_minutes == 60
+        assert t.recurrence_rule == {"frequency": "daily"}
+        assert t.series_id is not None
+
+    resp = process_request("go gym about 1 hour daily", ref, store=ScheduleStore())
+    assert resp.status == "OK"
+    assert resp.route == "SCHEDULE_EXECUTION"
+    assert resp.committed is True
+    assert resp.schedule_result is not None
+    assert len(resp.schedule_result.scheduled_blocks) == 7
+    assert all(b.entry_type == "personal_commitment" for b in resp.schedule_result.scheduled_blocks)
+
+
+def test_go_swim_at_2pm_about_2_hours_parses_1400_and_schedules_without_deadline_clarification():
+    from src.orchestration.router import process_request
+    from src.storage.schedule_store import ScheduleStore
+
+    ref = datetime(2026, 11, 25, 9, 0)  # Wednesday 09:00
+    parsed = parse_request("i want to go swim at 2pm about 2 hours", ref)
+    assert len(parsed.tasks) == 1
+    task = parsed.tasks[0]
+    assert task.title == "Go swim"
+    assert task.entry_type == "personal_commitment"
+    assert task.estimated_minutes == 120
+    assert task.requested_start == datetime(2026, 11, 25, 14, 0)
+    assert task.is_splittable is False and task.splittable is False
+
+    resp = process_request("i want to go swim at 2pm about 2 hours", ref, store=ScheduleStore())
+    assert resp.status == "OK"
+    assert resp.route == "SCHEDULE_EXECUTION"
+    assert resp.committed is True
+    assert resp.schedule_result is not None
+    assert len(resp.schedule_result.scheduled_blocks) == 1
+    blk = resp.schedule_result.scheduled_blocks[0]
+    assert blk.title == "Go swim"
+    assert blk.duration_minutes == 120
+    assert blk.entry_type == "personal_commitment"

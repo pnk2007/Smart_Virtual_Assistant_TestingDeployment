@@ -532,7 +532,7 @@
           </button>
         </div>
 
-        <!-- 3 KPI Cards with Full-Width Interactive Charts -->
+        <!-- 3 KPI Cards with Full-Width Interactive Smooth Area-Line Charts & Expand Detail Buttons -->
         <section class="overview-strip stats-kpi-grid" aria-label="Weekly Study Overview">
           <div class="overview-card spotlight-surface" id="kpi-card-scheduled">
             <div class="overview-card-top">
@@ -540,7 +540,14 @@
                 <span class="overview-label" data-i18n="scheduledStudy">Scheduled Study</span>
                 <strong id="metric-scheduled-study" class="overview-value">0.0 hrs</strong>
               </div>
-              <span id="metric-scheduled-sub" class="overview-sub overview-scrub-badge">Planned this period</span>
+              <div class="overview-card-actions">
+                <span id="metric-scheduled-sub" class="overview-sub overview-scrub-badge">Planned this period</span>
+                <button type="button" class="kpi-expand-btn" data-kpi-expand="scheduled" aria-label="Expand Scheduled Study Details" title="Expand Detailed Breakdown (⤢)">
+                  <svg class="mono-icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>
+                  </svg>
+                </button>
+              </div>
             </div>
             <div class="overview-chart-host">
               <svg id="spark-scheduled" class="overview-sparkline spark-blue" viewBox="0 0 240 44" preserveAspectRatio="none" aria-hidden="true">
@@ -563,7 +570,14 @@
                 <span class="overview-label" data-i18n="openFreeTime">Open Free Time</span>
                 <strong id="metric-open-free" class="overview-value">42.0 hrs</strong>
               </div>
-              <span id="metric-free-sub" class="overview-sub overview-scrub-badge">Available before daily limit</span>
+              <div class="overview-card-actions">
+                <span id="metric-free-sub" class="overview-sub overview-scrub-badge">Available before daily limit</span>
+                <button type="button" class="kpi-expand-btn" data-kpi-expand="free" aria-label="Expand Open Free Time Details" title="Expand Detailed Breakdown (⤢)">
+                  <svg class="mono-icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>
+                  </svg>
+                </button>
+              </div>
             </div>
             <div class="overview-chart-host">
               <svg id="spark-free" class="overview-sparkline spark-green" viewBox="0 0 240 44" preserveAspectRatio="none" aria-hidden="true">
@@ -586,11 +600,26 @@
                 <span class="overview-label" data-i18n="busiestDay">Busiest Day</span>
                 <strong id="metric-busiest-day" class="overview-value">None yet</strong>
               </div>
-              <span id="metric-busiest-sub" class="overview-sub overview-scrub-badge">Heaviest daily workload</span>
+              <div class="overview-card-actions">
+                <span id="metric-busiest-sub" class="overview-sub overview-scrub-badge">Heaviest daily workload</span>
+                <button type="button" class="kpi-expand-btn" data-kpi-expand="busiest" aria-label="Expand Busiest Day Details" title="Expand Detailed Breakdown (⤢)">
+                  <svg class="mono-icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>
+                  </svg>
+                </button>
+              </div>
             </div>
             <div class="overview-chart-host">
               <svg id="spark-busiest" class="overview-sparkline spark-amber" viewBox="0 0 240 44" preserveAspectRatio="none" aria-hidden="true">
-                <g class="spark-bars-layer"></g>
+                <defs>
+                  <linearGradient id="grad-spark-amber" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#F59E0B" stop-opacity="0.34"/>
+                    <stop offset="100%" stop-color="#F59E0B" stop-opacity="0.02"/>
+                  </linearGradient>
+                </defs>
+                <path class="spark-area" fill="url(#grad-spark-amber)" d="M4 28 L42 22 L80 26 L118 18 L156 24 L194 12 L236 30 L236 44 L4 44 Z"/>
+                <path class="spark-line" d="M4 28 L42 22 L80 26 L118 18 L156 24 L194 12 L236 30"/>
+                <g class="spark-hover-layer"></g>
               </svg>
             </div>
           </div>
@@ -1142,6 +1171,28 @@
   </div>
 
 
+
+  <!-- Frosted-Glass Detailed Metric Breakdown Modal (Opened by Expand ⤢ on KPI Cards) -->
+  <div id="kpi-detail-modal-backdrop" class="notion-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="kpi-detail-modal-title" hidden>
+    <div class="notion-modal kpi-detail-modal">
+      <div class="modal-header">
+        <div>
+          <span id="kpi-detail-kicker" class="widget-kicker">DETAILED METRIC BREAKDOWN</span>
+          <h2 id="kpi-detail-modal-title" class="modal-title">Scheduled Study Breakdown</h2>
+          <p id="kpi-detail-modal-subtitle" class="modal-subtitle">Day-by-day workload numbers, peak time windows, and actionable insights.</p>
+        </div>
+        <button type="button" id="kpi-detail-close-btn" class="icon-close-btn" aria-label="Close">&times;</button>
+      </div>
+
+      <div class="kpi-detail-summary-row" id="kpi-detail-summary-row"></div>
+      <div class="kpi-detail-day-list" id="kpi-detail-day-list"></div>
+      <div class="kpi-detail-insights" id="kpi-detail-insights"></div>
+
+      <div class="modal-footer">
+        <button type="button" id="kpi-detail-done-btn" class="notion-btn notion-btn-primary">Done</button>
+      </div>
+    </div>
+  </div>
 
   <!-- "+ Block Busy Time" Quick Modal -->
   <div id="busy-modal-backdrop" class="notion-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="busy-modal-title" hidden>

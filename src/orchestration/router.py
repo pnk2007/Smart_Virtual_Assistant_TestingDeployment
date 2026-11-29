@@ -53,6 +53,7 @@ from src.capabilities.vi_parser import (
     classify_intent,
     fold,
     is_continuous_single_session_title,
+    is_personal_commitment_title,
     parse_clarification_answer,
     parse_time_window,
 )
@@ -116,7 +117,7 @@ FIELD_LABELS_VI: dict[str, str] = {
 def _missing_fields(task: TaskItem) -> list[str]:
     """Returns the mandatory scheduling fields that are still empty on a task."""
     missing: list[str] = []
-    if task.deadline is None:
+    if task.deadline is None and task.entry_type != "personal_commitment":
         missing.append("deadline")
     if task.estimated_minutes is None:
         missing.append("estimated_minutes")
@@ -140,17 +141,36 @@ def _remap(tasks: list[TaskItem], blocks: list[ScheduledBlock], mapping: dict[st
         return mapping.get(task_id, task_id)
 
     new_tasks = []
+    tasks_by_new_id: dict[str, TaskItem] = {}
     for t in tasks:
         c = t.model_copy(deep=True)
         c.task_id, c.parent_task_id = rid(t.task_id), rid(t.parent_task_id) if t.parent_task_id else None
         c.dependencies = [rid(d) for d in t.dependencies]
         c.status = "SCHEDULED"
         new_tasks.append(c)
+        tasks_by_new_id[c.task_id] = c
     new_blocks = []
+    session = SESSION_MANAGER.get()
     for b in blocks:
         c = b.model_copy(deep=True)
         c.task_id = rid(b.task_id)
         c.block_id = f"{c.task_id}_{b.start_time:%Y%m%d%H%M}"
+        owner = tasks_by_new_id.get(c.task_id)
+        if owner:
+            c.entry_type = owner.entry_type
+            c.group_id = c.group_id or owner.group_id
+            c.group_order = c.group_order or owner.group_order
+            c.recurrence_rule = c.recurrence_rule or owner.recurrence_rule
+            c.series_id = c.series_id or owner.series_id
+        session.set_metadata(
+            c.block_id,
+            c.task_id,
+            group_id=c.group_id,
+            group_order=c.group_order,
+            recurrence_rule=c.recurrence_rule,
+            series_id=c.series_id,
+            entry_type=c.entry_type,
+        )
         new_blocks.append(c)
     return new_tasks, new_blocks
 
@@ -644,6 +664,25 @@ def _plan_and_respond(
     retrieval_engine, respond, manual_mode, state,
 ) -> OrchestratorResponse:
     """Clarification -> urgent insertion -> fixed times -> decomposition -> scheduling -> response."""
+    # Ensure personal commitments never ask for a deadline or duration clarification
+    for task in extracted_tasks:
+        if is_personal_commitment_title(task.title):
+            task.entry_type = "personal_commitment"
+            task.is_splittable = False
+            task.splittable = False
+        if task.entry_type == "personal_commitment":
+            if task.estimated_minutes is None:
+                task.estimated_minutes = 60
+                task.duration_provenance = "smart_heuristic_estimate"
+            if task.deadline is None:
+                if task.requested_start is not None:
+                    task.deadline = task.requested_start + timedelta(minutes=task.estimated_minutes)
+                else:
+                    base_day = now if now.hour < 21 else (now + timedelta(days=1))
+                    start_hr = max(8, now.hour + 1) if base_day.date() == now.date() else 9
+                    task.requested_start = base_day.replace(hour=min(20, start_hr), minute=0, second=0, microsecond=0)
+                    task.deadline = base_day.replace(hour=23, minute=0, second=0, microsecond=0)
+
     # -----------------------------------------------------------------
     # Step 4b (R5 / UC06): ask for what is still missing, remember the draft.
     # -----------------------------------------------------------------
@@ -811,9 +850,19 @@ def _plan_and_respond(
         )
 
     pinned = [t for t in extracted_tasks if _is_strict_pinned(t)]
-    for task in pinned:
+    for task in list(pinned):
         hits = pinned_conflicts(task, fixed_slots, existing)
         if hits:
+            # For recurring series or personal commitments that hit a routine meal/class slot,
+            # widen the day window so the solver auto-places it in the nearest conflict-free slot on that day.
+            if task.recurrence_rule is not None or task.entry_type == "personal_commitment":
+                day_base = task.requested_start.replace(hour=8, minute=0, second=0, microsecond=0)
+                task.requested_start = max(now, day_base)
+                task.deadline = task.requested_start.replace(hour=23, minute=0, second=0, microsecond=0)
+                if task.deadline <= task.requested_start + timedelta(minutes=task.estimated_minutes or 60):
+                    task.deadline = task.requested_start + timedelta(minutes=(task.estimated_minutes or 60) + 60)
+                pinned.remove(task)
+                continue
             names = ", ".join(next((f.title for f in fixed_slots if f.event_id == h), h) for h in hits)
             resolution = {
                 "is_overloaded": True, "reason": "FIXED_COMMITMENT_CONFLICT", "task_id": task.task_id,

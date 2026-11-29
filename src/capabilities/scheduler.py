@@ -764,6 +764,11 @@ class IntervalScheduler:
                             end_time=candidate_end,
                             duration_minutes=chunk_mins,
                             priority_score=score,
+                            entry_type=task.entry_type,
+                            group_id=task.group_id,
+                            group_order=task.group_order,
+                            recurrence_rule=task.recurrence_rule,
+                            series_id=task.series_id,
                         )
                     )
 
@@ -1048,6 +1053,11 @@ class BacktrackingSolver:
                             end_time=cand_end,
                             duration_minutes=chunk_mins,
                             priority_score=task.priority_score,
+                            entry_type=task.entry_type,
+                            group_id=task.group_id,
+                            group_order=task.group_order,
+                            recurrence_rule=task.recurrence_rule,
+                            series_id=task.series_id,
                         )
                     )
                     daily_used[day] = daily_used.get(day, 0) + chunk_mins

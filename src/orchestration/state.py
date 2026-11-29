@@ -47,14 +47,16 @@ class SessionState:
         *,
         group_id: Optional[str] = None,
         group_order: Optional[int] = None,
-        recurrence_rule: Optional[str] = None,
+        recurrence_rule: Optional[str | dict] = None,
         series_id: Optional[str] = None,
+        entry_type: Optional[str] = None,
     ) -> None:
         meta = {
             "group_id": group_id,
             "group_order": group_order,
             "recurrence_rule": recurrence_rule,
             "series_id": series_id,
+            "entry_type": entry_type,
         }
         if block_id:
             existing = dict(self.block_metadata.get(block_id, {}))
@@ -79,6 +81,7 @@ class SessionState:
                 "group_order": meta.get("group_order", block.group_order),
                 "recurrence_rule": meta.get("recurrence_rule", block.recurrence_rule),
                 "series_id": meta.get("series_id", block.series_id),
+                "entry_type": meta.get("entry_type", block.entry_type),
             }
         )
 
@@ -92,6 +95,7 @@ class SessionState:
                 "group_order": meta.get("group_order", task.group_order),
                 "recurrence_rule": meta.get("recurrence_rule", task.recurrence_rule),
                 "series_id": meta.get("series_id", task.series_id),
+                "entry_type": meta.get("entry_type", task.entry_type),
             }
         )
 

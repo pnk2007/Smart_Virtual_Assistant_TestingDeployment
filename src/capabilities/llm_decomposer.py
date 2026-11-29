@@ -1,9 +1,10 @@
 import os
 import re
 import time
+import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field, ValidationError
@@ -13,6 +14,7 @@ from src.capabilities.vi_parser import (
     classify_intent,
     fold,
     is_continuous_single_session_title,
+    is_personal_commitment_title,
     looks_vietnamese,
     parse_vietnamese_request,
 )
@@ -172,29 +174,52 @@ _TITLE_NOISE_PATTERNS: list[str] = [
     rf"(?:\s+(?:this|next)\s+week)?(?:\s+(?:at|by|before)?\s*{_CLOCK_PATTERN})?",
     # stray "this week" / "next week"
     r"\b(?:this|next)\s+week\b",
-    # "at 17:00", "by 5pm", "at 19:00"
-    rf"\b(?:at|by|before)\s+{_CLOCK_PATTERN}(?![\w/\-])",
-    # "for 2 hours", "for 1.5 hours", "90 mins"
-    rf"(?:\bfor\s+)?{_DURATION_TOKEN_PATTERN}",
+    # "at 17:00", "by 5pm", "at 19:00", "at 2pm"
+    rf"\b(?:at|by|before|luc|vao\s+luc)\s+{_CLOCK_PATTERN}(?![\w/\-])",
+    # bare 12-hour am/pm clock times ("2pm", "2:30 pm", "9am")
+    r"\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b",
+    # Vietnamese clock times ("2h chiều", "8h tối", "7h sáng", "12h trưa")
+    r"\b\d{1,2}(?:[:h]\d{2}|h|\s*giờ|\s*gio)\s*(?:sáng|sang|trưa|trua|chiều|chieu|tối|toi|đêm|dem)\b",
+    # "for 2 hours", "about 1 hour", "around 45m", "for 1.5 hours", "90 mins"
+    rf"(?:\b(?:for|about|around|approximately|khoảng|khoang|tầm|tam|trong)\s+)?{_DURATION_TOKEN_PATTERN}",
+    # recurrence words ("daily", "everyday", "every day", "mỗi ngày", "hàng ngày")
+    r"\b(?:daily|everyday|every\s+day|mỗi\s+ngày|moi\s+ngay|hàng\s+ngày|hang\s+ngay|hằng\s+ngày)\b",
 ]
 
 
 def _extract_clock_time(text: str) -> Optional[tuple[int, int]]:
     """
     Finds an explicit clock time in already duration-stripped text.
-    Priority: "HH:MM [am|pm]" > "H am|pm" > bare hour after "at/by/before".
+    Priority: "HH:MM [am|pm]" > "H am|pm" > Vietnamese "H h sáng/chiều/tối" > bare hour after "at/by/before".
     """
-    match = re.search(r"\b(\d{1,2}):(\d{2})\s*(am|pm)?\b", text)
+    # Vietnamese period clock times: "2h chiều", "8h tối", "7h sáng", "12h trưa"
+    vi_match = re.search(
+        r"\b(\d{1,2})(?:[:h](\d{2})|h|\s*giờ|\s*gio)\s*(sáng|sang|trưa|trua|chiều|chieu|tối|toi|đêm|dem)\b",
+        text,
+        re.IGNORECASE,
+    )
+    if vi_match:
+        raw_hr = int(vi_match.group(1))
+        raw_min = int(vi_match.group(2)) if vi_match.group(2) else 0
+        period = fold(vi_match.group(3))
+        if period in ("chieu", "toi", "dem") and raw_hr < 12:
+            raw_hr += 12
+        elif period == "sang" and raw_hr == 12:
+            raw_hr = 0
+        if 0 <= raw_hr <= 23 and 0 <= raw_min <= 59:
+            return raw_hr, raw_min
+
+    match = re.search(r"\b(\d{1,2}):(\d{2})\s*(am|pm)?\b", text, re.IGNORECASE)
     if match is None:
-        match = re.search(r"\b(\d{1,2})()\s*(am|pm)\b", text)
+        match = re.search(r"\b(\d{1,2})()\s*(am|pm)\b", text, re.IGNORECASE)
     if match is None:
-        match = re.search(r"\b(?:at|by|before)\s+(\d{1,2})()()\b(?![:/\-.]?\d)", text)
+        match = re.search(r"\b(?:at|by|before|luc)\s+(\d{1,2})()()\b(?![:/\-.]?\d)", text, re.IGNORECASE)
     if match is None:
         return None
 
     raw_hr = int(match.group(1))
     raw_min = int(match.group(2)) if match.group(2) else 0
-    meridiem = match.group(3) or None
+    meridiem = (match.group(3) or "").lower() or None
     if meridiem == "pm" and raw_hr < 12:
         raw_hr += 12
     elif meridiem == "am" and raw_hr == 12:
@@ -258,22 +283,35 @@ def _fragment_has_task_title_words(folded_fragment: str) -> bool:
 
 _IMPERATIVE_PREFIX_RE = re.compile(
     r"^\s*(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?"
-    r"(?:remind\s+me\s+to|i\s+need\s+to|i\s+need|i\s+want\s+to|i\s+have\s+to|i\s+must|i\s+should"
+    r"(?:remind\s+me\s+to|i\s+need\s+to|i\s+need|i\s+want\s+to|i\s+wanna|i\s+would\s+like\s+to|i'd\s+like\s+to|i\s+have\s+to|i\s+must|i\s+should"
     r"|add\s+a\s+task\s+to|add\s+task:?|add|create\s+a\s+task\s+to|create\s+task:?|create"
     r"|schedule\s+a\s+task\s+to|schedule|plan|book|mark|finish|prepare\s+for"
-    r"|tạo\s+task|tạo\s+việc|tạo|thêm\s+việc|thêm\s+task|thêm|nhắc\s+tôi|nhắc\s+mình|nhắc|lên\s+lịch|xếp\s+lịch)\b\s*",
+    r"|tạo\s+task|tạo\s+việc|tạo|thêm\s+việc|thêm\s+task|thêm|nhắc\s+tôi|nhắc\s+mình|nhắc|lên\s+lịch|xếp\s+lịch|mình\s+muốn|tôi\s+muốn)\b\s*",
+    re.IGNORECASE,
+)
+
+_TRAILING_DANGLING_WORDS_RE = re.compile(
+    r"(?:\s+\b(?:about|around|approximately|approx|for|at|on|in|by|before|from|to"
+    r"|daily|everyday|every\s+day|khoảng|khoang|tầm|tam|lúc|luc|vào|vao|trong"
+    r"|mỗi\s+ngày|moi\s+ngay|hàng\s+ngày|hang\s+ngay|hằng\s+ngày)\b\s*)+$",
     re.IGNORECASE,
 )
 
 
 def _clean_task_title(raw_title: str, idx: int = 1) -> str:
     """
-    Cleans imperative command prefixes ('add ', 'schedule ', 'remind me to ', 'doing ', 'tạo ', 'thêm ')
-    and normalises capitalization so 'add reading book' -> 'Reading book' and
-    'add doing OOP homework' -> 'OOP homework'.
+    Cleans imperative command prefixes ('add ', 'schedule ', 'remind me to ', 'i want to ', 'i wanna ', 'doing ', 'tạo ', 'thêm ')
+    AND strips trailing dangling prepositions/quantifiers/recurrence words ('about', 'around', 'approximately', 'for', 'at', 'on', 'daily', 'everyday')
+    and normalises capitalization so:
+      - 'go gym about 1 hour daily' -> 'Go gym'
+      - 'i want to go swim at 2pm about 2 hours' -> 'Go swim'
     """
     had_imperative = bool(_IMPERATIVE_PREFIX_RE.match(raw_title or ""))
     cleaned = raw_title or ""
+    # Strip noise patterns (durations, clock times, recurrence words) if still present in raw_title
+    for pat in _TITLE_NOISE_PATTERNS:
+        cleaned = re.sub(pat, " ", cleaned, flags=re.IGNORECASE)
+
     # Strip stacked imperative prefixes (e.g., "Please add doing OOP homework" -> "doing OOP homework")
     for _ in range(3):
         next_cleaned = _IMPERATIVE_PREFIX_RE.sub("", cleaned).strip()
@@ -285,8 +323,17 @@ def _clean_task_title(raw_title: str, idx: int = 1) -> str:
     if had_imperative or re.match(r"^\s*doing\s+", cleaned, flags=re.IGNORECASE):
         cleaned = re.sub(r"^\s*doing\s+", "", cleaned, flags=re.IGNORECASE)
 
-    cleaned = re.sub(r"^\s*(?:for|to|on)\s+", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"^\s*(?:for|to|on|about|around)\s+", "", cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(r"^\s*(?:my|the|a|an)\s+", "", cleaned, flags=re.IGNORECASE)
+
+    # Repeatedly strip trailing dangling prepositions, quantifiers, and recurrence tokens
+    for _ in range(4):
+        cleaned = re.sub(r"\s{2,}", " ", cleaned).strip(" ,.-:\"'“”‘’")
+        next_cleaned = _TRAILING_DANGLING_WORDS_RE.sub("", cleaned).strip(" ,.-:\"'“”‘’")
+        if next_cleaned == cleaned:
+            break
+        cleaned = next_cleaned
+
     cleaned = re.sub(r"\s{2,}", " ", cleaned).strip(" ,.-:\"'“”‘’")
     if not cleaned:
         return f"Task {idx}"
@@ -403,6 +450,38 @@ def _split_task_clauses(user_input: str) -> list[str]:
     return [c for c in clauses if c]
 
 
+def _detect_recurrence_spec(clause: str) -> tuple[Optional[dict[str, Any]], list[int]]:
+    """
+    Detects daily/everyday recurrence or multi-weekday lists (e.g. 'on Mon, Wed, Fri').
+    Returns (recurrence_rule_dict, weekday_indices_list).
+    """
+    folded_c = fold(clause or "")
+    if re.search(r"\b(?:daily|everyday|every\s+day|moi\s+ngay|hang\s+ngay)\b", folded_c):
+        return {"frequency": "daily"}, [0, 1, 2, 3, 4, 5, 6]
+
+    # Check multi-day English weekday list (e.g., "on Mon, Wed, Fri", "every Mon and Wed")
+    weekday_map = [
+        (r"\b(?:monday|mon|thu\s+hai|thu\s+2)\b", 0),
+        (r"\b(?:tuesday|tues?|thu\s+ba|thu\s+3)\b", 1),
+        (r"\b(?:wednesday|wed|thu\s+tu|thu\s+4)\b", 2),
+        (r"\b(?:thursday|thu(?:rs?)?|thu\s+nam|thu\s+5)\b", 3),
+        (r"\b(?:friday|fri|thu\s+sau|thu\s+6)\b", 4),
+        (r"\b(?:saturday|sat|thu\s+bay|thu\s+7)\b", 5),
+        (r"\b(?:sunday|sun|chu\s+nhat)\b", 6),
+    ]
+    # Only match bare 'thu' as Thursday when the clause is not Vietnamese
+    is_vi = looks_vietnamese(clause or "")
+    matched_days: list[int] = []
+    for pat, idx in weekday_map:
+        if is_vi and idx == 3:
+            pat = r"\b(?:thursday|thurs|thu\s+nam|thu\s+5)\b"
+        if re.search(pat, folded_c, re.IGNORECASE):
+            matched_days.append(idx)
+    if len(matched_days) >= 2:
+        return {"frequency": "daily", "days": matched_days}, matched_days
+    return None, []
+
+
 def _regex_fallback_parse(user_input: str, reference_now: datetime) -> list[TaskItem]:
     """ 
     Deterministic Regex Fallback Parser (FM03 / FM04).
@@ -437,16 +516,22 @@ def _regex_fallback_parse(user_input: str, reference_now: datetime) -> list[Task
         folded_clause = re.sub(r"\s+", " ", fold(clause))
 
         has_deadline_prep = bool(re.search(r"\b(?:by|due|before|until|truoc|han)\b", folded_clause))
-        has_at_clock_prep = bool(re.search(r"\b(?:at|luc)\s+\d{1,2}(?::\d{2})?\s*(?:am|pm|h)?\b", folded_clause))
+        has_at_clock_prep = bool(re.search(r"\b(?:at|luc|vao\s+luc)\s+\d{1,2}(?::\d{2})?\s*(?:am|pm|h)?\b", folded_clause))
         has_tonight = bool(re.search(r"\b(?:tonight|toi\s+nay)\b", folded_clause))
-        has_midnight = bool(re.search(r"\b(?:midnight|nua\s+dem|12\s*am|12:00\s*am)\b", folded_clause))
+        has_midnight = bool(re.search(r"\b(?:midnight|nua\s+dem)\b", folded_clause))
+        has_12am = bool(re.search(r"\b(?:12\s*am|12:00\s*am)\b", folded_clause))
 
         # Smart Default Time-of-Day:
-        # - "midnight" / "nửa đêm" / "12am" -> 23:59
+        # - "12am" without 'midnight' -> 00:00 (or 23:59 when used as a 'by 12am' deadline)
+        # - "midnight" / "nửa đêm" -> 23:59
         # - "tonight" / "tối nay" -> 23:00 (or 22:00 when preceded by 'by/before')
         # - morning=12:00, afternoon=17:00, evening/night=21:00, default=21:00
         if has_midnight:
             hour, minute = 23, 59
+        elif has_12am and has_deadline_prep:
+            hour, minute = 23, 59
+        elif has_12am:
+            hour, minute = 0, 0
         elif has_tonight:
             hour, minute = 22, 0
         elif re.search(r"\b(?:morning|sang)\b", folded_clause):
@@ -462,9 +547,11 @@ def _regex_fallback_parse(user_input: str, reference_now: datetime) -> list[Task
         # resolves to 09:00 rather than picking up the "4" from the duration.
         time_source = re.sub(_DURATION_TOKEN_PATTERN, " ", lower_clause, flags=re.IGNORECASE)
         time_source = re.sub(r"importance\s*\d", " ", time_source)
-        explicit_time = None if has_midnight else _extract_clock_time(time_source)
+        explicit_time = None if (has_midnight or (has_12am and has_deadline_prep)) else _extract_clock_time(time_source)
         if explicit_time is not None:
             hour, minute = explicit_time
+
+        recurrence_spec, recurrence_days = _detect_recurrence_spec(clause)
 
         target_date: Optional[datetime] = None
         is_specific_day_target = False
@@ -486,7 +573,7 @@ def _regex_fallback_parse(user_input: str, reference_now: datetime) -> list[Task
             days_to_sunday = (6 - reference_now.weekday()) % 7 or 7
             target_date = reference_now + timedelta(days=days_to_sunday)
             deadline = target_date.replace(hour=hour, minute=minute, second=0, microsecond=0)
-        else:
+        elif not recurrence_days:
             weekdays = [
                 ("monday", 0), ("tuesday", 1), ("wednesday", 2), ("thursday", 3),
                 ("friday", 4), ("saturday", 5), ("sunday", 6),
@@ -513,8 +600,8 @@ def _regex_fallback_parse(user_input: str, reference_now: datetime) -> list[Task
                     break
 
         # Target-window anchoring (Fix 2):
-        # 1. Explicit start clock time ("at 19:00 for 1.5 hours", "tonight at 8pm, 90 minutes") without 'by/before':
-        if target_date is not None and not has_deadline_prep and explicit_time is not None and has_at_clock_prep and est_minutes is not None:
+        # 1. Explicit start clock time ("at 19:00 for 1.5 hours", "tonight at 8pm, 90 minutes", "at 2pm about 2 hours") without 'by/before':
+        if target_date is not None and not has_deadline_prep and explicit_time is not None and (has_at_clock_prep or re.search(r"\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b", lower_clause)) and est_minutes is not None:
             requested_start = target_date.replace(hour=hour, minute=minute, second=0, microsecond=0)
             end_by = requested_start + timedelta(minutes=max(est_minutes, 60))
             end_of_day = target_date.replace(hour=23, minute=0, second=0, microsecond=0)
@@ -569,13 +656,51 @@ def _regex_fallback_parse(user_input: str, reference_now: datetime) -> list[Task
             title_source,
             flags=re.IGNORECASE,
         )
+        # Strip multi-weekday lists like "on Mon, Wed, Fri" from title_source if recurrence_days matched
+        if recurrence_days:
+            title_source = re.sub(
+                rf"\b(?:on|every|vao)?\s*(?:{_WEEKDAY_ANY}(?:\s*(?:,|and|&|va)\s*)?)+",
+                " ",
+                title_source,
+                flags=re.IGNORECASE,
+            )
         cleaned_title = _clean_task_title(title_source, idx=idx)
+        entry_type = "personal_commitment" if is_personal_commitment_title(cleaned_title) else "academic_task"
+
+        # If explicit_time is given without a date (e.g. "i want to go swim at 2pm about 2 hours"),
+        # and it's a personal commitment or has "at <clock>", anchor to Today (or Tomorrow if time already passed today).
+        if target_date is None and not has_deadline_prep and explicit_time is not None and (entry_type == "personal_commitment" or has_at_clock_prep):
+            cand_start = reference_now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+            if cand_start < reference_now:
+                cand_start += timedelta(days=1)
+            requested_start = cand_start
+            dur_for_end = est_minutes if (est_minutes and est_minutes > 0) else 60
+            deadline = cand_start + timedelta(minutes=dur_for_end)
+
+        # If personal commitment still has no deadline/date and no recurrence, default to Today (or Tomorrow)
+        if entry_type == "personal_commitment" and deadline is None and not recurrence_days:
+            if explicit_time is not None:
+                cand_start = reference_now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+                if cand_start < reference_now:
+                    cand_start += timedelta(days=1)
+                requested_start = cand_start
+                dur_for_end = est_minutes if (est_minutes and est_minutes > 0) else 60
+                deadline = cand_start + timedelta(minutes=dur_for_end)
+            else:
+                # Default to today window (or tomorrow if past 21:00)
+                base_day = reference_now if reference_now.hour < 21 else (reference_now + timedelta(days=1))
+                start_hr = max(8, reference_now.hour + 1) if base_day.date() == reference_now.date() else 9
+                requested_start = base_day.replace(hour=min(20, start_hr), minute=0, second=0, microsecond=0)
+                deadline = base_day.replace(hour=23, minute=0, second=0, microsecond=0)
 
         provenance: Optional[str] = "user_explicit" if est_minutes is not None else None
-        if est_minutes is None and deadline is not None:
+        if est_minutes is None and (deadline is not None or entry_type == "personal_commitment" or recurrence_days):
             folded_title = fold(cleaned_title)
             if any(p in folded_title for p in ("di cho", "sieu thi", "grocery", "shopping", "errand", "laundry")):
                 est_minutes = 45
+                provenance = "smart_heuristic_estimate"
+            elif entry_type == "personal_commitment":
+                est_minutes = 60
                 provenance = "smart_heuristic_estimate"
 
         explicit_non_split = bool(
@@ -587,14 +712,60 @@ def _regex_fallback_parse(user_input: str, reference_now: datetime) -> list[Task
             )
         )
         is_splittable = (
-            not explicit_non_split
+            entry_type != "personal_commitment"
+            and not explicit_non_split
             and not is_continuous_single_session_title(cleaned_title)
             and not (est_minutes is not None and 0 < est_minutes <= 60)
         )
 
+        # Creative Recurrence Expansion ("daily", "everyday", or multi-day lists):
+        # Expand into recurring tasks across all 7 days of the visible/upcoming week (or specified weekday subset)
+        if recurrence_days and (est_minutes is None or est_minutes > 0):
+            dur_mins = est_minutes or 60
+            series_id = f"SER_{uuid.uuid4().hex[:8].upper()}"
+            pref_hr, pref_min = explicit_time if explicit_time is not None else (17, 0)
+            for day_offset in range(7):
+                occ_date = reference_now.date() + timedelta(days=day_offset)
+                if occ_date.weekday() not in recurrence_days:
+                    continue
+                occ_start = datetime.combine(occ_date, datetime.min.time()).replace(hour=pref_hr, minute=pref_min)
+                # If today's preferred slot has already passed, shift today's occurrence to next week (+7 days) so all 7 days in the cycle are scheduled in the future
+                if occ_start < reference_now:
+                    if explicit_time is not None:
+                        occ_start += timedelta(days=7)
+                    else:
+                        # If no explicit time was specified and 17:00 passed today, try later evening today or shift +7d
+                        if reference_now.hour < 21:
+                            occ_start = reference_now.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+                        else:
+                            occ_start += timedelta(days=7)
+                if explicit_time is not None:
+                    occ_deadline = occ_start + timedelta(minutes=dur_mins)
+                else:
+                    occ_deadline = occ_start.replace(hour=23, minute=0, second=0, microsecond=0)
+                    if occ_deadline <= occ_start:
+                        occ_deadline = occ_start + timedelta(minutes=dur_mins)
+                extracted_tasks.append(
+                    TaskItem(
+                        task_id=f"TSK_{len(extracted_tasks) + 1:02d}",
+                        title=cleaned_title,
+                        deadline=occ_deadline,
+                        requested_start=occ_start,
+                        estimated_minutes=dur_mins,
+                        importance=importance,
+                        is_splittable=False,
+                        splittable=False,
+                        entry_type=entry_type,
+                        recurrence_rule=recurrence_spec,
+                        series_id=series_id,
+                        duration_provenance=provenance or "user_explicit",
+                    )
+                )
+            continue
+
         extracted_tasks.append(
             TaskItem(
-                task_id=f"TSK_{idx:02d}",
+                task_id=f"TSK_{len(extracted_tasks) + 1:02d}",
                 title=cleaned_title,
                 deadline=deadline,
                 requested_start=requested_start,
@@ -602,6 +773,7 @@ def _regex_fallback_parse(user_input: str, reference_now: datetime) -> list[Task
                 importance=importance,
                 is_splittable=is_splittable,
                 splittable=is_splittable,
+                entry_type=entry_type,
                 duration_provenance=provenance,
             )
         )
@@ -778,6 +950,47 @@ def _rule_based_parse(user_input: str, reference_now: datetime) -> tuple[str, li
 
     if looks_vietnamese(cleaned_input) and not _ENGLISH_FRAME_RE.search(cleaned_input):
         parsed = parse_vietnamese_request(cleaned_input, reference_now)
+        rec_spec, rec_days = _detect_recurrence_spec(cleaned_input)
+        if rec_days and len(parsed.tasks) == 1:
+            base_t = parsed.tasks[0]
+            dur_mins = base_t.estimated_minutes or 60
+            series_id = f"SER_{uuid.uuid4().hex[:8].upper()}"
+            explicit_t = _extract_clock_time(cleaned_input)
+            pref_hr, pref_min = explicit_t if explicit_t is not None else (
+                (base_t.requested_start.hour, base_t.requested_start.minute) if base_t.requested_start else (17, 0)
+            )
+            expanded_vi: list[TaskItem] = []
+            for day_offset in range(7):
+                occ_date = reference_now.date() + timedelta(days=day_offset)
+                if occ_date.weekday() not in rec_days:
+                    continue
+                occ_start = datetime.combine(occ_date, datetime.min.time()).replace(hour=pref_hr, minute=pref_min)
+                if occ_start < reference_now:
+                    occ_start += timedelta(days=7)
+                occ_deadline = (
+                    occ_start + timedelta(minutes=dur_mins)
+                    if explicit_t is not None
+                    else occ_start.replace(hour=23, minute=0, second=0, microsecond=0)
+                )
+                if occ_deadline <= occ_start:
+                    occ_deadline = occ_start + timedelta(minutes=dur_mins)
+                expanded_vi.append(
+                    TaskItem(
+                        task_id=f"TSK_{len(expanded_vi) + 1:02d}",
+                        title=_clean_task_title(base_t.title, idx=len(expanded_vi) + 1),
+                        deadline=occ_deadline,
+                        requested_start=occ_start,
+                        estimated_minutes=dur_mins,
+                        importance=base_t.importance,
+                        is_splittable=False,
+                        splittable=False,
+                        entry_type=base_t.entry_type,
+                        recurrence_rule=rec_spec,
+                        series_id=series_id,
+                        duration_provenance=base_t.duration_provenance or "user_explicit",
+                    )
+                )
+            return parsed.intent, expanded_vi
         return parsed.intent, parsed.tasks
     return classify_intent(cleaned_input), _regex_fallback_parse(cleaned_input, reference_now)
 
@@ -903,6 +1116,10 @@ def _tasks_from_llm_batch(
         except Exception:  # noqa: BLE001
             rule_tasks = []
 
+    # If the deterministic parser expanded a daily/everyday or multi-day recurrence series, use that directly
+    if len(rule_tasks) > 1 and any(rt.recurrence_rule is not None for rt in rule_tasks):
+        return rule_tasks
+
     results: list[TaskItem] = []
     for idx, item in enumerate(batch.tasks, start=1):
         task_id = f"TSK_{idx:02d}"
@@ -914,6 +1131,7 @@ def _tasks_from_llm_batch(
                 dependencies.append(dep_id)  # unknown keys are dropped, never invented
 
         cleaned_title = _clean_task_title(item.title.strip(), idx=idx)
+        entry_type = "personal_commitment" if is_personal_commitment_title(cleaned_title) else "academic_task"
         deadline = _parse_iso_safely(item.deadline_iso)
         # v11 (ADR-008): Gemini's own "do it at" window; the deterministic parser still wins below when
         # it recognises the phrase, Gemini covers wordings the rules do not know.
@@ -924,9 +1142,15 @@ def _tasks_from_llm_batch(
             deadline = requested_start + timedelta(minutes=minutes)
 
         splittable_hint = True
+        rec_rule = None
+        ser_id = None
         # Cross-check with deterministic date/window anchor when the clause count matches
         if idx <= len(rule_tasks):
             rt = rule_tasks[idx - 1]
+            if rt.entry_type == "personal_commitment":
+                entry_type = "personal_commitment"
+            rec_rule = rt.recurrence_rule
+            ser_id = rt.series_id
             if rt.requested_start is not None:
                 requested_start = rt.requested_start
                 if rt.deadline is not None:
@@ -946,7 +1170,8 @@ def _tasks_from_llm_batch(
                 splittable_hint = False
 
         eff_splittable = (
-            item.is_splittable
+            entry_type != "personal_commitment"
+            and item.is_splittable
             and splittable_hint
             and not is_continuous_single_session_title(cleaned_title)
             and not (minutes is not None and 0 < minutes <= 60)
@@ -959,6 +1184,9 @@ def _tasks_from_llm_batch(
                 requested_start=requested_start,
                 estimated_minutes=minutes,
                 importance=item.importance,
+                entry_type=entry_type,
+                recurrence_rule=rec_rule,
+                series_id=ser_id,
                 # Same rule as the deterministic parser: <= 60 min or a continuous event is one sitting.
                 is_splittable=eff_splittable,
                 splittable=eff_splittable,

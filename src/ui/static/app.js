@@ -361,8 +361,20 @@ function priorityInfo(importance) {
   return { label: "Low", cls: "priority-tag tag-low" };
 }
 
-function classifyBlockCategory(title, kind = "scheduled", slotCategory = "") {
+function formatRecurrenceRuleLabel(rule) {
+  if (!rule) return "";
+  if (typeof rule === "object") {
+    return String(rule.frequency || "daily").toUpperCase();
+  }
+  const s = String(rule).trim();
+  return s === "NONE" ? "" : s.toUpperCase();
+}
+
+function classifyBlockCategory(title, kind = "scheduled", slotCategory = "", entryType = "") {
   const low = (title || "").toLowerCase();
+  if (entryType === "personal_commitment") {
+    return { key: "personal", cardClass: "cat-personal", dotClass: "dot-personal", label: "Personal" };
+  }
   if (kind === "fixed") {
     if (slotCategory === "lab" || /\b(thực hành|lab|oop|dsa)\b/.test(low)) {
       return { key: "coding", cardClass: "cat-coding", dotClass: "dot-coding", label: "Coding Lab" };
@@ -612,6 +624,13 @@ function initPreferences() {
 // GLOBAL UNDO / REDO HISTORY STACK (MAX 30 SNAPSHOTS)
 // =====================================================================
 
+function cloneNotesSnapshot(notesList) {
+  return (notesList || []).map((p) => ({
+    ...p,
+    blocks: (p.blocks || []).map((b) => ({ ...b })),
+  }));
+}
+
 function captureScheduleSnapshot(label = "Change") {
   const blocks = ((state.weekData && state.weekData.blocks) || []).map((b) => ({
     block_id: b.block_id,
@@ -620,6 +639,7 @@ function captureScheduleSnapshot(label = "Change") {
     start_time: b.start_time,
     end_time: b.end_time,
     duration_minutes: b.duration_minutes,
+    entry_type: b.entry_type || "academic_task",
     locked: Boolean(b.locked),
     is_Fallback: Boolean(b.is_Fallback),
     group_id: b.group_id || null,
@@ -635,6 +655,7 @@ function captureScheduleSnapshot(label = "Change") {
     category: s.category || "busy",
   }));
   return {
+    kind: state.workspaceMode === "notes" ? "notes" : "schedule",
     label,
     blocks,
     busy_slots: busySlots,
@@ -642,6 +663,8 @@ function captureScheduleSnapshot(label = "Change") {
     completed_block_ids: Array.from(state.completedBlockIds),
     task_pool: state.taskPool.map((t) => ({ ...t })),
     hidden_fixed_count: state.hiddenFixedCount,
+    notes: cloneNotesSnapshot(state.notes),
+    active_note_id: state.activeNoteId,
   };
 }
 
@@ -660,9 +683,10 @@ function syncUndoRedoButtons() {
   }
 }
 
-function pushUndoSnapshot(label = "Schedule change") {
-  if (!state.weekData) return;
+function pushUndoSnapshot(label = "Schedule change", kind = "schedule") {
+  if (kind === "schedule" && !state.weekData) return;
   const snap = captureScheduleSnapshot(label);
+  snap.kind = kind;
   state.undoStack.push(snap);
   if (state.undoStack.length > MAX_HISTORY_STACK) {
     state.undoStack.shift();
@@ -671,24 +695,44 @@ function pushUndoSnapshot(label = "Schedule change") {
   syncUndoRedoButtons();
 }
 
+let lastNoteTextSnapAt = 0;
+function pushNotesUndoSnapshot(label = "Edit note", throttleMs = 0) {
+  const now = Date.now();
+  if (throttleMs > 0 && now - lastNoteTextSnapAt < throttleMs) {
+    return;
+  }
+  lastNoteTextSnapAt = now;
+  pushUndoSnapshot(label, "notes");
+}
+
 async function applyHistorySnapshot(snap) {
-  await fetchJson("/api/schedule/restore", {
-    method: "POST",
-    body: JSON.stringify({
-      blocks: snap.blocks,
-      busy_slots: snap.busy_slots,
-      pinned_block_ids: snap.pinned_block_ids,
-      completed_block_ids: snap.completed_block_ids,
-      reference_now: effectiveReferenceNow(),
-    }),
-  });
-  state.pinnedBlockIds = new Set(snap.pinned_block_ids || []);
-  state.completedBlockIds = new Set(snap.completed_block_ids || []);
-  state.taskPool = (snap.task_pool || []).map((t) => ({ ...t }));
-  state.hiddenFixedCount = Number(snap.hidden_fixed_count || 0);
-  saveTaskPool();
-  renderTaskPool();
-  await loadActiveScheduleView();
+  if (snap.notes && Array.isArray(snap.notes)) {
+    state.notes = cloneNotesSnapshot(snap.notes);
+    state.activeNoteId = snap.active_note_id || (state.notes[0] && state.notes[0].id) || null;
+    saveNotes();
+    if (state.workspaceMode === "notes") {
+      renderNotesWorkspace();
+    }
+  }
+  if (snap.kind !== "notes") {
+    await fetchJson("/api/schedule/restore", {
+      method: "POST",
+      body: JSON.stringify({
+        blocks: snap.blocks,
+        busy_slots: snap.busy_slots,
+        pinned_block_ids: snap.pinned_block_ids,
+        completed_block_ids: snap.completed_block_ids,
+        reference_now: effectiveReferenceNow(),
+      }),
+    });
+    state.pinnedBlockIds = new Set(snap.pinned_block_ids || []);
+    state.completedBlockIds = new Set(snap.completed_block_ids || []);
+    state.taskPool = (snap.task_pool || []).map((t) => ({ ...t }));
+    state.hiddenFixedCount = Number(snap.hidden_fixed_count || 0);
+    saveTaskPool();
+    renderTaskPool();
+    await loadActiveScheduleView();
+  }
 }
 
 async function performUndo() {
@@ -2399,14 +2443,18 @@ function updateOverviewAndGoals(days) {
     },
   );
 
-  // 3. Busiest Day Full-Width Interactive Amber Orange Mini-Bar Chart
-  renderInteractiveBarKpiChart(
+  // 3. Busiest Day Full-Width Interactive Amber-Orange Smooth Area-Line Chart (unified with Scheduled & Free)
+  renderInteractiveAreaKpiChart(
     $("#spark-busiest"),
     $("#metric-busiest-sub"),
     "Heaviest daily workload",
     days,
     busiestWorkloadPerDay,
-    busiestDayIdx,
+    "#F59E0B",
+    (d, val) => {
+      const labelDay = days.length > 7 ? `${d.dayName} ${d.dateKey.slice(8, 10)}` : d.dayName;
+      return `${labelDay}: ${val.toFixed(1)} hrs total load`;
+    },
   );
 
   state.metricValues.scheduledHours = scheduledHours;
@@ -2503,7 +2551,8 @@ function buildDayItems(weekData) {
       state.completedBlockIds.add(blk.block_id);
     }
     const cleanTitle = normalizeSinglePartTitle(blk.title);
-    const catInfo = classifyBlockCategory(cleanTitle, "scheduled");
+    const entryType = blk.entry_type || (task && task.entry_type) || "academic_task";
+    const catInfo = classifyBlockCategory(cleanTitle, "scheduled", "", entryType);
     if (!state.feedVisibility[catInfo.key]) continue;
 
     bucket.items.push({
@@ -2515,6 +2564,7 @@ function buildDayItems(weekData) {
       title: cleanTitle,
       catInfo,
       duration_minutes: blk.duration_minutes,
+      entry_type: entryType,
       group_id: blk.group_id || (task && task.group_id) || null,
       group_order: blk.group_order || (task && task.group_order) || null,
       recurrence_rule: blk.recurrence_rule || (task && task.recurrence_rule) || null,
@@ -2990,23 +3040,12 @@ function renderWeekTimeGrid(days) {
       },
     });
 
-    // Clicking any empty 15-minute slot on the 2D column opens Quick-Create Popover at that snapped time
+    // Right-click ONLY for "Create event" on empty grid slots (left-click only dismisses context menus/popovers)
     dayCol.addEventListener("click", (e) => {
       if (e.target !== dayCol) return;
       closeContextMenu();
-      const rect = dayCol.getBoundingClientRect();
-      const relY = Math.max(0, moveClamp(e.clientY - rect.top, 0, rect.height));
-      const minsFromGridStart = snapMinutes15((relY / pxHr) * 60);
-      const snappedStartMin = Math.max(
-        GRID_START_HOUR * 60,
-        Math.min((GRID_END_HOUR - 1) * 60, GRID_START_HOUR * 60 + minsFromGridStart),
-      );
-      openQuickCreatePopover({
-        dateIso: day.dateKey,
-        startHHMM: minutesToHHMM(snappedStartMin),
-        clientX: e.clientX,
-        clientY: e.clientY,
-      });
+      closeBlockPopover();
+      closeQuickCreatePopover();
     });
 
     // Dropping a Task Pool card onto a specific Y coordinate on the 2D column schedules at that exact 15m slot
@@ -3065,6 +3104,9 @@ function renderWeekTimeGrid(days) {
       const catInfo = item.catInfo || classifyBlockCategory(item.title, item.kind, item.category);
 
       const badges = [];
+      if (item.entry_type === "personal_commitment") {
+        badges.push(el("span", { class: "seq-chain-badge", title: "Personal Commitment" }, "Commitment"));
+      }
       if (item.group_id) {
         badges.push(
           el(
@@ -3075,12 +3117,14 @@ function renderWeekTimeGrid(days) {
           ),
         );
       }
-      if (item.recurrence_rule && item.recurrence_rule !== "NONE") {
+      const recLabel = formatRecurrenceRuleLabel(item.recurrence_rule);
+      if (recLabel) {
         badges.push(
           el(
             "span",
-            { class: "recur-pill-badge", title: `Repeats ${item.recurrence_rule.toLowerCase()}` },
+            { class: "recur-pill-badge", title: `Repeats ${recLabel.toLowerCase()}` },
             createRepeatSvg(),
+            recLabel === "DAILY" ? "Daily" : "",
           ),
         );
       }
@@ -3445,8 +3489,10 @@ function renderMonthBoard() {
   for (const blk of state.monthData.blocks || []) {
     const dk = blk.start_time.slice(0, 10);
     if (!byDate.has(dk)) continue;
+    const task = tasksById.get(blk.task_id);
     const cleanTitle = normalizeSinglePartTitle(blk.title);
-    const catInfo = classifyBlockCategory(cleanTitle, "scheduled");
+    const entryType = blk.entry_type || (task && task.entry_type) || "academic_task";
+    const catInfo = classifyBlockCategory(cleanTitle, "scheduled", "", entryType);
     if (!state.feedVisibility[catInfo.key]) continue;
     byDate.get(dk).push({
       kind: "scheduled",
@@ -3457,11 +3503,12 @@ function renderMonthBoard() {
       title: cleanTitle,
       catInfo,
       duration_minutes: blk.duration_minutes,
+      entry_type: entryType,
       group_id: blk.group_id,
       group_order: blk.group_order,
       recurrence_rule: blk.recurrence_rule,
       series_id: blk.series_id,
-      task: tasksById.get(blk.task_id),
+      task,
     });
   }
 
@@ -3578,16 +3625,11 @@ function renderMonthBoard() {
             },
           });
         },
-        onclick: (e) => {
+        onclick: () => {
           closeContextMenu();
           closeMonthDayPopover();
-          openQuickCreatePopover({
-            dateIso: dateKey,
-            startHHMM: "09:00",
-            anchorEl: cell,
-            clientX: e.clientX,
-            clientY: e.clientY,
-          });
+          closeBlockPopover();
+          closeQuickCreatePopover();
         },
       },
       el(
@@ -3824,7 +3866,7 @@ function openBlockPopover(item, anchorNode, event) {
     $("#popover-edit-title").value = item.title;
     $("#popover-edit-start").value = item.start_time.slice(11, 16);
     $("#popover-edit-duration").value = String(item.duration_minutes);
-    $("#popover-edit-recurrence").value = item.recurrence_rule || "NONE";
+    $("#popover-edit-recurrence").value = formatRecurrenceRuleLabel(item.recurrence_rule) || "NONE";
     $("#popover-edit-scope").value = item.series_id ? "all" : "this";
 
     const focusMain = $("#popover-focus-main");
@@ -3900,13 +3942,17 @@ function renderAgendaList(days) {
 
       const tags = [el("span", { class: "duration-pill" }, `${item.duration_minutes}m`)];
       if (isScheduled) {
+        if (item.entry_type === "personal_commitment") {
+          tags.push(el("span", { class: "priority-tag tag-low" }, "Commitment"));
+        }
         const pInfo = priorityInfo(item.task && item.task.importance);
         tags.push(el("span", { class: pInfo.cls }, pInfo.label));
         if (item.group_id) {
           tags.push(el("span", { class: "priority-tag tag-low" }, `Seq #${item.group_order || 1}`));
         }
-        if (item.recurrence_rule && item.recurrence_rule !== "NONE") {
-          tags.push(el("span", { class: "priority-tag tag-low" }, item.recurrence_rule));
+        const recLabel = formatRecurrenceRuleLabel(item.recurrence_rule);
+        if (recLabel) {
+          tags.push(el("span", { class: "priority-tag tag-low" }, recLabel));
         }
         if (isPinned) {
           tags.push(el("span", { class: "priority-tag tag-medium" }, "Pinned"));
@@ -4149,6 +4195,7 @@ function renderNotesEditor() {
         class: "note-todo-checkbox",
         checked: Boolean(blk.checked),
         onchange: (e) => {
+          pushNotesUndoSnapshot("Toggle note to-do");
           blk.checked = e.target.checked;
           page.updatedAt = Date.now();
           saveNotes();
@@ -4166,6 +4213,7 @@ function renderNotesEditor() {
         state.activeNoteBlockId = blk.id;
       },
       oninput: (e) => {
+        pushNotesUndoSnapshot("Edit note block", 1200);
         blk.text = e.target.value;
         e.target.style.height = "auto";
         e.target.style.height = `${e.target.scrollHeight}px`;
@@ -4220,6 +4268,7 @@ function renderNotesWorkspace() {
 function insertNoteBlockAfter(afterBlockId, type = "p") {
   const page = getActiveNote();
   if (!page) return;
+  pushNotesUndoSnapshot(`Insert ${type} block`);
   const newBlock = {
     id: `NB_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     type,
@@ -4247,6 +4296,7 @@ function insertNoteBlockAfter(afterBlockId, type = "p") {
 function deleteNoteBlock(blockId) {
   const page = getActiveNote();
   if (!page) return;
+  pushNotesUndoSnapshot("Delete note block");
   page.blocks = page.blocks.filter((b) => b.id !== blockId);
   if (!page.blocks.length) {
     page.blocks.push({
@@ -4283,6 +4333,8 @@ function applyNoteToolbarCommand(cmd) {
     blk = page.blocks[page.blocks.length - 1];
   }
   if (!blk) return;
+
+  pushNotesUndoSnapshot(`Format note (${cmd})`);
 
   if (["h1", "h2", "h3", "p", "bullet", "number", "todo", "quote"].includes(cmd)) {
     blk.type = cmd;
@@ -4321,8 +4373,138 @@ function applyNoteToolbarCommand(cmd) {
 }
 
 // =====================================================================
-// PART 5.2: INTERACTIVE ANALYTICS CHART MODAL (SVG BAR CHART & ALLOCATION)
+// PART 5.2: INTERACTIVE ANALYTICS & KPI EXPAND DETAILED BREAKDOWN MODAL
 // =====================================================================
+
+function closeKpiDetailModal() {
+  const modal = $("#kpi-detail-modal-backdrop");
+  if (modal) modal.hidden = true;
+}
+
+function openKpiDetailModal(metricKey) {
+  const modal = $("#kpi-detail-modal-backdrop");
+  if (!modal || !state.weekData) return;
+
+  const days = buildDayItems(state.weekData);
+  const titleEl = $("#kpi-detail-modal-title");
+  const subEl = $("#kpi-detail-modal-subtitle");
+  const summaryHost = clearNode($("#kpi-detail-summary-row"));
+  const listHost = clearNode($("#kpi-detail-day-list"));
+  const insightsHost = clearNode($("#kpi-detail-insights"));
+
+  let totalScheduledHrs = 0;
+  let totalFixedHrs = 0;
+  let peakDay = null;
+  let peakDayVal = -1;
+  let peakWindowCounts = { Morning: 0, Afternoon: 0, Evening: 0 };
+
+  const rowsData = days.map((d) => {
+    let studyM = 0;
+    let fixedM = 0;
+    for (const it of d.items) {
+      const startHr = Number(it.start_time.slice(11, 13)) || 9;
+      if (startHr < 12) peakWindowCounts.Morning += it.duration_minutes;
+      else if (startHr < 17) peakWindowCounts.Afternoon += it.duration_minutes;
+      else peakWindowCounts.Evening += it.duration_minutes;
+
+      if (it.kind === "scheduled") {
+        if (!state.completedBlockIds.has(it.block_id)) {
+          studyM += it.duration_minutes;
+        }
+      } else {
+        fixedM += it.duration_minutes;
+      }
+    }
+    const studyH = studyM / 60;
+    const fixedH = fixedM / 60;
+    const freeH = Math.max(0, DAILY_LIMIT_HOURS - studyH);
+    const totalLoadH = studyH + fixedH;
+    totalScheduledHrs += studyH;
+    totalFixedHrs += fixedH;
+
+    const metricVal =
+      metricKey === "scheduled" ? studyH : metricKey === "free" ? freeH : totalLoadH;
+    if (metricVal > peakDayVal) {
+      peakDayVal = metricVal;
+      peakDay = `${d.dayName} (${d.dateKey})`;
+    }
+    return { day: d, studyH, fixedH, freeH, totalLoadH, metricVal };
+  });
+
+  const topWindow = Object.entries(peakWindowCounts).sort((a, b) => b[1] - a[1])[0][0];
+  const colorHex = metricKey === "scheduled" ? "#529CCA" : metricKey === "free" ? "#34D399" : "#F59E0B";
+
+  if (metricKey === "scheduled") {
+    titleEl.textContent = "Scheduled Study & Commitments — Detailed Breakdown";
+    subEl.textContent = "Day-by-day planned hours, target progress, and peak study windows.";
+  } else if (metricKey === "free") {
+    titleEl.textContent = "Open Free Time — Detailed Capacity Breakdown";
+    subEl.textContent = "Available study hours remaining before your 6.0h/day ergonomic limit.";
+  } else {
+    titleEl.textContent = "Busiest Day & Total Workload — Detailed Breakdown";
+    subEl.textContent = "Combined scheduled sessions and fixed classes across each day of the week.";
+  }
+
+  const totalFreeHrs = Math.max(0, 7 * DAILY_LIMIT_HOURS - totalScheduledHrs);
+  const summaryStats = [
+    {
+      label: metricKey === "scheduled" ? "Total Planned" : metricKey === "free" ? "Total Free Capacity" : "Total Combined Load",
+      value:
+        metricKey === "scheduled"
+          ? `${totalScheduledHrs.toFixed(1)} hrs`
+          : metricKey === "free"
+            ? `${totalFreeHrs.toFixed(1)} hrs`
+            : `${(totalScheduledHrs + totalFixedHrs).toFixed(1)} hrs`,
+    },
+    {
+      label: metricKey === "free" ? "Most Open Day" : "Peak Day",
+      value: peakDay ? `${peakDay.split(" ")[0]} (${peakDayVal.toFixed(1)}h)` : "None",
+    },
+    {
+      label: "Peak Time Window",
+      value: `${topWindow}`,
+    },
+  ];
+
+  for (const st of summaryStats) {
+    summaryHost.append(
+      el(
+        "div",
+        { class: "kpi-detail-stat-box" },
+        el("span", { class: "overview-label" }, st.label),
+        el("strong", { class: "overview-value", style: "font-size: 15px;" }, st.value),
+      ),
+    );
+  }
+
+  const maxRowVal = Math.max(6.0, ...rowsData.map((r) => r.metricVal));
+  for (const r of rowsData) {
+    const pct = Math.min(100, Math.round((r.metricVal / maxRowVal) * 100));
+    listHost.append(
+      el(
+        "div",
+        { class: "kpi-detail-day-row" },
+        el("span", { class: "alloc-label" }, `${r.day.dayName} · ${r.day.dateKey.slice(5)}`),
+        el(
+          "div",
+          { class: "alloc-bar-track" },
+          el("div", { class: "alloc-bar-fill", style: `width: ${pct}%; background: ${colorHex};` }),
+        ),
+        el("span", { class: "alloc-val" }, `${r.metricVal.toFixed(1)} hrs`),
+      ),
+    );
+  }
+
+  const insightText =
+    metricKey === "scheduled"
+      ? `Insight: You have ${totalScheduledHrs.toFixed(1)}h scheduled against your ${state.weeklyGoalHours.toFixed(1)}h weekly goal. Most activity is concentrated in the ${topWindow.toLowerCase()} window.`
+      : metricKey === "free"
+        ? `Insight: You have ${totalFreeHrs.toFixed(1)}h of open study capacity remaining this week. ${peakDay ? peakDay.split(" ")[0] : "Today"} has the most open headroom (${peakDayVal.toFixed(1)}h free).`
+        : `Insight: ${peakDay || "This week"} carries the heaviest combined load (${peakDayVal.toFixed(1)}h total across classes and study). Consider spreading non-urgent sessions to lighter days.`;
+  insightsHost.textContent = insightText;
+
+  modal.hidden = false;
+}
 
 function openAnalyticsModal() {
   const modal = $("#analytics-modal-backdrop");
@@ -4688,6 +4870,8 @@ function switchWorkspaceMode(mode) {
     btn.classList.toggle("is-active", active);
     btn.setAttribute("aria-selected", String(active));
   });
+
+  syncUndoRedoButtons();
 
   if (state.workspaceMode === "notes") {
     renderNotesWorkspace();
@@ -5424,6 +5608,7 @@ async function initPlanner() {
 
   // Notes Workspace event listeners
   $("#note-new-page-btn").addEventListener("click", () => {
+    pushNotesUndoSnapshot("Create note page");
     const newPage = {
       id: `NOTE_${Date.now()}`,
       title: "Untitled Study Page",
@@ -5465,6 +5650,7 @@ async function initPlanner() {
   $("#note-title-input").addEventListener("input", (e) => {
     const page = getActiveNote();
     if (!page) return;
+    pushNotesUndoSnapshot("Edit note title", 1200);
     page.title = e.target.value;
     page.updatedAt = Date.now();
     saveNotes();
@@ -5476,6 +5662,7 @@ async function initPlanner() {
       showToast("At least one note page is kept in your workspace", { log: false });
       return;
     }
+    pushNotesUndoSnapshot("Delete note page");
     const page = getActiveNote();
     state.notes = state.notes.filter((n) => n.id !== state.activeNoteId);
     state.activeNoteId = state.notes[0].id;
@@ -5483,6 +5670,25 @@ async function initPlanner() {
     renderNotesWorkspace();
     showToast(`Deleted note page '${(page && page.title) || "Untitled"}'`);
   });
+
+  // KPI Card Expand Detail Buttons (⤢)
+  document.querySelectorAll("[data-kpi-expand]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openKpiDetailModal(btn.dataset.kpiExpand);
+    });
+  });
+  if ($("#kpi-detail-close-btn")) {
+    $("#kpi-detail-close-btn").addEventListener("click", closeKpiDetailModal);
+  }
+  if ($("#kpi-detail-done-btn")) {
+    $("#kpi-detail-done-btn").addEventListener("click", closeKpiDetailModal);
+  }
+  if ($("#kpi-detail-modal-backdrop")) {
+    $("#kpi-detail-modal-backdrop").addEventListener("click", (e) => {
+      if (e.target === $("#kpi-detail-modal-backdrop")) closeKpiDetailModal();
+    });
+  }
 
   $("#note-append-block-btn").addEventListener("click", () => {
     const page = getActiveNote();
@@ -5523,6 +5729,7 @@ async function initPlanner() {
     if (e.key === "Escape") {
       if (busyModal) busyModal.hidden = true;
       if (analyticsModal) analyticsModal.hidden = true;
+      closeKpiDetailModal();
       closeBlockPopover();
       closeQuickCreatePopover();
       closeContextMenu();

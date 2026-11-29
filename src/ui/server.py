@@ -1560,7 +1560,8 @@ def create_ui_app(settings: Optional[Settings] = None) -> FastAPI:
                     gord = b.get("group_order")
                     rrule = b.get("recurrence_rule")
                     sid = b.get("series_id")
-                    if gid or rrule or sid:
+                    etype = b.get("entry_type")
+                    if gid or rrule or sid or etype:
                         session.set_metadata(
                             bid,
                             tid,
@@ -1568,6 +1569,7 @@ def create_ui_app(settings: Optional[Settings] = None) -> FastAPI:
                             group_order=gord,
                             recurrence_rule=rrule,
                             series_id=sid,
+                            entry_type=etype,
                         )
 
                 for b_idx, bs in enumerate(body.busy_slots or [], start=1):

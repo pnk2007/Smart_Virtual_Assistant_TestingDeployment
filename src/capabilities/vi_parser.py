@@ -99,9 +99,23 @@ SPLITTABLE_FALSE_PHRASES: list[str] = [
 CONTINUOUS_EVENT_TITLE_PHRASES: list[str] = [
     "thi thu", "bai kiem tra", "kiem tra thu", "lam bai thi", "di thi",
     "hop nhom", "cuoc hop", "xem phim", "kham rang", "kham benh", "kham suc khoe", "nha si", "bac si",
-    "di bien", "tam bien", "tap gym", "gym", "workout", "da bong", "cau long", "boi loi", "chay bo",
-    "mock exam", "practice exam", "team meeting", "group meeting", "meeting", "watch a movie", "watch movie",
+    "di bien", "tam bien", "tap gym", "gym", "workout", "da bong", "cau long", "boi loi", "di boi", "swim", "swimming", "chay bo",
+    "mock exam", "practice exam", "team meeting", "group meeting", "meeting", "watch a movie", "watch movie", "movie",
     "dentist", "doctor appointment", "appointment", "go to the beach", "go beach",
+]
+
+PERSONAL_COMMITMENT_PHRASES: list[str] = [
+    "go gym", "go to gym", "go to the gym", "gym", "tap gym", "workout", "work out",
+    "go swim", "go swimming", "swim", "swimming", "di boi", "boi loi",
+    "run", "running", "jog", "jogging", "chay bo",
+    "dinner", "have dinner", "eat dinner", "an toi",
+    "lunch", "have lunch", "eat lunch", "an trua",
+    "breakfast", "an sang",
+    "movie", "watch movie", "watch a movie", "xem phim", "di xem phim",
+    "hang out", "hangout", "di choi", "gap ban", "cafe", "ca phe",
+    "dentist", "kham rang", "nha si", "doctor", "kham benh", "bac si",
+    "shopping", "go shopping", "grocery", "di cho", "di sieu thi", "mua sam",
+    "da bong", "cau long", "yoga", "meditation", "thien", "haircut", "cat toc",
 ]
 
 # Words stripped from the start / end of a title (folded, whole words, applied repeatedly).
@@ -117,6 +131,7 @@ TRAILING_FILLERS: list[str] = [
     "gium minh", "cho minh", "voi", "luon", "ngay", "vay", "a", "bai nay", "viec nay", "trong ngay",
     "trong", "mat", "khoang", "va", "can lam", "de lam", "can", "xep lich", "xep", "la", "han chot la",
     "han chot", "han", "truoc", "vao", "luc", "muc do", "tuan nay", "lam",
+    "moi ngay", "hang ngay", "daily", "everyday", "every day",
 ]
 
 # =====================================================================
@@ -669,6 +684,11 @@ _STUDY_PREP_OVERRIDE_RE = re.compile(
 )
 
 
+_PERSONAL_COMMITMENT_TITLE_RE = re.compile(
+    r"\b(?:" + "|".join(re.escape(p) for p in sorted(PERSONAL_COMMITMENT_PHRASES, key=len, reverse=True)) + r")\b"
+)
+
+
 def is_continuous_single_session_title(title: str) -> bool:
     """
     Returns True if `title` represents a continuous single-session event (mock exam, meeting,
@@ -679,7 +699,23 @@ def is_continuous_single_session_title(title: str) -> bool:
         return False
     if _STUDY_PREP_OVERRIDE_RE.search(f):
         return False
-    return bool(_CONTINUOUS_EVENT_TITLE_RE.search(f))
+    return bool(_CONTINUOUS_EVENT_TITLE_RE.search(f) or _PERSONAL_COMMITMENT_TITLE_RE.search(f))
+
+
+def is_personal_commitment_title(title: str) -> bool:
+    """
+    Returns True if `title` represents a personal/lifestyle commitment (gym, swim, workout, run,
+    dinner, lunch, movie, hang out, dentist, shopping) rather than an academic task.
+    """
+    f = fold(title or "")
+    if not f:
+        return False
+    if _STUDY_PREP_OVERRIDE_RE.search(f):
+        return False
+    # Exclude academic lab/exam/homework keywords
+    if re.search(r"\b(?:lab|homework|assignment|exam|midterm|final|quiz|essay|report|thesis|slide|lecture|calculus|algebra|physics|oop|dsa|python|java|c\+\+|bai tap|do an|luan van|bao cao|on thi|giua ky|cuoi ky|thuc hanh|ly thuyet)\b", f):
+        return False
+    return bool(_PERSONAL_COMMITMENT_TITLE_RE.search(f))
 
 _DEP_PREFIX_RE = re.compile(
     r"[\s,;:-]*sau khi\s+(?:da\s+)?(?:co|xong|lam xong|hoan thanh|hoan tat)\s+(?:ca\s+)?(?P<refs>.+?)"
@@ -994,16 +1030,19 @@ def parse_vietnamese_request(user_input: str, reference_now: datetime) -> Parsed
     tasks: list[TaskItem] = []
     for i, p in enumerate(parsed):
         importance = p.importance if p.importance is not None else shared_importance
+        task_title = p.title or f"Công việc {i + 1}"
+        entry_type = "personal_commitment" if is_personal_commitment_title(task_title) else "academic_task"
         tasks.append(
             TaskItem(
                 task_id=task_ids[i],
-                title=p.title or f"Công việc {i + 1}",
+                title=task_title,
                 deadline=p.deadline or shared_deadline,
                 estimated_minutes=p.minutes,
                 importance=importance if importance is not None else DEFAULT_IMPORTANCE,
+                entry_type=entry_type,
                 # Only an exact slot ("từ 13:00 … 5 tiếng" = 13:00-18:00) is kept in one piece. A soft window
                 # ("5 tiếng vào chủ nhật") is still split into study sessions inside it (v11 fix).
-                is_splittable=p.is_splittable and not (
+                is_splittable=(entry_type != "personal_commitment") and p.is_splittable and not (
                     p.requested_start is not None and p.deadline is not None and p.minutes
                     and p.deadline == p.requested_start + timedelta(minutes=p.minutes)
                 ),

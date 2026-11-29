@@ -209,6 +209,11 @@ def pinned_block(task: TaskItem, now: datetime) -> ScheduledBlock:
         block_id=f"BLK_{task.task_id}", task_id=task.task_id, title=task.title,
         start_time=start, end_time=start + timedelta(minutes=task.estimated_minutes or 0),
         duration_minutes=task.estimated_minutes or 0, priority_score=calculate_priority_score(task, now),
+        entry_type=task.entry_type,
+        group_id=task.group_id,
+        group_order=task.group_order,
+        recurrence_rule=task.recurrence_rule,
+        series_id=task.series_id,
     )
 
 
