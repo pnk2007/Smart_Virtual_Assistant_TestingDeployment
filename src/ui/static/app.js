@@ -29,6 +29,7 @@ const THEME_STORAGE_KEY = "appa_theme_v10";
 const LANG_STORAGE_KEY = "appa_language_v11";
 const FONT_SCALE_STORAGE_KEY = "appa_font_scale_v11";
 const GRID_ZOOM_STORAGE_KEY = "appa_grid_zoom_v11";
+const SIDEBAR_COLLAPSED_STORAGE_KEY = "sidebarCollapsed";
 const NOTIF_STORAGE_KEY = "appa_notifications_v10";
 const NOTIF_SETTINGS_KEY = "appa_notif_settings_v10";
 const POOL_STORAGE_KEY = "appa_task_pool_v10";
@@ -202,6 +203,7 @@ const nowInit = new Date();
 
 const state = {
   workspaceMode: "calendar", // "calendar" | "notes" | "stats" | "settings"
+  sidebarCollapsed: false,
   referenceNow: null,
   weekStart: getCurrentWeekMondayIso(nowInit),
   monthYear: { year: nowInit.getFullYear(), month: nowInit.getMonth() + 1 },
@@ -604,20 +606,76 @@ function applyGridZoom(pxVal, showConfirmation = false) {
   }
 }
 
+function applySidebarCollapsed(collapsed, persist = true) {
+  const isCollapsed = Boolean(collapsed);
+  state.sidebarCollapsed = isCollapsed;
+
+  const sidebarEl = $("#left-command-sidebar") || $(".command-sidebar");
+  const workspaceEl = $("#calendar-workspace-view");
+  const toggleBtn = $("#sidebar-toggle-btn");
+
+  if (sidebarEl) {
+    sidebarEl.classList.toggle("sidebar-collapsed", isCollapsed);
+    sidebarEl.setAttribute("aria-hidden", String(isCollapsed));
+  }
+  if (workspaceEl) {
+    workspaceEl.classList.toggle("is-sidebar-collapsed", isCollapsed);
+  }
+  if (toggleBtn) {
+    toggleBtn.classList.toggle("is-collapsed", isCollapsed);
+    toggleBtn.setAttribute("aria-expanded", String(!isCollapsed));
+    const tooltip = isCollapsed ? "Expand Sidebar (Ctrl+\\)" : "Toggle Sidebar (Ctrl+\\)";
+    toggleBtn.title = tooltip;
+    toggleBtn.setAttribute("aria-label", tooltip);
+  }
+
+  if (persist) {
+    try {
+      localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, isCollapsed ? "true" : "false");
+    } catch (_) {
+      // ignore storage errors
+    }
+  }
+
+  // Trigger layout and KPI chart recalculation after the 260ms transition completes
+  setTimeout(() => {
+    window.dispatchEvent(new Event("resize"));
+    if (state.viewMode === "month" && state.monthData) {
+      updateOverviewAndGoals(buildMonthDayItems(state.monthData));
+    } else if (state.weekData) {
+      updateOverviewAndGoals(buildDayItems(state.weekData));
+    }
+  }, 270);
+}
+
+function toggleLeftSidebar() {
+  if (state.workspaceMode !== "calendar") {
+    switchWorkspaceMode("calendar");
+    if (state.sidebarCollapsed) {
+      applySidebarCollapsed(false, true);
+    }
+    return;
+  }
+  applySidebarCollapsed(!state.sidebarCollapsed, true);
+}
+
 function initPreferences() {
   let savedLang = "en";
   let savedScale = "1";
   let savedZoom = String(DEFAULT_PX_PER_HOUR);
+  let savedSidebarCollapsed = "false";
   try {
     savedLang = localStorage.getItem(LANG_STORAGE_KEY) || "en";
     savedScale = localStorage.getItem(FONT_SCALE_STORAGE_KEY) || "1";
     savedZoom = localStorage.getItem(GRID_ZOOM_STORAGE_KEY) || String(DEFAULT_PX_PER_HOUR);
+    savedSidebarCollapsed = localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) || "false";
   } catch (_) {
     // ignore
   }
   applyLanguage(savedLang, false);
   applyFontScale(Number(savedScale) || 1, false);
   applyGridZoom(Number(savedZoom) || DEFAULT_PX_PER_HOUR, false);
+  applySidebarCollapsed(savedSidebarCollapsed === "true", false);
 }
 
 // =====================================================================
@@ -4945,6 +5003,18 @@ async function initPlanner() {
     btn.addEventListener("click", () => switchWorkspaceMode(btn.dataset.wsMode));
   });
 
+  // Left Sidebar Toggle Buttons (Topbar + Inner Header Collapse Button)
+  if ($("#sidebar-toggle-btn")) {
+    $("#sidebar-toggle-btn").addEventListener("click", () => {
+      toggleLeftSidebar();
+    });
+  }
+  if ($("#sidebar-inner-collapse-btn")) {
+    $("#sidebar-inner-collapse-btn").addEventListener("click", () => {
+      applySidebarCollapsed(true, true);
+    });
+  }
+
   if ($("#open-stats-tab-btn")) {
     $("#open-stats-tab-btn").addEventListener("click", () => switchWorkspaceMode("stats"));
   }
@@ -5708,10 +5778,16 @@ async function initPlanner() {
     });
   });
 
-  // Global keyboard shortcuts (Ctrl+Z Undo, Ctrl+Y / Ctrl+Shift+Z Redo, Escape, and W / M / A view switchers)
+  // Global keyboard shortcuts (Ctrl+\ Sidebar Toggle, Ctrl+Z Undo, Ctrl+Y / Ctrl+Shift+Z Redo, Escape, and W / M / A view switchers)
   document.addEventListener("keydown", (e) => {
     const tag = (document.activeElement && document.activeElement.tagName) || "";
     const inInput = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "\\" || e.code === "Backslash")) {
+      e.preventDefault();
+      toggleLeftSidebar();
+      return;
+    }
 
     if (!inInput && (e.ctrlKey || e.metaKey) && !e.altKey) {
       if ((e.key === "z" || e.key === "Z") && !e.shiftKey) {
