@@ -1,6 +1,5 @@
 import type {
   GreedyComparisonResponse,
-  NotePage,
   WeekScheduleData,
 } from "@/types";
 import { toLocalDateTimeIso } from "@/lib/utils";
@@ -270,11 +269,11 @@ export const api = {
     });
   },
 
-  getNotes(): Promise<{ notes: NotePage[] }> {
-    return requestJson<{ notes: NotePage[] }>("/api/notes");
+  getNotes(): Promise<{ notes: any[] }> {
+    return requestJson<{ notes: any[] }>("/api/notes");
   },
 
-  saveNotes(notes: NotePage[]): Promise<any> {
+  saveNotes(notes: any[]): Promise<any> {
     return requestJson<any>("/api/notes", {
       method: "POST",
       body: JSON.stringify({ notes }),

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { CheckCircle2 } from "lucide-react";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -10,38 +10,40 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { TopHeaderBar, type WorkspaceTab } from "@/components/TopHeaderBar";
 import {
-  LeftCommandSidebar,
+  TopHeaderBar,
+  type FocusTimerState,
+  type WorkspaceMode,
+} from "@/components/TopHeaderBar";
+import {
+  LeftNavigatorRail,
   type FeedVisibility,
-} from "@/components/LeftCommandSidebar";
+} from "@/components/LeftNavigatorRail";
 import {
-  CalendarWorkspace,
+  CalendarStage,
   type CalendarViewType,
-} from "@/components/CalendarWorkspace";
-import { NotesWorkspace } from "@/components/NotesWorkspace";
-import { StatsWorkspace } from "@/components/StatsWorkspace";
-import { SettingsWorkspace } from "@/components/SettingsWorkspace";
-import { PipFocusHud, type FocusHudState } from "@/components/PipFocusHud";
+} from "@/components/CalendarStage";
+import { RightCopilotDrawer } from "@/components/RightCopilotDrawer";
+import { AlgorithmLabStudio } from "@/components/AlgorithmLabStudio";
 import { api } from "@/lib/api";
 import {
   addDaysIso,
   formatTimeRange,
   getMondayIso,
+  pad2,
   toLocalDateIso,
 } from "@/lib/utils";
 import type {
   ChatMessage,
   FixedSlotItem,
   GreedyComparisonResponse,
-  NotePage,
-  NotificationItem,
+  PipelineStepInfo,
   ScheduledBlockItem,
   TaskPoolItem,
   WeekScheduleData,
 } from "@/types";
 
-const DEFAULT_POOL: TaskPoolItem[] = [
+const DEFAULT_BACKLOG: TaskPoolItem[] = [
   {
     id: "POOL_01",
     title: "Review OOP Lecture Slides",
@@ -56,89 +58,19 @@ const DEFAULT_POOL: TaskPoolItem[] = [
   },
   {
     id: "POOL_03",
-    title: "Buy Weekly Groceries",
-    minutes: 30,
-    importance: 2,
-  },
-  {
-    id: "POOL_04",
-    title: "Evening Gym Workout",
-    minutes: 60,
+    title: "Prepare Group Project Outline",
+    minutes: 90,
     importance: 4,
-    urgent: true,
-  },
-];
-
-const DEFAULT_NOTES: NotePage[] = [
-  {
-    id: "NOTE_01",
-    title: "Data Structures & Algorithms — Midterm Review",
-    updatedAt: Date.now() - 180000,
-    blocks: [
-      { id: "NB_1", type: "h1", text: "Trees, Heaps & Graph Traversals" },
-      {
-        id: "NB_2",
-        type: "quote",
-        text: "Focus on Kahn's Topological Sort and Max-Heap priority queue proofs before Friday's lab.",
-      },
-      {
-        id: "NB_3",
-        type: "todo",
-        text: "Implement AVL tree rotations and balance factor checks",
-        checked: true,
-      },
-      {
-        id: "NB_4",
-        type: "todo",
-        text: "Practice Dijkstra and Bellman-Ford shortest path problems (90m)",
-        checked: false,
-      },
-      { id: "NB_5", type: "h2", text: "Key Complexity Summary" },
-      {
-        id: "NB_6",
-        type: "bullet",
-        text: "Binary Max-Heap insert / extract-max: O(log N)",
-      },
-      {
-        id: "NB_7",
-        type: "bullet",
-        text: "Kahn's DAG Topological Sort: O(V + E)",
-      },
-    ],
-  },
-  {
-    id: "NOTE_02",
-    title: "Calculus II & Linear Algebra Problem Set",
-    updatedAt: Date.now() - 3600000,
-    blocks: [
-      {
-        id: "NB_21",
-        type: "h1",
-        text: "Eigenvalues, Orthogonality & Series Convergence",
-      },
-      {
-        id: "NB_22",
-        type: "number",
-        text: "Complete Gram-Schmidt orthogonalization exercises 4.1 - 4.8",
-      },
-      {
-        id: "NB_23",
-        type: "number",
-        text: "Verify Taylor series remainder bounds for midterm practice",
-      },
-    ],
   },
 ];
 
 interface HistorySnapshot {
-  kind: "schedule" | "notes";
   label: string;
   blocks: any[];
   busy_slots: any[];
   pinned_ids: string[];
   completed_ids: string[];
   task_pool: TaskPoolItem[];
-  notes: NotePage[];
 }
 
 interface ToastItem {
@@ -148,56 +80,62 @@ interface ToastItem {
   onAction?: () => void;
 }
 
-function playTwoToneChime() {
-  try {
-    const AudioCtx =
-      window.AudioContext || (window as any).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const now = ctx.currentTime;
-
-    const osc1 = ctx.createOscillator();
-    const gain1 = ctx.createGain();
-    osc1.type = "sine";
-    osc1.frequency.setValueAtTime(587.33, now);
-    gain1.gain.setValueAtTime(0.08, now);
-    gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-    osc1.connect(gain1);
-    gain1.connect(ctx.destination);
-    osc1.start(now);
-    osc1.stop(now + 0.24);
-
-    const osc2 = ctx.createOscillator();
-    const gain2 = ctx.createGain();
-    osc2.type = "sine";
-    osc2.frequency.setValueAtTime(880, now + 0.14);
-    gain2.gain.setValueAtTime(0.09, now + 0.14);
-    gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
-    osc2.connect(gain2);
-    gain2.connect(ctx.destination);
-    osc2.start(now + 0.14);
-    osc2.stop(now + 0.52);
-  } catch {
-    // ignore browser autoplay restriction
+function parseIcsEvents(icsText: string): {
+  title: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+}[] {
+  const results: {
+    title: string;
+    date: string;
+    startTime: string;
+    endTime: string;
+  }[] = [];
+  const blocks = icsText.split("BEGIN:VEVENT").slice(1);
+  for (const raw of blocks) {
+    const endIdx = raw.indexOf("END:VEVENT");
+    const body = endIdx >= 0 ? raw.slice(0, endIdx) : raw;
+    const sumMatch = body.match(/^SUMMARY[^:]*:(.*)$/m);
+    const dtStartMatch = body.match(/^DTSTART[^:]*:(\d{8}T\d{4,6})/m);
+    const dtEndMatch = body.match(/^DTEND[^:]*:(\d{8}T\d{4,6})/m);
+    if (!dtStartMatch) continue;
+    const s = dtStartMatch[1];
+    const e = dtEndMatch ? dtEndMatch[1] : s;
+    const date = `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`;
+    const startTime = `${s.slice(9, 11)}:${s.slice(11, 13)}`;
+    const endTime =
+      e !== s
+        ? `${e.slice(9, 11)}:${e.slice(11, 13)}`
+        : `${pad2(Math.min(23, Number(s.slice(9, 11)) + 1))}:${s.slice(11, 13)}`;
+    results.push({
+      title: (sumMatch?.[1] || "Imported Event").trim(),
+      date,
+      startTime,
+      endTime,
+    });
   }
+  return results;
 }
 
 export function App() {
   const nowInit = new Date();
 
-  // Preferences & Layout State
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>("calendar");
-  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+  // Core Workspace Layout State (3-pane Notion Calendar + Right AI Copilot + Dedicated Algorithm Lab)
+  const [mode, setMode] = useState<WorkspaceMode>("schedule");
+  const [leftCollapsed, setLeftCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem("sidebarCollapsed") === "true";
     } catch {
       return false;
     }
   });
+  const [rightOpen, setRightOpen] = useState<boolean>(true);
   const [theme, setTheme] = useState<"light" | "dark">(() => {
     try {
-      const saved = localStorage.getItem("appa_theme_v12");
-      return saved === "light" ? "light" : "dark";
+      return localStorage.getItem("appa_theme_v13") === "light"
+        ? "light"
+        : "dark";
     } catch {
       return "dark";
     }
@@ -209,19 +147,8 @@ export function App() {
       return "en";
     }
   });
-  const [fontScale, setFontScale] = useState<number>(() => {
-    try {
-      return Number(localStorage.getItem("appa_font_scale_v11")) || 1;
-    } catch {
-      return 1;
-    }
-  });
-  const [slotZoomPx, setSlotZoomPx] = useState<number>(28);
-  const [weeklyGoalHours, setWeeklyGoalHours] = useState<number>(15.0);
-  const [leadMinutes, setLeadMinutes] = useState<number>(10);
-  const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
 
-  // Calendar Period & Data State
+  // Calendar State
   const [viewType, setViewType] = useState<CalendarViewType>("timeGridWeek");
   const [weekStart, setWeekStart] = useState<string>(() =>
     getMondayIso(nowInit)
@@ -233,27 +160,28 @@ export function App() {
     year: nowInit.getFullYear(),
     month: nowInit.getMonth() + 1,
   });
+  const [slotZoomPx, setSlotZoomPx] = useState<number>(26);
   const [weekData, setWeekData] = useState<WeekScheduleData | null>(null);
   const [monthData, setMonthData] = useState<any | null>(null);
   const [pinnedIds, setPinnedIds] = useState<Set<string>>(new Set());
   const [completedIds, setCompletedIds] = useState<Set<string>>(new Set());
   const [hiddenFixedCount, setHiddenFixedCount] = useState<number>(0);
 
-  // Greedy vs. Anti-Greedy Comparison State
-  const [compareGreedyOpen, setCompareGreedyOpen] = useState<boolean>(false);
+  // Greedy vs Anti-Greedy Comparison State
+  const [showGreedyGhost, setShowGreedyGhost] = useState<boolean>(false);
   const [greedyData, setGreedyData] =
     useState<GreedyComparisonResponse | null>(null);
   const [greedyLoading, setGreedyLoading] = useState<boolean>(false);
   const [seedingDemo, setSeedingDemo] = useState<boolean>(false);
 
-  // Chat & NLU Workflow State
-  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([
+  // Copilot Chat State
+  const [messages, setMessages] = useState<ChatMessage[]>([
     {
-      id: "INIT",
+      id: "WELCOME",
       role: "assistant",
-      badge: "READY",
+      badge: "COPILOT",
       tone: "ok",
-      text: "Ready to plan your week. Ask me to schedule exam prep, daily habits, or toggle 'Compare: Greedy vs. Anti-Greedy' to inspect solver pacing.",
+      text: "Describe your study tasks or personal habits in English or Vietnamese—or click 'Seed 4-Course Demo' below to watch the Anti-Greedy + DAG solver space a 14-hour exam week.",
       timestamp: Date.now(),
     },
   ]);
@@ -262,36 +190,24 @@ export function App() {
   const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
   const [activeProposalId, setActiveProposalId] = useState<string | null>(null);
 
-  // Task Pool, Feeds, Notes, Notifications, Toasts
-  const [taskPool, setTaskPool] = useState<TaskPoolItem[]>(DEFAULT_POOL);
+  // Backlog & Visibility Layers
+  const [taskPool, setTaskPool] = useState<TaskPoolItem[]>(DEFAULT_BACKLOG);
   const [feedVisibility, setFeedVisibility] = useState<FeedVisibility>({
     fixed: true,
     study: true,
     coding: true,
     personal: true,
   });
-  const [notes, setNotes] = useState<NotePage[]>(DEFAULT_NOTES);
-  const [activeNoteId, setActiveNoteId] = useState<string>(DEFAULT_NOTES[0].id);
-  const [notifications, setNotifications] = useState<NotificationItem[]>([
-    {
-      id: "N_INIT",
-      title: "Workspace Ready · 0 Conflicts",
-      detail: "Anti-Greedy + DAG solver connected to SQLite store",
-      timestamp: Date.now(),
-      read: false,
-    },
-  ]);
-  const [toasts, setToasts] = useState<ToastItem[]>([]);
 
-  // Block Busy Time Modal State
+  // Block Busy Time Modal
   const [busyModalOpen, setBusyModalOpen] = useState<boolean>(false);
   const [busyTitle, setBusyTitle] = useState("Personal Appointment");
   const [busyDate, setBusyDate] = useState(toLocalDateIso());
   const [busyStart, setBusyStart] = useState("14:00");
   const [busyEnd, setBusyEnd] = useState("16:00");
 
-  // PiP Focus Timer State
-  const [focus, setFocus] = useState<FocusHudState>({
+  // Dynamic Island Focus Timer
+  const [focus, setFocus] = useState<FocusTimerState>({
     active: false,
     running: false,
     taskTitle: "Study Session",
@@ -299,16 +215,15 @@ export function App() {
     remainingSeconds: 1500,
   });
 
-  // Undo / Redo Stacks (max 30 snapshots)
+  // Undo / Redo & Toasts
   const [undoStack, setUndoStack] = useState<HistorySnapshot[]>([]);
   const [redoStack, setRedoStack] = useState<HistorySnapshot[]>([]);
-  const lastNoteSnapRef = useRef<number>(0);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
 
-  // Apply Theme, Language, Font Scale, and Sidebar Persistence
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
     try {
-      localStorage.setItem("appa_theme_v12", theme);
+      localStorage.setItem("appa_theme_v13", theme);
     } catch {
       // ignore
     }
@@ -324,37 +239,20 @@ export function App() {
   }, [language]);
 
   useEffect(() => {
-    document.documentElement.style.setProperty(
-      "--font-scale",
-      String(fontScale)
-    );
-    try {
-      localStorage.setItem("appa_font_scale_v11", String(fontScale));
-    } catch {
-      // ignore
-    }
-  }, [fontScale]);
-
-  useEffect(() => {
     try {
       localStorage.setItem(
         "sidebarCollapsed",
-        sidebarCollapsed ? "true" : "false"
+        leftCollapsed ? "true" : "false"
       );
     } catch {
       // ignore
     }
-  }, [sidebarCollapsed]);
+  }, [leftCollapsed]);
 
   const showToast = useCallback(
     (
       message: string,
-      opts?: {
-        detail?: string;
-        log?: boolean;
-        actionLabel?: string;
-        onAction?: () => void;
-      }
+      opts?: { actionLabel?: string; onAction?: () => void }
     ) => {
       const id = `T_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
       setToasts((prev) => [
@@ -366,28 +264,13 @@ export function App() {
           onAction: opts?.onAction,
         },
       ]);
-      if (opts?.log !== false) {
-        setNotifications((prev) =>
-          [
-            {
-              id: `N_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
-              title: message,
-              detail: opts?.detail,
-              timestamp: Date.now(),
-              read: false,
-            },
-            ...prev,
-          ].slice(0, 35)
-        );
-      }
       setTimeout(() => {
         setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, 4600);
+      }, 4500);
     },
     []
   );
 
-  // Load Week / Month / Greedy Comparison Data
   const refreshSchedule = useCallback(
     async (targetWeek = weekStart) => {
       try {
@@ -400,72 +283,53 @@ export function App() {
           );
           setMonthData(mData);
         }
-        if (compareGreedyOpen || activeTab === "stats") {
-          setGreedyLoading(true);
-          const gData = await api.compareGreedy(targetWeek);
-          setGreedyData(gData);
-          setGreedyLoading(false);
-        }
+        setGreedyLoading(true);
+        const gData = await api.compareGreedy(targetWeek);
+        setGreedyData(gData);
+        setGreedyLoading(false);
       } catch (err: any) {
         setGreedyLoading(false);
-        showToast(err.message || "Could not load schedule", { log: false });
+        showToast(err.message || "Could not load schedule");
       }
     },
-    [weekStart, viewType, monthCursor, compareGreedyOpen, activeTab, showToast]
+    [weekStart, viewType, monthCursor, showToast]
   );
 
   useEffect(() => {
     refreshSchedule(weekStart);
   }, [refreshSchedule, weekStart]);
 
-  // Initial sync of Notes from backend
-  useEffect(() => {
-    api
-      .getNotes()
-      .then((res) => {
-        if (Array.isArray(res.notes) && res.notes.length > 0) {
-          setNotes(res.notes);
-          setActiveNoteId(res.notes[0].id);
-        }
-      })
-      .catch(() => null);
-  }, []);
-
-  // PiP Focus Timer Interval
+  // Focus timer countdown
   useEffect(() => {
     if (!focus.active || !focus.running) return;
     const id = setInterval(() => {
       setFocus((prev) => {
         if (prev.remainingSeconds <= 1) {
-          if (soundEnabled) playTwoToneChime();
-          showToast(`Focus session completed: ${prev.taskTitle}`);
+          showToast(`Focus completed: ${prev.taskTitle}`);
           return { ...prev, running: false, remainingSeconds: 0 };
         }
         return { ...prev, remainingSeconds: prev.remainingSeconds - 1 };
       });
     }, 1000);
     return () => clearInterval(id);
-  }, [focus.active, focus.running, soundEnabled, showToast]);
+  }, [focus.active, focus.running, showToast]);
 
-  // Snapshot helpers for Global Undo / Redo
+  // Undo / Redo Snapshot Management
   const captureSnapshot = useCallback(
-    (label: string, kind: "schedule" | "notes" = "schedule"): HistorySnapshot => ({
-      kind,
+    (label: string): HistorySnapshot => ({
       label,
       blocks: (weekData?.blocks || []).map((b) => ({ ...b })),
       busy_slots: (weekData?.busy_slots || []).map((s) => ({ ...s })),
       pinned_ids: Array.from(pinnedIds),
       completed_ids: Array.from(completedIds),
       task_pool: taskPool.map((t) => ({ ...t })),
-      notes: JSON.parse(JSON.stringify(notes)),
     }),
-    [weekData, pinnedIds, completedIds, taskPool, notes]
+    [weekData, pinnedIds, completedIds, taskPool]
   );
 
   const pushUndo = useCallback(
-    (label: string, kind: "schedule" | "notes" = "schedule") => {
-      const snap = captureSnapshot(label, kind);
-      setUndoStack((prev) => [...prev.slice(-29), snap]);
+    (label: string) => {
+      setUndoStack((prev) => [...prev.slice(-29), captureSnapshot(label)]);
       setRedoStack([]);
     },
     [captureSnapshot]
@@ -473,20 +337,16 @@ export function App() {
 
   const applySnapshot = useCallback(
     async (snap: HistorySnapshot) => {
-      setNotes(snap.notes);
-      api.saveNotes(snap.notes).catch(() => null);
-      if (snap.kind === "schedule") {
-        await api.restoreSnapshot({
-          blocks: snap.blocks,
-          busy_slots: snap.busy_slots,
-          pinned_block_ids: snap.pinned_ids,
-          completed_block_ids: snap.completed_ids,
-        });
-        setPinnedIds(new Set(snap.pinned_ids));
-        setCompletedIds(new Set(snap.completed_ids));
-        setTaskPool(snap.task_pool);
-        await refreshSchedule(weekStart);
-      }
+      await api.restoreSnapshot({
+        blocks: snap.blocks,
+        busy_slots: snap.busy_slots,
+        pinned_block_ids: snap.pinned_ids,
+        completed_block_ids: snap.completed_ids,
+      });
+      setPinnedIds(new Set(snap.pinned_ids));
+      setCompletedIds(new Set(snap.completed_ids));
+      setTaskPool(snap.task_pool);
+      await refreshSchedule(weekStart);
     },
     [refreshSchedule, weekStart]
   );
@@ -494,41 +354,46 @@ export function App() {
   const handleUndo = useCallback(async () => {
     if (undoStack.length === 0) return;
     const target = undoStack[undoStack.length - 1];
-    const current = captureSnapshot(target.label, target.kind);
+    const current = captureSnapshot(target.label);
     setUndoStack((prev) => prev.slice(0, -1));
     setRedoStack((prev) => [...prev.slice(-29), current]);
     await applySnapshot(target);
-    showToast(`Undid: ${target.label}`, { log: false });
+    showToast(`Undid: ${target.label}`);
   }, [undoStack, captureSnapshot, applySnapshot, showToast]);
 
   const handleRedo = useCallback(async () => {
     if (redoStack.length === 0) return;
     const target = redoStack[redoStack.length - 1];
-    const current = captureSnapshot(target.label, target.kind);
+    const current = captureSnapshot(target.label);
     setRedoStack((prev) => prev.slice(0, -1));
     setUndoStack((prev) => [...prev.slice(-29), current]);
     await applySnapshot(target);
-    showToast(`Redid: ${target.label}`, { log: false });
+    showToast(`Redid: ${target.label}`);
   }, [redoStack, captureSnapshot, applySnapshot, showToast]);
 
-  // Global Keyboard Shortcuts: Ctrl+\ Sidebar, Ctrl+Z Undo, Ctrl+Y Redo, W/M/A Views
+  // Global Shortcuts: Ctrl+\ Left Navigator, Ctrl+J Right Copilot, Ctrl+Z Undo, Ctrl+Y Redo, W/M/A Views
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
+    const onKey = (e: KeyboardEvent) => {
       const tag = (document.activeElement?.tagName || "").toUpperCase();
       const inInput =
         tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
 
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === "\\") {
         e.preventDefault();
-        if (activeTab !== "calendar") {
-          setActiveTab("calendar");
-          setSidebarCollapsed(false);
-        } else {
-          setSidebarCollapsed((v) => !v);
-        }
+        setMode("schedule");
+        setLeftCollapsed((v) => !v);
         return;
       }
-
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        !e.altKey &&
+        (e.key === "j" || e.key === "J")
+      ) {
+        e.preventDefault();
+        setMode("schedule");
+        setRightOpen((v) => !v);
+        return;
+      }
       if (!inInput && (e.ctrlKey || e.metaKey) && !e.altKey) {
         if ((e.key === "z" || e.key === "Z") && !e.shiftKey) {
           e.preventDefault();
@@ -545,13 +410,12 @@ export function App() {
           return;
         }
       }
-
       if (
         !inInput &&
         !e.ctrlKey &&
         !e.metaKey &&
         !e.altKey &&
-        activeTab === "calendar"
+        mode === "schedule"
       ) {
         if (e.key === "w" || e.key === "W") {
           e.preventDefault();
@@ -565,16 +429,54 @@ export function App() {
         }
       }
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeTab, handleUndo, handleRedo]);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mode, handleUndo, handleRedo]);
 
-  // Handle OrchestratorResponse from AI Chat / Clarification / Overload / Approval
+  // Build Visible 4-Stage Pipeline Trace from OrchestratorResponse
+  const buildPipelineTrace = (resp: any): PipelineStepInfo[] => {
+    const steps: PipelineStepInfo[] = [
+      {
+        stage: "Guardrail",
+        detail: "Safety & prompt-injection check passed",
+        status: "done",
+      },
+    ];
+    if (resp.parser_used && resp.parser_used !== "none") {
+      steps.push({
+        stage: resp.parser_used === "llm" ? "Gemini NLU" : "Hybrid NLU",
+        detail: `Parser: ${resp.parser_used}`,
+        status: "done",
+      });
+    }
+    if (resp.route === "RETRIEVE_TEMPLATE_AND_SCHEDULE") {
+      steps.push({
+        stage: "Template Match",
+        detail: "Historical duration matched",
+        status: "done",
+      });
+    }
+    if (resp.status === "OK") {
+      steps.push(
+        {
+          stage: "Kahn's DAG",
+          detail: "Topological order & cycle check",
+          status: "done",
+        },
+        {
+          stage: "Anti-Greedy",
+          detail: "Multi-day pacing + 15m recovery buffer",
+          status: "done",
+        }
+      );
+    }
+    return steps;
+  };
+
   const handleOrchestratorResponse = useCallback(
     async (resp: any) => {
       setActiveDraftId(resp.draft_id || null);
       setActiveProposalId(resp.proposal_id || null);
-
       const blocks: ScheduledBlockItem[] =
         resp.schedule_result?.scheduled_blocks || [];
 
@@ -582,10 +484,8 @@ export function App() {
         setCalloutResponse(null);
         let nextWeek = weekStart;
         if (blocks.length > 0) {
-          const earliestIso = [...blocks]
-            .map((b) => b.start_time)
-            .sort()[0];
-          const mon = getMondayIso(new Date(earliestIso));
+          const firstIso = [...blocks].map((b) => b.start_time).sort()[0];
+          const mon = getMondayIso(new Date(firstIso));
           if (mon !== weekStart) {
             nextWeek = mon;
             setWeekStart(mon);
@@ -594,10 +494,10 @@ export function App() {
         const isCommitment =
           blocks.length > 0 &&
           blocks.every((b) => b.entry_type === "personal_commitment");
-        const slotSummary =
+        const slotList =
           blocks.length > 0
             ? ` → ${blocks
-                .slice(0, 4)
+                .slice(0, 3)
                 .map(
                   (b) =>
                     `${b.start_time.slice(5, 10)} ${formatTimeRange(
@@ -605,16 +505,21 @@ export function App() {
                       b.end_time
                     )}`
                 )
-                .join("; ")}${blocks.length > 4 ? ` (+${blocks.length - 4} more)` : ""}`
+                .join(", ")}${
+                blocks.length > 3 ? ` (+${blocks.length - 3} more)` : ""
+              }`
             : "";
-        setChatMessages((prev) => [
+
+        setMessages((prev) => [
           ...prev,
           {
-            id: `M_${Date.now()}`,
+            id: `A_${Date.now()}`,
             role: "assistant",
             tone: isCommitment ? "commitment" : "ok",
             badge: isCommitment ? "COMMITMENT" : "SCHEDULED",
-            text: `${resp.message || "Schedule updated."}${slotSummary}`,
+            text: `${resp.message || "Schedule updated."}${slotList}`,
+            blocksCreated: blocks.length,
+            pipeline: buildPipelineTrace(resp),
             timestamp: Date.now(),
           },
         ]);
@@ -625,14 +530,22 @@ export function App() {
 
       if (resp.status === "QUERY_RESULT") {
         setCalloutResponse(null);
-        setChatMessages((prev) => [
+        setMessages((prev) => [
           ...prev,
           {
-            id: `M_${Date.now()}`,
+            id: `A_${Date.now()}`,
             role: "assistant",
             tone: "ok",
-            badge: "QUERY",
-            text: resp.message || "Here is your schedule summary.",
+            badge: "SCHEDULE QUERY",
+            text: resp.message || "Here is your schedule overview.",
+            pipeline: [
+              { stage: "Guardrail", detail: "Passed", status: "done" },
+              {
+                stage: "SQLite Query",
+                detail: "Direct database read (0 LLM latency)",
+                status: "done",
+              },
+            ],
             timestamp: Date.now(),
           },
         ]);
@@ -640,14 +553,14 @@ export function App() {
       }
 
       setCalloutResponse(resp);
-      setChatMessages((prev) => [
+      setMessages((prev) => [
         ...prev,
         {
-          id: `M_${Date.now()}`,
+          id: `A_${Date.now()}`,
           role: "assistant",
           tone: resp.status === "REJECTED" ? "error" : "warn",
           badge: resp.status,
-          text: resp.message || "Additional input required.",
+          text: resp.message || "Action needed below.",
           timestamp: Date.now(),
         },
       ]);
@@ -656,29 +569,24 @@ export function App() {
   );
 
   const handleSendPrompt = async (text: string, draftId?: string | null) => {
-    pushUndo(`AI Schedule '${text.slice(0, 20)}'`);
-    setChatMessages((prev) => [
+    pushUndo(`AI Schedule '${text.slice(0, 18)}'`);
+    setMessages((prev) => [
       ...prev,
-      {
-        id: `U_${Date.now()}`,
-        role: "user",
-        text,
-        timestamp: Date.now(),
-      },
+      { id: `U_${Date.now()}`, role: "user", text, timestamp: Date.now() },
     ]);
     setIsThinking(true);
     try {
       const resp = await api.submitPrompt(text, language, draftId);
       await handleOrchestratorResponse(resp);
     } catch (err: any) {
-      setChatMessages((prev) => [
+      setMessages((prev) => [
         ...prev,
         {
-          id: `E_${Date.now()}`,
+          id: `ERR_${Date.now()}`,
           role: "assistant",
           tone: "error",
           badge: "ERROR",
-          text: err.message || "Could not process schedule prompt.",
+          text: err.message || "Request failed.",
           timestamp: Date.now(),
         },
       ]);
@@ -687,28 +595,39 @@ export function App() {
     }
   };
 
-  // Seed 4-Course Anti-Greedy Exam Week Demo
-  const handleSeedGreedyDemo = async () => {
-    pushUndo("Load 4-Course Exam Week Demo");
+  const handleSeedDemoWeek = async () => {
+    pushUndo("Seed 4-Course Exam Week");
     setSeedingDemo(true);
     try {
       const res = await api.seedAntiGreedyDemo(weekStart);
-      setCompareGreedyOpen(true);
+      setShowGreedyGhost(true);
       await refreshSchedule(weekStart);
-      const gData = await api.compareGreedy(weekStart);
-      setGreedyData(gData);
-      showToast(
-        res.message ||
-          "Loaded 4-course exam week with Anti-Greedy spacing & DAG order"
-      );
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `SEED_${Date.now()}`,
+          role: "assistant",
+          tone: "ok",
+          badge: "ANTI-GREEDY DEMO",
+          text: `${res.message}. Dashed orange [GREEDY] ghost blocks are now overlaid on your timetable so you can compare Naive cramming vs. Anti-Greedy spacing.`,
+          blocksCreated: res.blocks_count,
+          pipeline: [
+            { stage: "4 Courses (14h)", detail: "Demo workload", status: "done" },
+            { stage: "Kahn's DAG", detail: "DSA -> Networks Lab", status: "done" },
+            { stage: "Max-Heap P(t)", detail: "ADR-003 formula", status: "done" },
+            { stage: "Anti-Greedy", detail: "-50% daily variance", status: "done" },
+          ],
+          timestamp: Date.now(),
+        },
+      ]);
+      showToast("Seeded 4-course exam week & activated Greedy Ghost diff");
     } catch (err: any) {
-      showToast(err.message || "Could not seed demo week", { log: false });
+      showToast(err.message || "Could not seed demo week");
     } finally {
       setSeedingDemo(false);
     }
   };
 
-  // Export .ics
   const handleExportIcs = () => {
     const blocks = weekData?.blocks || [];
     const lines = [
@@ -717,13 +636,11 @@ export function App() {
       "PRODID:-//Academic Personal Productivity Assistant//EN",
     ];
     for (const b of blocks) {
-      const dtStart = b.start_time.replace(/[-:]/g, "").slice(0, 15);
-      const dtEnd = b.end_time.replace(/[-:]/g, "").slice(0, 15);
       lines.push(
         "BEGIN:VEVENT",
         `UID:${b.block_id}@academic-productivity-assistant.local`,
-        `DTSTART:${dtStart}`,
-        `DTEND:${dtEnd}`,
+        `DTSTART:${b.start_time.replace(/[-:]/g, "").slice(0, 15)}`,
+        `DTEND:${b.end_time.replace(/[-:]/g, "").slice(0, 15)}`,
         `SUMMARY:${b.title}`,
         "END:VEVENT"
       );
@@ -738,24 +655,48 @@ export function App() {
     a.download = "academic_schedule.ics";
     a.click();
     URL.revokeObjectURL(url);
-    showToast(`Exported academic_schedule.ics (${blocks.length} sessions)`);
+    showToast(`Exported ${blocks.length} session(s) to academic_schedule.ics`);
+  };
+
+  const handleImportIcs = async (file: File) => {
+    try {
+      const text = await file.text();
+      const parsed = parseIcsEvents(text).slice(0, 25);
+      if (parsed.length === 0) {
+        showToast("No VEVENT entries found in .ics file");
+        return;
+      }
+      pushUndo(`Import ${file.name}`);
+      for (const ev of parsed) {
+        await api.blockBusyTime({
+          title: ev.title,
+          date: ev.date,
+          start_time: ev.startTime,
+          end_time: ev.endTime,
+        });
+      }
+      const firstMon = getMondayIso(new Date(parsed[0].date + "T00:00:00"));
+      setWeekStart(firstMon);
+      await refreshSchedule(firstMon);
+      showToast(`Imported ${parsed.length} event(s) from ${file.name}`);
+    } catch (err: any) {
+      showToast(err.message || "Failed to import .ics file");
+    }
   };
 
   return (
-    <TooltipProvider delayDuration={180}>
+    <TooltipProvider delayDuration={160}>
       <div className="flex min-h-screen flex-col bg-background text-foreground">
-        {/* Global Top Header Bar */}
+        {/* Slim 48px Global Top Bar */}
         <TopHeaderBar
-          activeTab={activeTab}
-          onSelectTab={setActiveTab}
-          sidebarCollapsed={sidebarCollapsed}
-          onToggleSidebar={() => {
-            if (activeTab !== "calendar") {
-              setActiveTab("calendar");
-              setSidebarCollapsed(false);
-            } else {
-              setSidebarCollapsed((v) => !v);
-            }
+          mode={mode}
+          onSelectMode={setMode}
+          leftCollapsed={leftCollapsed}
+          onToggleLeft={() => setLeftCollapsed((v) => !v)}
+          rightOpen={rightOpen}
+          onToggleRight={() => {
+            if (mode !== "schedule") setMode("schedule");
+            setRightOpen((v) => !v);
           }}
           canUndo={undoStack.length > 0}
           canRedo={redoStack.length > 0}
@@ -768,441 +709,351 @@ export function App() {
             setTheme((t) => (t === "dark" ? "light" : "dark"))
           }
           language={language}
+          onToggleLanguage={() =>
+            setLanguage((l) => (l === "en" ? "vi" : "en"))
+          }
           onOpenBusyModal={() => setBusyModalOpen(true)}
           onExportIcs={handleExportIcs}
-          notifications={notifications}
-          onMarkAllNotificationsRead={() =>
-            setNotifications((prev) => prev.map((n) => ({ ...n, read: true })))
+          onImportIcsFile={handleImportIcs}
+          focus={focus}
+          onTogglePauseFocus={() =>
+            setFocus((f) => ({ ...f, running: !f.running }))
           }
-          onClearNotifications={() => setNotifications([])}
-          leadMinutes={leadMinutes}
-          onChangeLeadMinutes={setLeadMinutes}
-          soundEnabled={soundEnabled}
-          onChangeSoundEnabled={setSoundEnabled}
-          onTestAlert={() => {
-            playTwoToneChime();
-            showToast(`Reminder test: session starts in ${leadMinutes} mins`);
-          }}
+          onStopFocus={() =>
+            setFocus((f) => ({ ...f, active: false, running: false }))
+          }
         />
 
-        {/* Workspace Switcher Content */}
-        <AnimatePresence mode="wait">
-          {activeTab === "calendar" && (
-            <motion.div
-              key="ws-calendar"
-              initial={{ opacity: 0, y: 4 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.16 }}
-              className="flex flex-1 items-stretch overflow-x-hidden"
-            >
-              <LeftCommandSidebar
-                collapsed={sidebarCollapsed}
-                onCollapse={() => setSidebarCollapsed(true)}
-                language={language}
-                chatMessages={chatMessages}
-                isThinking={isThinking}
-                onSendPrompt={(txt) => handleSendPrompt(txt, null)}
-                onClearChat={() => {
-                  setCalloutResponse(null);
-                  setChatMessages([
-                    {
-                      id: `CLR_${Date.now()}`,
-                      role: "assistant",
-                      badge: "READY",
-                      tone: "ok",
-                      text: "Conversation cleared. Ready for your next task or schedule query.",
-                      timestamp: Date.now(),
-                    },
-                  ]);
-                }}
-                calloutResponse={calloutResponse}
-                onDismissCallout={() => {
-                  api.cancelClarification(activeDraftId).catch(() => null);
-                  setActiveDraftId(null);
-                  setCalloutResponse(null);
-                }}
-                onReplyClarification={(reply) =>
-                  handleSendPrompt(reply, activeDraftId)
-                }
-                onApproveProposal={async () => {
-                  if (!activeProposalId) return;
-                  const resp = await api.approveProposal(activeProposalId);
-                  await handleOrchestratorResponse(resp);
-                }}
-                onRejectProposal={async () => {
-                  if (activeProposalId) {
-                    await api
-                      .rejectProposal(activeProposalId)
-                      .catch(() => null);
-                  }
-                  setActiveProposalId(null);
-                  setCalloutResponse(null);
-                }}
-                onResolveOverload={async (action) => {
-                  const resp = await api.resolveOverload(
-                    action,
-                    activeProposalId
-                  );
-                  await handleOrchestratorResponse(resp);
-                }}
-                onSubmitManualTask={async (payload) => {
-                  const fallbackDl = `${addDaysIso(
-                    toLocalDateIso(),
-                    1
-                  )}T21:00`;
-                  const resp = await api.submitManualTask({
-                    ...payload,
-                    deadline: payload.deadline || fallbackDl,
-                  });
-                  await handleOrchestratorResponse(resp);
-                }}
-                taskPool={taskPool}
-                onAddPoolTask={(title, minutes) => {
-                  pushUndo(`Add '${title}' to Inbox`);
-                  setTaskPool((prev) => [
-                    {
-                      id: `POOL_${Date.now()}`,
-                      title,
-                      minutes,
-                      importance: 3,
-                    },
-                    ...prev,
-                  ]);
-                  showToast(`Added '${title}' to Task Pool`);
-                }}
-                onQuickSchedulePoolTask={async (item) => {
-                  pushUndo(`Schedule '${item.title}'`);
-                  const resp = await api.createBlock({
-                    title: item.title,
-                    date: toLocalDateIso(),
-                    start_time: "auto",
-                    auto_slot: true,
-                    duration_minutes: item.minutes,
-                    importance: item.importance,
-                  });
-                  if (resp.status === "OK") {
-                    setTaskPool((prev) => prev.filter((p) => p.id !== item.id));
-                    await refreshSchedule(weekStart);
-                    showToast(`Auto-scheduled '${item.title}'`);
-                  }
-                }}
-                onRemovePoolTask={(id) =>
-                  setTaskPool((prev) => prev.filter((p) => p.id !== id))
-                }
-                feedVisibility={feedVisibility}
-                onToggleFeed={(key, checked) =>
-                  setFeedVisibility((prev) => ({ ...prev, [key]: checked }))
-                }
-              />
-
-              <CalendarWorkspace
-                language={language}
-                weekStart={weekStart}
-                monthCursor={monthCursor}
-                viewType={viewType}
-                onChangeViewType={async (v) => {
-                  setViewType(v);
-                  if (v === "dayGridMonth") {
-                    const m = await api.getMonthSchedule(
-                      monthCursor.year,
-                      monthCursor.month
-                    );
-                    setMonthData(m);
-                  }
-                }}
-                onNavigatePeriod={async (dir) => {
-                  if (dir === "today") {
-                    const today = new Date();
-                    const mon = getMondayIso(today);
-                    setWeekStart(mon);
-                    setMonthCursor({
-                      year: today.getFullYear(),
-                      month: today.getMonth() + 1,
-                    });
-                    if (viewType === "dayGridMonth") {
-                      const m = await api.getMonthSchedule(
-                        today.getFullYear(),
-                        today.getMonth() + 1
-                      );
-                      setMonthData(m);
-                    }
-                    return;
-                  }
-                  const step = dir === "next" ? 1 : -1;
-                  if (viewType === "dayGridMonth") {
-                    let { year, month } = monthCursor;
-                    month += step;
-                    if (month > 12) {
-                      month = 1;
-                      year += 1;
-                    } else if (month < 1) {
-                      month = 12;
-                      year -= 1;
-                    }
-                    setMonthCursor({ year, month });
-                    const m = await api.getMonthSchedule(year, month);
-                    setMonthData(m);
-                  } else {
-                    setWeekStart((w) => addDaysIso(w, step * 7));
-                  }
-                }}
-                onJumpToWeekOfDate={(dateIso) => {
-                  setWeekStart(getMondayIso(new Date(dateIso + "T00:00:00")));
+        {/* Main Workspace Body */}
+        {mode === "schedule" ? (
+          <div className="flex flex-1 items-stretch overflow-hidden">
+            {/* Pane 1: Calm Notion-Calendar Mini Month + Backlog + Layers */}
+            <LeftNavigatorRail
+              collapsed={leftCollapsed}
+              language={language}
+              weekStart={weekStart}
+              onSelectDate={(dateIso) => {
+                const dt = new Date(dateIso + "T00:00:00");
+                setWeekStart(getMondayIso(dt));
+                setMonthCursor({
+                  year: dt.getFullYear(),
+                  month: dt.getMonth() + 1,
+                });
+                if (viewType === "dayGridMonth") {
                   setViewType("timeGridWeek");
-                }}
-                weekData={weekData}
-                monthData={monthData}
-                feedVisibility={feedVisibility}
-                pinnedIds={pinnedIds}
-                completedIds={completedIds}
-                hiddenFixedCount={hiddenFixedCount}
-                slotZoomPx={slotZoomPx}
-                onAdjustZoom={(delta) =>
-                  setSlotZoomPx((z) => Math.max(20, Math.min(48, z + delta)))
                 }
-                onOpenStatsTab={() => setActiveTab("stats")}
-                compareGreedyOpen={compareGreedyOpen}
-                onToggleCompareGreedy={async () => {
-                  const next = !compareGreedyOpen;
-                  setCompareGreedyOpen(next);
-                  if (next) {
-                    setGreedyLoading(true);
-                    const g = await api
-                      .compareGreedy(weekStart)
-                      .catch(() => null);
-                    if (g) setGreedyData(g);
-                    setGreedyLoading(false);
-                  }
-                }}
-                greedyData={greedyData}
-                greedyLoading={greedyLoading}
-                onSeedGreedyDemo={handleSeedGreedyDemo}
-                seedingDemo={seedingDemo}
-                onCreateBlock={async (payload) => {
-                  pushUndo(`Create '${payload.title}'`);
-                  await api.createBlock({
-                    title: payload.title,
-                    date: payload.date,
-                    start_time: payload.start_time,
-                    auto_slot: payload.start_time === "auto",
-                    duration_minutes: payload.duration_minutes,
-                    importance: payload.importance,
-                    recurrence_rule: payload.recurrence_rule,
-                    allow_overlap: true,
+              }}
+              scheduledBlocks={weekData?.blocks || []}
+              taskPool={taskPool}
+              onAddPoolTask={(title, minutes) => {
+                pushUndo(`Add '${title}' to Backlog`);
+                setTaskPool((prev) => [
+                  { id: `POOL_${Date.now()}`, title, minutes, importance: 3 },
+                  ...prev,
+                ]);
+                showToast(`Added '${title}' to Backlog`);
+              }}
+              onQuickSchedulePoolTask={async (item) => {
+                pushUndo(`Auto-fit '${item.title}'`);
+                const resp = await api.createBlock({
+                  title: item.title,
+                  date: toLocalDateIso(),
+                  start_time: "auto",
+                  auto_slot: true,
+                  duration_minutes: item.minutes,
+                  importance: item.importance,
+                });
+                if (resp.status === "OK") {
+                  setTaskPool((prev) => prev.filter((p) => p.id !== item.id));
+                  await refreshSchedule(weekStart);
+                  showToast(`Scheduled '${item.title}'`);
+                }
+              }}
+              onRemovePoolTask={(id) =>
+                setTaskPool((prev) => prev.filter((p) => p.id !== id))
+              }
+              feedVisibility={feedVisibility}
+              onToggleFeed={(k, v) =>
+                setFeedVisibility((prev) => ({ ...prev, [k]: v }))
+              }
+              showGreedyGhost={showGreedyGhost}
+              onToggleGreedyGhost={setShowGreedyGhost}
+            />
+
+            {/* Pane 2: Full-Height Flush FullCalendar Center Stage */}
+            <CalendarStage
+              language={language}
+              weekStart={weekStart}
+              monthCursor={monthCursor}
+              viewType={viewType}
+              onChangeViewType={async (v) => {
+                setViewType(v);
+                if (v === "dayGridMonth") {
+                  const m = await api.getMonthSchedule(
+                    monthCursor.year,
+                    monthCursor.month
+                  );
+                  setMonthData(m);
+                }
+              }}
+              onNavigatePeriod={async (dir) => {
+                if (dir === "today") {
+                  const today = new Date();
+                  setWeekStart(getMondayIso(today));
+                  setMonthCursor({
+                    year: today.getFullYear(),
+                    month: today.getMonth() + 1,
                   });
-                  if (payload.poolIdToRemove) {
-                    setTaskPool((prev) =>
-                      prev.filter((p) => p.id !== payload.poolIdToRemove)
+                  if (viewType === "dayGridMonth") {
+                    const m = await api.getMonthSchedule(
+                      today.getFullYear(),
+                      today.getMonth() + 1
                     );
+                    setMonthData(m);
                   }
-                  await refreshSchedule(weekStart);
-                  showToast(`Scheduled '${payload.title}'`);
-                }}
-                onUpdateBlock={async (payload) => {
-                  pushUndo(`Move/Edit '${payload.title}'`);
-                  const res = await api.updateBlock({
-                    ...payload,
-                    ripple_group: true,
-                    allow_overlap: false,
-                  });
-                  await refreshSchedule(weekStart);
-                  showToast(res.message || `Updated '${payload.title}'`);
-                }}
-                onDeleteBlock={async (blk, mode) => {
-                  pushUndo(`Delete '${blk.title}'`);
-                  await api.deleteBlock({
-                    block_id: blk.block_id,
-                    task_id: blk.task_id,
-                    delete_mode: mode,
-                    group_id: blk.group_id,
-                    series_id: blk.series_id,
-                  });
-                  await refreshSchedule(weekStart);
-                  showToast(`Deleted '${blk.title}'`, {
-                    actionLabel: "Undo",
-                    onAction: handleUndo,
-                  });
-                }}
-                onTogglePinBlock={async (blk) => {
-                  pushUndo(`Pin '${blk.title}'`);
-                  await api.pinBlock({
-                    block_id: blk.block_id,
-                    task_id: blk.task_id,
-                    start_time: blk.start_time,
-                    end_time: blk.end_time,
-                    title: blk.title,
-                  });
-                  setPinnedIds((prev) => {
-                    const next = new Set(prev);
-                    if (next.has(blk.block_id)) next.delete(blk.block_id);
-                    else next.add(blk.block_id);
-                    return next;
-                  });
-                  await refreshSchedule(weekStart);
-                  showToast(`Pinned '${blk.title}'`);
-                }}
-                onToggleCompleteBlock={async (blk) => {
-                  pushUndo(`Complete '${blk.title}'`);
-                  await api.completeBlock(blk.block_id, blk.task_id);
-                  setCompletedIds((prev) => {
-                    const next = new Set(prev);
-                    if (next.has(blk.block_id)) next.delete(blk.block_id);
-                    else next.add(blk.block_id);
-                    return next;
-                  });
-                  await refreshSchedule(weekStart);
-                  showToast(`Completed '${blk.title}'`);
-                }}
-                onClearCompleted={async () => {
-                  pushUndo("Clear completed sessions");
-                  await api.clearCompleted();
-                  setCompletedIds(new Set());
-                  await refreshSchedule(weekStart);
-                  showToast("Cleared completed sessions");
-                }}
-                onLinkBlocks={async (firstId, secondId, groupId) => {
-                  pushUndo("Link sequential tasks");
-                  const res = await api.groupBlocks(
-                    "link",
-                    [firstId, secondId],
-                    groupId
-                  );
-                  await refreshSchedule(weekStart);
-                  showToast(res.message || "Linked tasks into sequence");
-                }}
-                onUnlinkBlock={async (blockId) => {
-                  pushUndo("Unlink task chain");
-                  await api.groupBlocks("unlink", [blockId]);
-                  await refreshSchedule(weekStart);
-                  showToast("Unlinked task from sequential chain");
-                }}
-                onStartFocusMode={(blk) => {
-                  const secs = Math.max(
-                    300,
-                    Math.min(4 * 3600, (blk.duration_minutes || 25) * 60)
-                  );
-                  setFocus({
-                    active: true,
-                    running: true,
-                    taskTitle: blk.title,
-                    totalSeconds: secs,
-                    remainingSeconds: secs,
-                  });
-                  showToast(`Focus timer started for '${blk.title}'`);
-                }}
-                onSkipFixedSlot={async (slot: FixedSlotItem) => {
-                  pushUndo(`Skip '${slot.title}'`);
-                  await api.toggleFixedSlot({
-                    event_id: slot.event_id,
-                    start_time: slot.start_time,
-                    title: slot.title,
-                  });
-                  setHiddenFixedCount((c) => c + 1);
-                  await refreshSchedule(weekStart);
-                  showToast(`Skipped '${slot.title}' for this week`);
-                }}
-                onRestoreFixedSlots={async () => {
-                  pushUndo("Restore routine slots");
-                  await api.restoreFixedSlots();
-                  setHiddenFixedCount(0);
-                  await refreshSchedule(weekStart);
-                  showToast("Restored hidden fixed slots");
-                }}
-                sidebarCollapsed={sidebarCollapsed}
-              />
-            </motion.div>
-          )}
-
-          {activeTab === "notes" && (
-            <motion.div
-              key="ws-notes"
-              initial={{ opacity: 0, y: 4 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.16 }}
-              className="flex flex-1"
-            >
-              <NotesWorkspace
-                notes={notes}
-                activeNoteId={activeNoteId}
-                onSelectNote={setActiveNoteId}
-                onUpdateNotes={(nextNotes, label = "Edit note") => {
-                  const now = Date.now();
-                  if (now - lastNoteSnapRef.current > 1200) {
-                    pushUndo(label, "notes");
-                    lastNoteSnapRef.current = now;
+                  return;
+                }
+                const step = dir === "next" ? 1 : -1;
+                if (viewType === "dayGridMonth") {
+                  let { year, month } = monthCursor;
+                  month += step;
+                  if (month > 12) {
+                    month = 1;
+                    year += 1;
+                  } else if (month < 1) {
+                    month = 12;
+                    year -= 1;
                   }
-                  setNotes(nextNotes);
-                  api.saveNotes(nextNotes).catch(() => null);
-                }}
-              />
-            </motion.div>
-          )}
-
-          {activeTab === "stats" && (
-            <motion.div
-              key="ws-stats"
-              initial={{ opacity: 0, y: 4 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.16 }}
-              className="flex flex-1"
-            >
-              <StatsWorkspace
-                language={language}
-                weekStart={weekStart}
-                weekData={weekData}
-                completedIds={completedIds}
-                taskPoolCount={taskPool.length}
-                weeklyGoalHours={weeklyGoalHours}
-                onChangeWeeklyGoalHours={(h) => {
-                  setWeeklyGoalHours(h);
-                  showToast(`Weekly target set to ${h.toFixed(1)}h`);
-                }}
-                greedyData={greedyData}
-                onSeedGreedyDemo={async () => {
-                  await handleSeedGreedyDemo();
-                  setActiveTab("calendar");
-                }}
-                onBackToCalendar={() => setActiveTab("calendar")}
-              />
-            </motion.div>
-          )}
-
-          {activeTab === "settings" && (
-            <motion.div
-              key="ws-settings"
-              initial={{ opacity: 0, y: 4 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.16 }}
-              className="flex flex-1"
-            >
-              <SettingsWorkspace
-                language={language}
-                onChangeLanguage={(l) => {
-                  setLanguage(l);
-                  showToast(
-                    l === "vi"
-                      ? "Đã chuyển sang Tiếng Việt"
-                      : "Language set to English",
-                    { log: false }
+                  setMonthCursor({ year, month });
+                  const m = await api.getMonthSchedule(year, month);
+                  setMonthData(m);
+                } else {
+                  setWeekStart((w) => addDaysIso(w, step * 7));
+                }
+              }}
+              weekData={weekData}
+              monthData={monthData}
+              feedVisibility={feedVisibility}
+              pinnedIds={pinnedIds}
+              completedIds={completedIds}
+              hiddenFixedCount={hiddenFixedCount}
+              slotZoomPx={slotZoomPx}
+              onAdjustZoom={(d) =>
+                setSlotZoomPx((z) => Math.max(20, Math.min(46, z + d)))
+              }
+              showGreedyGhost={showGreedyGhost}
+              onToggleGreedyGhost={() => setShowGreedyGhost((v) => !v)}
+              greedyData={greedyData}
+              onSeedGreedyDemo={handleSeedDemoWeek}
+              seedingDemo={seedingDemo}
+              onOpenLab={() => setMode("lab")}
+              leftCollapsed={leftCollapsed}
+              rightOpen={rightOpen}
+              onCreateBlock={async (payload) => {
+                pushUndo(`Create '${payload.title}'`);
+                await api.createBlock({
+                  title: payload.title,
+                  date: payload.date,
+                  start_time: payload.start_time,
+                  auto_slot: payload.start_time === "auto",
+                  duration_minutes: payload.duration_minutes,
+                  importance: payload.importance,
+                  recurrence_rule: payload.recurrence_rule,
+                  allow_overlap: true,
+                });
+                if (payload.poolIdToRemove) {
+                  setTaskPool((prev) =>
+                    prev.filter((p) => p.id !== payload.poolIdToRemove)
                   );
-                }}
-                theme={theme}
-                onChangeTheme={setTheme}
-                fontScale={fontScale}
-                onChangeFontScale={setFontScale}
-                slotZoomPx={slotZoomPx}
-                onChangeSlotZoomPx={setSlotZoomPx}
-                leadMinutes={leadMinutes}
-                onChangeLeadMinutes={setLeadMinutes}
-                onBackToCalendar={() => setActiveTab("calendar")}
-              />
-            </motion.div>
-          )}
-        </AnimatePresence>
+                }
+                await refreshSchedule(weekStart);
+                showToast(`Created '${payload.title}'`);
+              }}
+              onUpdateBlock={async (payload) => {
+                pushUndo(`Update '${payload.title}'`);
+                const res = await api.updateBlock({
+                  ...payload,
+                  ripple_group: true,
+                  allow_overlap: false,
+                });
+                await refreshSchedule(weekStart);
+                showToast(res.message || `Updated '${payload.title}'`);
+              }}
+              onDeleteBlock={async (blk, delMode) => {
+                pushUndo(`Delete '${blk.title}'`);
+                await api.deleteBlock({
+                  block_id: blk.block_id,
+                  task_id: blk.task_id,
+                  delete_mode: delMode,
+                  group_id: blk.group_id,
+                  series_id: blk.series_id,
+                });
+                await refreshSchedule(weekStart);
+                showToast(`Deleted '${blk.title}'`, {
+                  actionLabel: "Undo",
+                  onAction: handleUndo,
+                });
+              }}
+              onTogglePinBlock={async (blk) => {
+                pushUndo(`Pin '${blk.title}'`);
+                await api.pinBlock({
+                  block_id: blk.block_id,
+                  task_id: blk.task_id,
+                  start_time: blk.start_time,
+                  end_time: blk.end_time,
+                  title: blk.title,
+                });
+                setPinnedIds((prev) => {
+                  const next = new Set(prev);
+                  if (next.has(blk.block_id)) next.delete(blk.block_id);
+                  else next.add(blk.block_id);
+                  return next;
+                });
+                await refreshSchedule(weekStart);
+                showToast(`Pinned '${blk.title}'`);
+              }}
+              onToggleCompleteBlock={async (blk) => {
+                pushUndo(`Complete '${blk.title}'`);
+                await api.completeBlock(blk.block_id, blk.task_id);
+                setCompletedIds((prev) => {
+                  const next = new Set(prev);
+                  if (next.has(blk.block_id)) next.delete(blk.block_id);
+                  else next.add(blk.block_id);
+                  return next;
+                });
+                await refreshSchedule(weekStart);
+                showToast(`Completed '${blk.title}'`);
+              }}
+              onClearCompleted={async () => {
+                pushUndo("Clear completed");
+                await api.clearCompleted();
+                setCompletedIds(new Set());
+                await refreshSchedule(weekStart);
+                showToast("Cleared completed sessions");
+              }}
+              onLinkBlocks={async (a, b, gid) => {
+                pushUndo("Link sequential chain");
+                await api.groupBlocks("link", [a, b], gid);
+                await refreshSchedule(weekStart);
+                showToast("Linked tasks into sequential chain");
+              }}
+              onUnlinkBlock={async (bid) => {
+                pushUndo("Unlink chain");
+                await api.groupBlocks("unlink", [bid]);
+                await refreshSchedule(weekStart);
+                showToast("Unlinked task from chain");
+              }}
+              onStartFocusMode={(blk) => {
+                const secs = Math.max(
+                  300,
+                  Math.min(4 * 3600, (blk.duration_minutes || 25) * 60)
+                );
+                setFocus({
+                  active: true,
+                  running: true,
+                  taskTitle: blk.title,
+                  totalSeconds: secs,
+                  remainingSeconds: secs,
+                });
+                showToast(`Focus timer started: ${blk.title}`);
+              }}
+              onSkipFixedSlot={async (slot: FixedSlotItem) => {
+                pushUndo(`Hide '${slot.title}'`);
+                await api.toggleFixedSlot({
+                  event_id: slot.event_id,
+                  start_time: slot.start_time,
+                  title: slot.title,
+                });
+                setHiddenFixedCount((c) => c + 1);
+                await refreshSchedule(weekStart);
+                showToast(`Hidden '${slot.title}' for this week`);
+              }}
+              onRestoreFixedSlots={async () => {
+                pushUndo("Restore hidden slots");
+                await api.restoreFixedSlots();
+                setHiddenFixedCount(0);
+                await refreshSchedule(weekStart);
+                showToast("Restored hidden fixed slots");
+              }}
+            />
+
+            {/* Pane 3: Spacious Full-Height Right AI Copilot Drawer */}
+            <RightCopilotDrawer
+              open={rightOpen}
+              onClose={() => setRightOpen(false)}
+              language={language}
+              messages={messages}
+              isThinking={isThinking}
+              onSendPrompt={(txt) => handleSendPrompt(txt, null)}
+              onClearChat={() => {
+                setCalloutResponse(null);
+                setMessages([
+                  {
+                    id: `CLR_${Date.now()}`,
+                    role: "assistant",
+                    badge: "COPILOT",
+                    tone: "ok",
+                    text: "Chat history cleared. Ready for your next schedule request.",
+                    timestamp: Date.now(),
+                  },
+                ]);
+              }}
+              onSeedDemoWeek={handleSeedDemoWeek}
+              calloutResponse={calloutResponse}
+              onDismissCallout={() => {
+                api.cancelClarification(activeDraftId).catch(() => null);
+                setActiveDraftId(null);
+                setCalloutResponse(null);
+              }}
+              onReplyClarification={(reply) =>
+                handleSendPrompt(reply, activeDraftId)
+              }
+              onApproveProposal={async () => {
+                if (!activeProposalId) return;
+                const resp = await api.approveProposal(activeProposalId);
+                await handleOrchestratorResponse(resp);
+              }}
+              onRejectProposal={async () => {
+                if (activeProposalId) {
+                  await api.rejectProposal(activeProposalId).catch(() => null);
+                }
+                setActiveProposalId(null);
+                setCalloutResponse(null);
+              }}
+              onResolveOverload={async (action) => {
+                const resp = await api.resolveOverload(
+                  action,
+                  activeProposalId
+                );
+                await handleOrchestratorResponse(resp);
+              }}
+              onSubmitManualTask={async (payload) => {
+                const fallbackDl = `${addDaysIso(toLocalDateIso(), 1)}T21:00`;
+                const resp = await api.submitManualTask({
+                  ...payload,
+                  deadline: payload.deadline || fallbackDl,
+                });
+                await handleOrchestratorResponse(resp);
+              }}
+            />
+          </div>
+        ) : (
+          <AlgorithmLabStudio
+            language={language}
+            weekStart={weekStart}
+            weekData={weekData}
+            completedIds={completedIds}
+            greedyData={greedyData}
+            loading={greedyLoading}
+            seeding={seedingDemo}
+            onSeedDemoWeek={handleSeedDemoWeek}
+            onViewOverlayOnCalendar={() => {
+              setShowGreedyGhost(true);
+              setMode("schedule");
+            }}
+            onBackToSchedule={() => setMode("schedule")}
+          />
+        )}
 
         {/* Block Busy Time Modal */}
         <Dialog open={busyModalOpen} onOpenChange={setBusyModalOpen}>
@@ -1211,10 +1062,9 @@ export function App() {
               <DialogTitle>Block Busy Time</DialogTitle>
               <DialogDescription>
                 Add an appointment or sudden commitment. Overlapping unpinned
-                study sessions automatically re-optimize around it.
+                study sessions automatically shift to open slots.
               </DialogDescription>
             </DialogHeader>
-
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
@@ -1227,59 +1077,40 @@ export function App() {
                   end_time: busyEnd,
                 });
                 await refreshSchedule(weekStart);
-                showToast(
-                  `Blocked '${busyTitle}' (${busyStart}–${busyEnd}) & re-optimized schedule`
-                );
+                showToast(`Blocked '${busyTitle}' & re-optimized schedule`);
               }}
               className="space-y-3 pt-1 text-xs"
             >
-              <div className="space-y-1">
-                <label className="font-medium text-muted-foreground">
-                  Commitment Title
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={busyTitle}
-                  onChange={(e) => setBusyTitle(e.target.value)}
-                  className="w-full rounded-md border bg-background px-3 py-2 text-xs"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="font-medium text-muted-foreground">Day</label>
+              <input
+                type="text"
+                required
+                value={busyTitle}
+                onChange={(e) => setBusyTitle(e.target.value)}
+                placeholder="Commitment title"
+                className="w-full rounded-md border bg-background px-3 py-2 text-xs"
+              />
+              <div className="grid grid-cols-3 gap-2">
                 <input
                   type="date"
                   required
                   value={busyDate}
                   onChange={(e) => setBusyDate(e.target.value)}
-                  className="w-full rounded-md border bg-background px-2.5 py-1.5 text-xs"
+                  className="rounded-md border bg-background px-2 py-1.5 text-xs"
                 />
-              </div>
-              <div className="grid grid-cols-2 gap-2.5">
-                <div className="space-y-1">
-                  <label className="font-medium text-muted-foreground">
-                    Start Time
-                  </label>
-                  <input
-                    type="time"
-                    required
-                    value={busyStart}
-                    onChange={(e) => setBusyStart(e.target.value)}
-                    className="w-full rounded-md border bg-background px-2.5 py-1.5 text-xs"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="font-medium text-muted-foreground">
-                    End Time
-                  </label>
-                  <input
-                    type="time"
-                    required
-                    value={busyEnd}
-                    onChange={(e) => setBusyEnd(e.target.value)}
-                    className="w-full rounded-md border bg-background px-2.5 py-1.5 text-xs"
-                  />
-                </div>
+                <input
+                  type="time"
+                  required
+                  value={busyStart}
+                  onChange={(e) => setBusyStart(e.target.value)}
+                  className="rounded-md border bg-background px-2 py-1.5 text-xs"
+                />
+                <input
+                  type="time"
+                  required
+                  value={busyEnd}
+                  onChange={(e) => setBusyEnd(e.target.value)}
+                  className="rounded-md border bg-background px-2 py-1.5 text-xs"
+                />
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <Button
@@ -1289,36 +1120,25 @@ export function App() {
                 >
                   Cancel
                 </Button>
-                <Button type="submit">Block Time & Re-optimize</Button>
+                <Button type="submit">Block & Re-optimize</Button>
               </div>
             </form>
           </DialogContent>
         </Dialog>
 
-        {/* Persistent Picture-in-Picture Focus Mode HUD */}
-        <PipFocusHud
-          focus={focus}
-          onTogglePause={() =>
-            setFocus((prev) => ({ ...prev, running: !prev.running }))
-          }
-          onClose={() =>
-            setFocus((prev) => ({ ...prev, active: false, running: false }))
-          }
-        />
-
-        {/* Floating Spring Toast Notifications */}
+        {/* Minimal Bottom Toast Stack */}
         <div
           aria-live="polite"
-          className="fixed bottom-4 left-1/2 z-50 flex -translate-x-1/2 flex-col items-center gap-2"
+          className="fixed bottom-4 left-1/2 z-50 flex -translate-x-1/2 flex-col items-center gap-1.5"
         >
           <AnimatePresence>
             {toasts.map((t) => (
               <motion.div
                 key={t.id}
-                initial={{ opacity: 0, y: 12, scale: 0.96 }}
+                initial={{ opacity: 0, y: 10, scale: 0.96 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: 8, scale: 0.96 }}
-                className="flex items-center gap-2.5 rounded-lg border bg-popover px-3.5 py-2 text-xs font-medium text-popover-foreground shadow-lg"
+                className="flex items-center gap-2 rounded-full border bg-popover px-3.5 py-1.5 text-xs font-medium text-popover-foreground shadow-lg"
               >
                 <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
                 <span>{t.message}</span>
@@ -1326,7 +1146,7 @@ export function App() {
                   <button
                     type="button"
                     onClick={t.onAction}
-                    className="ml-1 font-semibold text-primary underline hover:opacity-85"
+                    className="ml-1 font-semibold text-primary underline"
                   >
                     {t.actionLabel}
                   </button>

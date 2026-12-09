@@ -57,6 +57,21 @@ export interface GreedyBlockItem {
   priority_score: number;
 }
 
+export interface PriorityQueueEntry {
+  task_id: string;
+  title: string;
+  importance: number;
+  estimated_minutes: number;
+  sessions_count: number;
+  deadline: string | null;
+  dependencies: string[];
+  importance_term: number;
+  effort_term: number;
+  urgency_term: number;
+  priority_score: number;
+  anti_greedy_paced: boolean;
+}
+
 export interface DailyGreedyComparison {
   day: string;
   date: string;
@@ -78,6 +93,7 @@ export interface GreedyComparisonResponse {
     break_buffer_minutes: number;
     daily_hard_cap_hours: number;
   };
+  priority_queue?: PriorityQueueEntry[];
   greedy_blocks: GreedyBlockItem[];
   anti_greedy_blocks: ScheduledBlockItem[];
   daily_comparison: DailyGreedyComparison[];
@@ -95,12 +111,20 @@ export interface GreedyComparisonResponse {
   };
 }
 
+export interface PipelineStepInfo {
+  stage: string;
+  detail: string;
+  status: "done" | "warn";
+}
+
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant";
   text: string;
   tone?: "ok" | "warn" | "error" | "commitment";
   badge?: string;
+  pipeline?: PipelineStepInfo[];
+  blocksCreated?: number;
   timestamp: number;
 }
 
@@ -110,30 +134,4 @@ export interface TaskPoolItem {
   minutes: number;
   importance: number;
   urgent?: boolean;
-}
-
-export interface NoteBlock {
-  id: string;
-  type: "h1" | "h2" | "h3" | "p" | "bullet" | "number" | "todo" | "quote" | "divider";
-  text: string;
-  checked?: boolean;
-  bold?: boolean;
-  italic?: boolean;
-  underline?: boolean;
-  strike?: boolean;
-}
-
-export interface NotePage {
-  id: string;
-  title: string;
-  updatedAt: number;
-  blocks: NoteBlock[];
-}
-
-export interface NotificationItem {
-  id: string;
-  title: string;
-  detail?: string;
-  timestamp: number;
-  read: boolean;
 }

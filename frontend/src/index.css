@@ -1,4 +1,4 @@
-/*! Notion & Linear Minimalist Design System Tokens: #FBFBFA | #2383E2 */
+/*! Notion Calendar & Linear Design System Tokens: #FBFBFA | #2383E2 */
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -8,58 +8,55 @@
     --notion-sidebar-hex: #FBFBFA;
     --notion-blue-hex: #2383E2;
     --background: 0 0% 100%;
-    --foreground: 240 10% 10%;
+    --foreground: 240 10% 9%;
     --card: 0 0% 100%;
-    --card-foreground: 240 10% 10%;
+    --card-foreground: 240 10% 9%;
     --popover: 0 0% 100%;
-    --popover-foreground: 240 10% 10%;
+    --popover-foreground: 240 10% 9%;
     --primary: 210 77% 51%;
     --primary-foreground: 0 0% 100%;
     --secondary: 240 5% 96%;
-    --secondary-foreground: 240 6% 15%;
-    --muted: 60 9% 98%;
-    --muted-foreground: 240 4% 46%;
-    --accent: 240 5% 96%;
-    --accent-foreground: 240 6% 12%;
-    --destructive: 0 72% 51%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 240 6% 90%;
-    --input: 240 6% 88%;
+    --secondary-foreground: 240 6% 14%;
+    --muted: 240 5% 96.5%;
+    --muted-foreground: 240 4% 45%;
+    --accent: 240 5% 95%;
+    --accent-foreground: 240 6% 10%;
+    --destructive: 0 74% 52%;
+    --destructive-foreground: 0 0% 99%;
+    --border: 240 6% 91%;
+    --input: 240 6% 89%;
     --ring: 210 77% 51%;
     --radius: 0.5rem;
-    --sidebar-surface: #FBFBFA;
+    --rail-bg: #FBFBFA;
   }
 
   .dark {
-    --background: 240 6% 7%;
-    --foreground: 240 5% 96%;
+    --background: 240 7% 7.5%;
+    --foreground: 240 5% 95%;
     --card: 240 6% 10%;
-    --card-foreground: 240 5% 96%;
-    --popover: 240 6% 11%;
-    --popover-foreground: 240 5% 96%;
-    --primary: 210 85% 56%;
+    --card-foreground: 240 5% 95%;
+    --popover: 240 6% 10.5%;
+    --popover-foreground: 240 5% 95%;
+    --primary: 211 88% 58%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 240 5% 15%;
-    --secondary-foreground: 240 5% 94%;
+    --secondary: 240 5% 14.5%;
+    --secondary-foreground: 240 5% 93%;
     --muted: 240 5% 13%;
-    --muted-foreground: 240 5% 63%;
-    --accent: 240 5% 16%;
+    --muted-foreground: 240 5% 60%;
+    --accent: 240 5% 15.5%;
     --accent-foreground: 240 5% 96%;
     --destructive: 0 68% 54%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 240 5% 17%;
-    --input: 240 5% 18%;
-    --ring: 210 85% 56%;
-    --sidebar-surface: #151518;
+    --destructive-foreground: 0 0% 99%;
+    --border: 240 5% 16%;
+    --input: 240 5% 17%;
+    --ring: 211 88% 58%;
+    --rail-bg: #131316;
   }
 }
 
 @layer base {
   * {
     @apply border-border;
-  }
-  html {
-    font-size: calc(16px * var(--font-scale, 1));
   }
   body {
     @apply bg-background text-foreground;
@@ -68,161 +65,201 @@
 }
 
 /* =========================================================================
-   FullCalendar v6 — Linear / Notion Calendar Minimalist Theme Overrides
+   FullCalendar v6 — Flush Notion Calendar / Amie Studio Styling
    ========================================================================= */
 .fc {
   --fc-border-color: hsl(var(--border));
   --fc-page-bg-color: transparent;
   --fc-neutral-bg-color: hsl(var(--muted));
   --fc-list-event-hover-bg-color: hsl(var(--accent));
-  --fc-today-bg-color: rgba(35, 131, 226, 0.045);
+  --fc-today-bg-color: rgba(35, 131, 226, 0.032);
   --fc-now-indicator-color: #ef4444;
   font-family: inherit;
 }
 
 .dark .fc {
-  --fc-today-bg-color: rgba(56, 139, 253, 0.06);
+  --fc-today-bg-color: rgba(59, 130, 246, 0.045);
 }
 
-.fc .fc-scrollgrid {
-  border-radius: 0.625rem;
-  overflow: hidden;
-  border: 1px solid hsl(var(--border));
+/* Remove heavy double outer borders so grid sits flush in the center stage */
+.fc-theme-standard .fc-scrollgrid {
+  border: none !important;
+}
+.fc-theme-standard td,
+.fc-theme-standard th {
+  border-color: hsl(var(--border) / 0.72);
 }
 
 .fc .fc-col-header-cell {
-  background: hsl(var(--card));
-  padding: 8px 4px;
+  background: hsl(var(--background));
+  padding: 8px 6px 7px;
+  border-top: none !important;
+  border-left: none !important;
   font-weight: 500;
-  font-size: 0.775rem;
-  color: hsl(var(--muted-foreground));
 }
 
-.fc .fc-day-today .fc-col-header-cell-cushion {
-  color: #2383E2;
-  font-weight: 600;
+.fc .fc-timegrid-axis {
+  border-left: none !important;
+  border-top: none !important;
 }
 
+/* Calm gridlines: hide noisy half-hour dotted lines, keep clean hourly lines */
 .fc .fc-timegrid-slot {
-  height: var(--fc-slot-height, 1.75rem);
-  border-bottom-style: dotted;
+  height: var(--fc-slot-height, 26px);
+}
+.fc .fc-timegrid-slot-minor {
+  border-top-color: transparent !important;
 }
 
 .fc .fc-timegrid-slot-label-cushion {
   font-family: "JetBrains Mono", ui-monospace, monospace;
-  font-size: 0.68rem;
-  color: hsl(var(--muted-foreground));
-  padding-right: 8px;
+  font-size: 10.5px;
+  color: hsl(var(--muted-foreground) / 0.8);
+  padding-right: 10px;
 }
 
+/* Red Current-Time Line with Apple/Notion Calendar Red Dot */
+.fc .fc-timegrid-now-indicator-line {
+  border-color: #ef4444;
+  border-width: 1.5px;
+}
+.fc .fc-timegrid-now-indicator-arrow {
+  border-color: #ef4444;
+  border-width: 5px;
+  border-top-color: transparent;
+  border-bottom-color: transparent;
+}
+
+/* Sleek Event Blocks */
 .fc .fc-timegrid-event,
 .fc .fc-daygrid-event {
-  border-radius: 6px;
+  border-radius: 7px;
   border-width: 1px;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
-  transition: transform 140ms ease, box-shadow 140ms ease, opacity 140ms ease;
+  margin: 0 1.5px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  transition:
+    transform 130ms ease,
+    box-shadow 150ms ease,
+    filter 130ms ease;
 }
 
 .fc .fc-timegrid-event:hover,
 .fc .fc-daygrid-event:hover {
-  z-index: 20 !important;
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.14);
+  z-index: 25 !important;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
+  filter: brightness(1.02);
 }
 
-/* Category-styled calendar blocks */
+/* 1. Study & Exam Prep (Sapphire Blue) */
 .fc-event-study {
-  background-color: rgba(35, 131, 226, 0.12) !important;
-  border-color: rgba(35, 131, 226, 0.28) !important;
-  border-left: 3px solid #2383E2 !important;
-  color: #15589c !important;
+  background-color: #eff6ff !important;
+  border-color: rgba(35, 131, 226, 0.24) !important;
+  border-left: 3.5px solid #2383E2 !important;
+  color: #1e40af !important;
 }
 .dark .fc-event-study {
-  background-color: rgba(56, 139, 253, 0.17) !important;
-  border-color: rgba(56, 139, 253, 0.34) !important;
-  border-left: 3px solid #529cca !important;
-  color: #bfdbfe !important;
+  background-color: rgba(35, 131, 226, 0.16) !important;
+  border-color: rgba(56, 139, 253, 0.28) !important;
+  border-left: 3.5px solid #3b82f6 !important;
+  color: #dbeafe !important;
 }
 
+/* 2. Homework & Coding Labs (Violet) */
 .fc-event-coding {
-  background-color: rgba(139, 92, 246, 0.12) !important;
-  border-color: rgba(139, 92, 246, 0.28) !important;
-  border-left: 3px solid #8b5cf6 !important;
+  background-color: #f5f3ff !important;
+  border-color: rgba(139, 92, 246, 0.24) !important;
+  border-left: 3.5px solid #7c3aed !important;
   color: #5b21b6 !important;
 }
 .dark .fc-event-coding {
-  background-color: rgba(139, 92, 246, 0.18) !important;
-  border-color: rgba(139, 92, 246, 0.35) !important;
-  border-left: 3px solid #a78bfa !important;
-  color: #ddd6fe !important;
+  background-color: rgba(139, 92, 246, 0.17) !important;
+  border-color: rgba(167, 139, 250, 0.28) !important;
+  border-left: 3.5px solid #8b5cf6 !important;
+  color: #ede9fe !important;
 }
 
+/* 3. Personal Commitments (Emerald) */
 .fc-event-personal {
-  background-color: rgba(16, 185, 129, 0.12) !important;
-  border-color: rgba(16, 185, 129, 0.28) !important;
-  border-left: 3px solid #10b981 !important;
+  background-color: #ecfdf5 !important;
+  border-color: rgba(16, 185, 129, 0.25) !important;
+  border-left: 3.5px solid #10b981 !important;
   color: #065f46 !important;
 }
 .dark .fc-event-personal {
-  background-color: rgba(16, 185, 129, 0.17) !important;
-  border-color: rgba(16, 185, 129, 0.34) !important;
-  border-left: 3px solid #34d399 !important;
-  color: #a7f3d0 !important;
+  background-color: rgba(16, 185, 129, 0.16) !important;
+  border-color: rgba(52, 211, 153, 0.28) !important;
+  border-left: 3.5px solid #10b981 !important;
+  color: #d1fae5 !important;
 }
 
+/* 4. Fixed University Classes & Routine (Muted Zinc) */
 .fc-event-fixed {
-  background-color: rgba(113, 113, 122, 0.10) !important;
+  background-color: #f4f4f5 !important;
   border-color: rgba(113, 113, 122, 0.22) !important;
-  border-left: 3px solid #71717a !important;
+  border-left: 3px solid #a1a1aa !important;
   color: #52525b !important;
 }
 .dark .fc-event-fixed {
-  background-color: rgba(113, 113, 122, 0.16) !important;
-  border-color: rgba(113, 113, 122, 0.28) !important;
-  border-left: 3px solid #a1a1aa !important;
+  background-color: rgba(63, 63, 70, 0.36) !important;
+  border-color: rgba(113, 113, 122, 0.26) !important;
+  border-left: 3px solid #71717a !important;
   color: #d4d4d8 !important;
 }
 
-/* Naive Greedy Ghost Overlay Block */
+/* 5. Naive Greedy Ghost Comparison Overlay */
 .fc-event-greedy-ghost {
-  background-color: rgba(249, 115, 22, 0.13) !important;
+  background-color: rgba(249, 115, 22, 0.10) !important;
   background-image: repeating-linear-gradient(
     -45deg,
     rgba(249, 115, 22, 0.08),
-    rgba(249, 115, 22, 0.08) 6px,
-    transparent 6px,
-    transparent 12px
+    rgba(249, 115, 22, 0.08) 5px,
+    transparent 5px,
+    transparent 10px
   ) !important;
   border: 1.5px dashed #f97316 !important;
-  border-left: 3px dashed #ea580c !important;
+  border-left: 3.5px dashed #ea580c !important;
   color: #c2410c !important;
-  pointer-events: auto;
 }
 .dark .fc-event-greedy-ghost {
-  background-color: rgba(249, 115, 22, 0.16) !important;
-  border: 1.5px dashed #fb923c !important;
-  border-left: 3px dashed #f97316 !important;
+  background-color: rgba(249, 115, 22, 0.13) !important;
+  border-color: #fb923c !important;
   color: #fed7aa !important;
 }
 
 .fc-event-completed {
-  opacity: 0.52 !important;
+  opacity: 0.46 !important;
 }
 .fc-event-completed .fc-event-title {
   text-decoration: line-through;
 }
 
-/* Thin subtle scrollbars */
+/* Month View Cleaner Day Cells */
+.fc .fc-daygrid-day-number {
+  font-size: 12px;
+  font-weight: 500;
+  padding: 6px 8px;
+  color: hsl(var(--muted-foreground));
+}
+.fc .fc-day-today .fc-daygrid-day-number {
+  color: #ffffff;
+  background: #2383E2;
+  border-radius: 999px;
+  margin: 4px;
+  padding: 2px 7px;
+  font-weight: 600;
+}
+
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(140, 140, 150, 0.25);
+  background: rgba(140, 140, 150, 0.22);
   border-radius: 999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(140, 140, 150, 0.45);
+  background: rgba(140, 140, 150, 0.42);
 }

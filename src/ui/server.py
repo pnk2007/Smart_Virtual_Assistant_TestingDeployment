@@ -1634,6 +1634,41 @@ def create_ui_app(settings: Optional[Settings] = None) -> FastAPI:
         active_days_g = sum(1 for h in greedy_hrs_list if h > 0)
         active_days_a = sum(1 for h in anti_hrs_list if h > 0)
 
+        priority_queue: list[dict[str, Any]] = []
+        for t in sorted(ordered, key=lambda x: -(x.priority_score or 0.0)):
+            imp_val = int(t.importance or 3)
+            mins_val = int(t.estimated_minutes or 60)
+            i_term = round((imp_val / 5.0) * 100.0, 1)
+            e_term = round(min(100.0, (max(mins_val, 0) / 240.0) * 100.0), 1)
+            if t.deadline is not None:
+                h_rem = max(1.0, (t.deadline - pack_anchor).total_seconds() / 3600.0)
+                days_rem = (t.deadline.date() - pack_anchor.date()).days
+            else:
+                h_rem = 168.0
+                days_rem = 7
+            u_term = round(100.0 * (24.0 / (h_rem + 23.0)), 1)
+            p_score = round(0.35 * i_term + 0.15 * e_term + 0.50 * u_term, 1)
+            sessions_cnt = sum(1 for b in anti_blocks if b.task_id == t.task_id)
+            priority_queue.append(
+                {
+                    "task_id": t.task_id,
+                    "title": t.title,
+                    "importance": imp_val,
+                    "estimated_minutes": mins_val,
+                    "sessions_count": sessions_cnt,
+                    "deadline": t.deadline.isoformat() if t.deadline else None,
+                    "dependencies": list(t.dependencies or []),
+                    "importance_term": i_term,
+                    "effort_term": e_term,
+                    "urgency_term": u_term,
+                    "priority_score": p_score,
+                    "anti_greedy_paced": bool(
+                        p_score < ANTI_GREEDY_X_PRIORITY_THRESHOLD and days_rem > ANTI_GREEDY_Y_DAYS_THRESHOLD
+                    )
+                    or sessions_cnt > 1,
+                }
+            )
+
         return {
             "week_start": monday.isoformat(),
             "has_tasks": len(anti_blocks) > 0,
@@ -1644,6 +1679,7 @@ def create_ui_app(settings: Optional[Settings] = None) -> FastAPI:
                 "break_buffer_minutes": BREAK_DURATION_MINUTES,
                 "daily_hard_cap_hours": round(DAILY_CAP_HARD_MINUTES / 60.0, 1),
             },
+            "priority_queue": priority_queue,
             "greedy_blocks": greedy_blocks,
             "anti_greedy_blocks": [b.model_dump(mode="json") for b in anti_blocks],
             "daily_comparison": daily_comparison,
