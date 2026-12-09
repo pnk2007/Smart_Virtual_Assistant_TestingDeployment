@@ -5,18 +5,22 @@ import timeGridPlugin from "@fullcalendar/timegrid";
 import listPlugin from "@fullcalendar/list";
 import interactionPlugin from "@fullcalendar/interaction";
 import type {
-  DateSelectArg,
   EventClickArg,
   EventContentArg,
   EventDropArg,
+  EventMountArg,
 } from "@fullcalendar/core";
 import {
   ArrowUpRight,
+  CalendarOff,
   Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  ClipboardPaste,
   Clock,
+  Copy,
+  Edit3,
   FlaskConical,
   GitBranch,
   Link2,
@@ -63,6 +67,7 @@ interface CalendarStageProps {
   viewType: CalendarViewType;
   onChangeViewType: (v: CalendarViewType) => void;
   onNavigatePeriod: (dir: "prev" | "today" | "next") => void;
+  onJumpToDateWeek: (dateIso: string) => void;
   weekData: WeekScheduleData | null;
   monthData: any | null;
   feedVisibility: FeedVisibility;
@@ -92,6 +97,12 @@ interface CalendarStageProps {
     recurrence_rule: string;
     poolIdToRemove?: string;
   }) => Promise<void>;
+  onQuickBlockBusySlot: (payload: {
+    title: string;
+    date: string;
+    start_time: string;
+    end_time: string;
+  }) => Promise<void>;
   onUpdateBlock: (payload: {
     block_id: string;
     task_id?: string;
@@ -120,6 +131,31 @@ interface CalendarStageProps {
   onRestoreFixedSlots: () => Promise<void>;
 }
 
+type ContextMenuState =
+  | {
+      open: true;
+      x: number;
+      y: number;
+      target: "empty";
+      date: string;
+      startTime: string;
+    }
+  | {
+      open: true;
+      x: number;
+      y: number;
+      target: "scheduled";
+      block: ScheduledBlockItem;
+    }
+  | {
+      open: true;
+      x: number;
+      y: number;
+      target: "fixed";
+      slot: FixedSlotItem;
+    }
+  | { open: false };
+
 const MONTH_NAMES = [
   "January",
   "February",
@@ -135,6 +171,15 @@ const MONTH_NAMES = [
   "December",
 ];
 
+function addMinutesToTimeStr(hhmm: string, minsToAdd: number): string {
+  const [hStr, mStr] = hhmm.split(":");
+  const total = Math.min(
+    23 * 60 + 59,
+    Math.max(0, Number(hStr || 0) * 60 + Number(mStr || 0) + minsToAdd)
+  );
+  return `${pad2(Math.floor(total / 60))}:${pad2(total % 60)}`;
+}
+
 export const CalendarStage: React.FC<CalendarStageProps> = ({
   language,
   weekStart,
@@ -142,6 +187,7 @@ export const CalendarStage: React.FC<CalendarStageProps> = ({
   viewType,
   onChangeViewType,
   onNavigatePeriod,
+  onJumpToDateWeek,
   weekData,
   monthData,
   feedVisibility,
@@ -160,6 +206,7 @@ export const CalendarStage: React.FC<CalendarStageProps> = ({
   rightOpen,
   highlightedBlockIds,
   onCreateBlock,
+  onQuickBlockBusySlot,
   onUpdateBlock,
   onDeleteBlock,
   onTogglePinBlock,
@@ -172,6 +219,14 @@ export const CalendarStage: React.FC<CalendarStageProps> = ({
   onRestoreFixedSlots,
 }) => {
   const calendarRef = useRef<FullCalendar | null>(null);
+
+  // Right-Click Context Menu & Copied Task Clipboard
+  const [ctxMenu, setCtxMenu] = useState<ContextMenuState>({ open: false });
+  const [copiedTask, setCopiedTask] = useState<{
+    title: string;
+    duration_minutes: number;
+    importance: number;
+  } | null>(null);
 
   // Quick-Create Dialog
   const [createModal, setCreateModal] = useState<{
@@ -186,6 +241,9 @@ export const CalendarStage: React.FC<CalendarStageProps> = ({
     duration: 60,
   });
   const [newTitle, setNewTitle] = useState("");
+  const [newCategoryHint, setNewCategoryHint] = useState<
+    "auto" | "study" | "coding" | "personal"
+  >("auto");
   const [newImportance, setNewImportance] = useState(3);
   const [newRecurrence, setNewRecurrence] = useState("NONE");
 
@@ -201,6 +259,22 @@ export const CalendarStage: React.FC<CalendarStageProps> = ({
   const [editDuration, setEditDuration] = useState(60);
   const [editRecurrence, setEditRecurrence] = useState("NONE");
   const [linkTargetId, setLinkTargetId] = useState("");
+
+  useEffect(() => {
+    const closeMenu = () =>
+      setCtxMenu((prev) => (prev.open ? { open: false } : prev));
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeMenu();
+    };
+    window.addEventListener("click", closeMenu);
+    window.addEventListener("scroll", closeMenu, true);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("click", closeMenu);
+      window.removeEventListener("scroll", closeMenu, true);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, []);
 
   useEffect(() => {
     const api = calendarRef.current?.getApi();
@@ -225,17 +299,63 @@ export const CalendarStage: React.FC<CalendarStageProps> = ({
   const activeSource =
     viewType === "dayGridMonth" && monthData ? monthData : weekData;
 
-  const { dailyStudyMap, totalStudyHours } = useMemo(() => {
-    const map: Record<string, number> = {};
-    let mins = 0;
-    for (const b of (activeSource?.blocks || []) as ScheduledBlockItem[]) {
-      if (completedIds.has(b.block_id)) continue;
-      const dKey = b.start_time.slice(0, 10);
-      map[dKey] = (map[dKey] || 0) + b.duration_minutes / 60;
-      mins += b.duration_minutes;
-    }
-    return { dailyStudyMap: map, totalStudyHours: mins / 60 };
-  }, [activeSource, completedIds]);
+  const { dailyStudyMap, totalStudyHours, freeHours, busiestLabel } =
+    useMemo(() => {
+      const map: Record<string, number> = {};
+      const totalLoadMap: Record<string, number> = {};
+      let mins = 0;
+
+      for (const b of (activeSource?.blocks || []) as ScheduledBlockItem[]) {
+        if (completedIds.has(b.block_id)) continue;
+        const dKey = b.start_time.slice(0, 10);
+        const h = b.duration_minutes / 60;
+        map[dKey] = (map[dKey] || 0) + h;
+        totalLoadMap[dKey] = (totalLoadMap[dKey] || 0) + h;
+        mins += b.duration_minutes;
+      }
+
+      const fixedList: FixedSlotItem[] = [
+        ...(activeSource?.fixed_slots || []),
+        ...(activeSource?.busy_slots || []),
+      ];
+      for (const f of fixedList) {
+        if (f.category === "sleep" || f.category === "meal") continue;
+        const dKey = f.start_time.slice(0, 10);
+        const hrs = Math.max(
+          0,
+          (new Date(f.end_time).getTime() - new Date(f.start_time).getTime()) /
+            3600000
+        );
+        totalLoadMap[dKey] = (totalLoadMap[dKey] || 0) + hrs;
+      }
+
+      let maxDay = "";
+      let maxHrs = 0;
+      for (const [d, h] of Object.entries(totalLoadMap)) {
+        if (h > maxHrs) {
+          maxHrs = h;
+          maxDay = d;
+        }
+      }
+
+      const studyHrs = mins / 60;
+      const horizonDays = viewType === "dayGridMonth" ? 30 : 7;
+      const openHrs = Math.max(0, horizonDays * 6.0 - studyHrs);
+      const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+      const busiest =
+        maxDay && maxHrs > 0
+          ? `${dayNames[new Date(maxDay + "T00:00:00").getDay()]} (${maxHrs.toFixed(
+              1
+            )}h)`
+          : "None";
+
+      return {
+        dailyStudyMap: map,
+        totalStudyHours: studyHrs,
+        freeHours: openHrs,
+        busiestLabel: busiest,
+      };
+    }, [activeSource, completedIds, viewType]);
 
   const fcEvents = useMemo(() => {
     if (!activeSource) return [];
@@ -325,6 +445,11 @@ export const CalendarStage: React.FC<CalendarStageProps> = ({
     viewType,
   ]);
 
+  const clampMenuCoords = (clientX: number, clientY: number) => ({
+    x: Math.min(clientX, Math.max(16, window.innerWidth - 236)),
+    y: Math.min(clientY, Math.max(16, window.innerHeight - 280)),
+  });
+
   const openInspector = (blk: ScheduledBlockItem) => {
     setSelectedFixed(null);
     setSelectedScheduled(blk);
@@ -340,10 +465,26 @@ export const CalendarStage: React.FC<CalendarStageProps> = ({
     setLinkTargetId("");
   };
 
+  const getNextSameDayBlock = (
+    blk: ScheduledBlockItem
+  ): ScheduledBlockItem | null => {
+    const allBlocks: ScheduledBlockItem[] = activeSource?.blocks || [];
+    const dayKey = blk.start_time.slice(0, 10);
+    const nextList = allBlocks
+      .filter(
+        (b) =>
+          b.block_id !== blk.block_id &&
+          b.start_time.slice(0, 10) === dayKey &&
+          b.start_time > blk.start_time
+      )
+      .sort((a, b) => a.start_time.localeCompare(b.start_time));
+    return nextList[0] || null;
+  };
+
   const subsequentSameDayBlocks = useMemo(() => {
-    if (!selectedScheduled || !weekData) return [];
+    if (!selectedScheduled || !activeSource) return [];
     const dayKey = selectedScheduled.start_time.slice(0, 10);
-    return (weekData.blocks || [])
+    return ((activeSource.blocks || []) as ScheduledBlockItem[])
       .filter(
         (b) =>
           b.block_id !== selectedScheduled.block_id &&
@@ -351,9 +492,8 @@ export const CalendarStage: React.FC<CalendarStageProps> = ({
           b.start_time > selectedScheduled.start_time
       )
       .sort((a, b) => a.start_time.localeCompare(b.start_time));
-  }, [selectedScheduled, weekData]);
+  }, [selectedScheduled, activeSource]);
 
-  // Find exact PriorityQueue breakdown for the inspected task if available
   const inspectedPriorityInfo = useMemo(() => {
     if (!selectedScheduled || !greedyData?.priority_queue) return null;
     return (
@@ -363,25 +503,81 @@ export const CalendarStage: React.FC<CalendarStageProps> = ({
     );
   }, [selectedScheduled, greedyData]);
 
-  const handleDateSelect = (sel: DateSelectArg) => {
-    sel.view.calendar.unselect();
-    const s = sel.start;
-    const e = sel.end;
-    const diffMins = Math.round((e.getTime() - s.getTime()) / 60000);
+  // Attach Right-Click context menu to every FullCalendar event element
+  const handleEventDidMount = (arg: EventMountArg) => {
+    arg.el.oncontextmenu = (ev: MouseEvent) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const p = arg.event.extendedProps;
+      const pos = clampMenuCoords(ev.clientX, ev.clientY);
+      if (p.kind === "scheduled" && p.rawBlock) {
+        setCtxMenu({
+          open: true,
+          ...pos,
+          target: "scheduled",
+          block: p.rawBlock,
+        });
+      } else if (p.kind === "fixed" && p.rawFixed) {
+        setCtxMenu({
+          open: true,
+          ...pos,
+          target: "fixed",
+          slot: p.rawFixed,
+        });
+      }
+    };
+  };
+
+  // Right-Click on Empty Grid Slot (Week 24h grid or Month date cell)
+  const handleBoardContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
+    const els = document.elementsFromPoint(e.clientX, e.clientY);
+    if (els.some((el) => el.classList.contains("fc-event"))) {
+      return; // handled by eventDidMount
+    }
+    const dateEl = els.find((el) => el.hasAttribute("data-date"));
+    if (!dateEl) return;
+
+    e.preventDefault();
+    const dateIso = dateEl.getAttribute("data-date") || toLocalDateIso();
+    let startTime = "09:00";
+
+    const slotEl = els.find(
+      (el) =>
+        el.classList.contains("fc-timegrid-slot") &&
+        el.hasAttribute("data-time")
+    );
+    if (slotEl) {
+      const rawTime = slotEl.getAttribute("data-time") || "09:00:00";
+      const baseHHMM = rawTime.slice(0, 5);
+      const rect = slotEl.getBoundingClientRect();
+      const isBottomHalf = e.clientY - rect.top >= rect.height / 2;
+      startTime = isBottomHalf ? addMinutesToTimeStr(baseHHMM, 15) : baseHHMM;
+    }
+
+    const pos = clampMenuCoords(e.clientX, e.clientY);
+    setCtxMenu({
+      open: true,
+      ...pos,
+      target: "empty",
+      date: dateIso,
+      startTime,
+    });
+  };
+
+  const openQuickCreateAt = (
+    date: string,
+    startTime: string,
+    duration = 60
+  ) => {
     setNewTitle("");
+    setNewCategoryHint("auto");
     setNewImportance(3);
     setNewRecurrence("NONE");
     setCreateModal({
       open: true,
-      date: toLocalDateIso(s),
-      startTime:
-        viewType === "dayGridMonth"
-          ? "09:00"
-          : `${pad2(s.getHours())}:${pad2(s.getMinutes())}`,
-      duration:
-        viewType === "dayGridMonth" || diffMins > 360 || diffMins < 15
-          ? 60
-          : diffMins,
+      date,
+      startTime,
+      duration,
     });
   };
 
@@ -409,14 +605,22 @@ export const CalendarStage: React.FC<CalendarStageProps> = ({
     const ns = info.event.start;
     const ne =
       info.event.end || new Date(ns.getTime() + blk.duration_minutes * 60000);
-    const dur = Math.max(15, Math.round((ne.getTime() - ns.getTime()) / 60000));
+    const dur =
+      viewType === "dayGridMonth"
+        ? blk.duration_minutes
+        : Math.max(15, Math.round((ne.getTime() - ns.getTime()) / 60000));
+    const nextStartTime =
+      viewType === "dayGridMonth"
+        ? blk.start_time.slice(11, 16)
+        : `${pad2(ns.getHours())}:${pad2(ns.getMinutes())}`;
+
     try {
       await onUpdateBlock({
         block_id: blk.block_id,
         task_id: blk.task_id,
         title: blk.title,
         date: toLocalDateIso(ns),
-        start_time: `${pad2(ns.getHours())}:${pad2(ns.getMinutes())}`,
+        start_time: nextStartTime,
         duration_minutes: dur,
       });
     } catch {
@@ -505,6 +709,7 @@ export const CalendarStage: React.FC<CalendarStageProps> = ({
     viewType === "dayGridMonth"
       ? `${MONTH_NAMES[monthCursor.month - 1]} ${monthCursor.year}`
       : `${MONTH_NAMES[headerDateObj.getMonth()]} ${headerDateObj.getFullYear()}`;
+  const zoomPct = Math.round((slotZoomPx / 26) * 100);
 
   return (
     <main
@@ -519,11 +724,11 @@ export const CalendarStage: React.FC<CalendarStageProps> = ({
           "--fc-slot-height": `${slotZoomPx}px`,
         } as React.CSSProperties
       }
-      className="flex min-w-0 flex-1 flex-col bg-background"
+      className="relative flex min-w-0 flex-1 flex-col bg-background"
     >
-      {/* Slim 44px Notion-Calendar Sub-Toolbar */}
+      {/* Slim 44px Notion-Calendar Sub-Toolbar + Live KPI Metrics */}
       <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b px-4">
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 items-center gap-2.5">
           <div className="inline-flex items-center rounded-md border bg-card p-0.5">
             <button
               type="button"
@@ -550,16 +755,50 @@ export const CalendarStage: React.FC<CalendarStageProps> = ({
             </button>
           </div>
 
-          <h2 className="text-sm font-semibold tracking-tight text-foreground sm:text-base">
+          <h2 className="truncate text-sm font-semibold tracking-tight text-foreground sm:text-base">
             {titleMonthYear}
           </h2>
 
-          <Badge
-            variant="secondary"
-            className="hidden font-mono text-[10.5px] font-normal sm:inline-flex"
+          {/* Compact Live KPI Strip (Clickable to jump to Stats) */}
+          <button
+            type="button"
+            onClick={onOpenLab}
+            title="Open full Workload Stats & Weekly Goals"
+            className="hidden items-center gap-2.5 rounded-md border bg-muted/45 px-2.5 py-0.5 text-[11px] transition-colors hover:bg-accent xl:inline-flex"
           >
-            {totalStudyHours.toFixed(1)}h planned
-          </Badge>
+            <span className="flex items-center gap-1">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#2383E2]" />
+              <span className="text-muted-foreground">Study</span>
+              <strong className="font-mono text-foreground">
+                {totalStudyHours.toFixed(1)}h
+              </strong>
+            </span>
+            <span className="text-border">|</span>
+            <span className="flex items-center gap-1">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              <span className="text-muted-foreground">Free</span>
+              <strong className="font-mono text-foreground">
+                {freeHours.toFixed(1)}h
+              </strong>
+            </span>
+            <span className="text-border">|</span>
+            <span className="flex items-center gap-1">
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+              <span className="text-muted-foreground">Peak</span>
+              <strong className="font-mono text-foreground">
+                {busiestLabel}
+              </strong>
+            </span>
+          </button>
+
+          {viewType === "timeGridWeek" && (
+            <span
+              title="Ctrl + Scroll on timetable to zoom"
+              className="hidden font-mono text-[10.5px] text-muted-foreground 2xl:inline"
+            >
+              Zoom {zoomPct}%
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-2">
@@ -681,8 +920,11 @@ export const CalendarStage: React.FC<CalendarStageProps> = ({
         </div>
       </div>
 
-      {/* Flush Edge-to-Edge FullCalendar Canvas */}
-      <div className="min-h-0 flex-1">
+      {/* Flush Edge-to-Edge FullCalendar Canvas (Right-click empty cell or block for Context Menu) */}
+      <div
+        className="min-h-0 flex-1"
+        onContextMenu={handleBoardContextMenu}
+      >
         <FullCalendar
           ref={calendarRef}
           plugins={[
@@ -702,14 +944,17 @@ export const CalendarStage: React.FC<CalendarStageProps> = ({
           slotDuration="00:30:00"
           snapDuration="00:15:00"
           nowIndicator={true}
-          selectable={true}
-          selectMirror={true}
+          selectable={false}
+          navLinks={viewType === "dayGridMonth"}
+          navLinkDayClick={(date) => {
+            onJumpToDateWeek(toLocalDateIso(date));
+          }}
           editable={true}
           droppable={true}
           dayMaxEvents={3}
           height="calc(100vh - 92px)"
           events={fcEvents}
-          select={handleDateSelect}
+          eventDidMount={handleEventDidMount}
           eventClick={handleEventClick}
           eventDrop={handleDropOrResize}
           eventResize={handleDropOrResize}
@@ -769,6 +1014,253 @@ export const CalendarStage: React.FC<CalendarStageProps> = ({
         />
       </div>
 
+      {/* Frosted-Glass Right-Click Context Menu */}
+      {ctxMenu.open && (
+        <div
+          role="menu"
+          onClick={(e) => e.stopPropagation()}
+          style={{ left: ctxMenu.x, top: ctxMenu.y }}
+          className="fixed z-50 w-56 rounded-xl border bg-popover/95 p-1.5 text-xs text-popover-foreground shadow-xl backdrop-blur-md"
+        >
+          {ctxMenu.target === "empty" && (
+            <>
+              <div className="border-b px-2.5 py-1.5 font-mono text-[10.5px] text-muted-foreground">
+                {ctxMenu.date} · {ctxMenu.startTime}
+              </div>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  const { date, startTime } = ctxMenu;
+                  setCtxMenu({ open: false });
+                  openQuickCreateAt(date, startTime, 60);
+                }}
+                className="mt-1 flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left font-medium hover:bg-accent"
+              >
+                <Plus className="h-3.5 w-3.5 text-primary" />
+                <span>Create event</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={async () => {
+                  const { date, startTime } = ctxMenu;
+                  setCtxMenu({ open: false });
+                  await onQuickBlockBusySlot({
+                    title: "Busy Time",
+                    date,
+                    start_time: startTime,
+                    end_time: addMinutesToTimeStr(startTime, 60),
+                  });
+                }}
+                className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left hover:bg-accent"
+              >
+                <CalendarOff className="h-3.5 w-3.5 text-muted-foreground" />
+                <span>Block busy time here (1h)</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                disabled={!copiedTask}
+                onClick={async () => {
+                  if (!copiedTask) return;
+                  const { date, startTime } = ctxMenu;
+                  setCtxMenu({ open: false });
+                  await onCreateBlock({
+                    title: copiedTask.title,
+                    date,
+                    start_time: startTime,
+                    duration_minutes: copiedTask.duration_minutes,
+                    importance: copiedTask.importance,
+                    recurrence_rule: "NONE",
+                  });
+                }}
+                className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left hover:bg-accent disabled:pointer-events-none disabled:opacity-45"
+              >
+                <ClipboardPaste className="h-3.5 w-3.5 text-muted-foreground" />
+                <span className="truncate">
+                  {copiedTask
+                    ? `Paste "${copiedTask.title}"`
+                    : "Paste task (empty)"}
+                </span>
+              </button>
+            </>
+          )}
+
+          {ctxMenu.target === "scheduled" &&
+            (() => {
+              const blk = ctxMenu.block;
+              const isDone = completedIds.has(blk.block_id);
+              const isPin = pinnedIds.has(blk.block_id);
+              const nextBlk = getNextSameDayBlock(blk);
+              return (
+                <>
+                  <div className="truncate border-b px-2.5 py-1.5 font-semibold text-foreground">
+                    {blk.title}
+                  </div>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setCtxMenu({ open: false });
+                      openInspector(blk);
+                    }}
+                    className="mt-1 flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left hover:bg-accent"
+                  >
+                    <Edit3 className="h-3.5 w-3.5 text-primary" />
+                    <span>Edit session...</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={async () => {
+                      setCtxMenu({ open: false });
+                      await onToggleCompleteBlock(blk);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left hover:bg-accent"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
+                    <span>
+                      {isDone ? "Reopen session" : "Mark Completed"}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={async () => {
+                      setCtxMenu({ open: false });
+                      await onTogglePinBlock(blk);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left hover:bg-accent"
+                  >
+                    <Pin className="h-3.5 w-3.5 text-amber-500" />
+                    <span>{isPin ? "Unpin slot" : "Pin slot"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setCtxMenu({ open: false });
+                      onStartFocusMode(blk);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left hover:bg-accent"
+                  >
+                    <Play className="h-3.5 w-3.5 text-primary" />
+                    <span>Enable Focus Mode</span>
+                  </button>
+
+                  {blk.group_id ? (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={async () => {
+                        setCtxMenu({ open: false });
+                        await onUnlinkBlock(blk.block_id);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left hover:bg-accent"
+                    >
+                      <Unlink className="h-3.5 w-3.5 text-violet-500" />
+                      <span>Unlink from Chain</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={!nextBlk}
+                      onClick={async () => {
+                        if (!nextBlk) return;
+                        setCtxMenu({ open: false });
+                        await onLinkBlocks(
+                          blk.block_id,
+                          nextBlk.block_id,
+                          blk.group_id
+                        );
+                      }}
+                      className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left hover:bg-accent disabled:pointer-events-none disabled:opacity-45"
+                    >
+                      <Link2 className="h-3.5 w-3.5 text-violet-500" />
+                      <span className="truncate">
+                        {nextBlk
+                          ? `Link to "${nextBlk.title}"`
+                          : "Link to Next Task (none)"}
+                      </span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setCopiedTask({
+                        title: blk.title,
+                        duration_minutes: blk.duration_minutes,
+                        importance: 3,
+                      });
+                      setCtxMenu({ open: false });
+                    }}
+                    className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left hover:bg-accent"
+                  >
+                    <Copy className="h-3.5 w-3.5 text-muted-foreground" />
+                    <span>Copy Task (for Paste)</span>
+                  </button>
+
+                  <div className="my-1 border-t" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={async () => {
+                      setCtxMenu({ open: false });
+                      await onDeleteBlock(blk, "single");
+                    }}
+                    className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-destructive hover:bg-destructive/10"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>Delete Session</span>
+                  </button>
+                </>
+              );
+            })()}
+
+          {ctxMenu.target === "fixed" && (
+            <>
+              <div className="truncate border-b px-2.5 py-1.5 font-semibold text-foreground">
+                {ctxMenu.slot.title}
+              </div>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  const endIso = ctxMenu.slot.end_time;
+                  setCtxMenu({ open: false });
+                  openQuickCreateAt(
+                    endIso.slice(0, 10),
+                    endIso.slice(11, 16),
+                    60
+                  );
+                }}
+                className="mt-1 flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left hover:bg-accent"
+              >
+                <Clock className="h-3.5 w-3.5 text-primary" />
+                <span>Schedule Study Right After</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={async () => {
+                  const slot = ctxMenu.slot;
+                  setCtxMenu({ open: false });
+                  await onSkipFixedSlot(slot);
+                }}
+                className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-destructive hover:bg-destructive/10"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Hide Slot for This Week</span>
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
       {/* Quick-Create Session Dialog */}
       <Dialog
         open={createModal.open}
@@ -776,7 +1268,7 @@ export const CalendarStage: React.FC<CalendarStageProps> = ({
       >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>New Scheduled Block</DialogTitle>
+            <DialogTitle>Create Scheduled Session</DialogTitle>
             <DialogDescription>
               {createModal.date} · {createModal.startTime} (
               {createModal.duration} mins)
@@ -787,9 +1279,21 @@ export const CalendarStage: React.FC<CalendarStageProps> = ({
               e.preventDefault();
               if (!newTitle.trim()) return;
               const snap = { ...createModal };
+              let finalTitle = newTitle.trim();
+              if (
+                newCategoryHint === "coding" &&
+                !/lab|homework|code|project|assignment/i.test(finalTitle)
+              ) {
+                finalTitle = `${finalTitle} (Lab)`;
+              } else if (
+                newCategoryHint === "study" &&
+                !/study|exam|review|lecture|read|prep/i.test(finalTitle)
+              ) {
+                finalTitle = `Study: ${finalTitle}`;
+              }
               setCreateModal((p) => ({ ...p, open: false }));
               await onCreateBlock({
-                title: newTitle.trim(),
+                title: finalTitle,
                 date: snap.date,
                 start_time: snap.startTime,
                 duration_minutes: snap.duration,
@@ -836,6 +1340,7 @@ export const CalendarStage: React.FC<CalendarStageProps> = ({
                 }
                 className="rounded-md border bg-background px-2 py-1.5 text-xs"
               >
+                <option value={15}>15m</option>
                 <option value={30}>30m</option>
                 <option value={45}>45m</option>
                 <option value={60}>1h</option>
@@ -844,7 +1349,21 @@ export const CalendarStage: React.FC<CalendarStageProps> = ({
                 <option value={180}>3h</option>
               </select>
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-3 gap-2">
+              <select
+                value={newCategoryHint}
+                onChange={(e) =>
+                  setNewCategoryHint(
+                    e.target.value as "auto" | "study" | "coding" | "personal"
+                  )
+                }
+                className="rounded-md border bg-background px-2 py-1.5 text-xs"
+              >
+                <option value="auto">Auto Category</option>
+                <option value="study">Study Prep (Blue)</option>
+                <option value="coding">Coding Lab (Violet)</option>
+                <option value="personal">Personal (Emerald)</option>
+              </select>
               <select
                 value={newImportance}
                 onChange={(e) => setNewImportance(Number(e.target.value))}
@@ -861,8 +1380,10 @@ export const CalendarStage: React.FC<CalendarStageProps> = ({
                 className="rounded-md border bg-background px-2 py-1.5 text-xs"
               >
                 <option value="NONE">Does not repeat</option>
-                <option value="DAILY">Repeat Daily</option>
-                <option value="WEEKLY">Repeat Weekly</option>
+                <option value="DAILY">Daily</option>
+                <option value="WEEKLY">Weekly</option>
+                <option value="BIWEEKLY">Bi-weekly</option>
+                <option value="MONTHLY">Monthly</option>
               </select>
             </div>
             <div className="flex justify-end gap-2 pt-2">
@@ -958,7 +1479,7 @@ export const CalendarStage: React.FC<CalendarStageProps> = ({
                   }}
                 >
                   <Play className="h-3.5 w-3.5 text-primary" />
-                  <span>Focus</span>
+                  <span>Focus HUD</span>
                 </Button>
                 <Button
                   variant="outline"
@@ -1016,12 +1537,12 @@ export const CalendarStage: React.FC<CalendarStageProps> = ({
                   onChange={(e) => setEditTitle(e.target.value)}
                   className="w-full rounded-md border bg-background px-2.5 py-1.5 text-xs"
                 />
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-4 gap-2">
                   <input
                     type="date"
                     value={editDate}
                     onChange={(e) => setEditDate(e.target.value)}
-                    className="rounded-md border bg-background px-2 py-1.5 text-xs"
+                    className="col-span-2 rounded-md border bg-background px-2 py-1.5 text-xs"
                   />
                   <input
                     type="time"
@@ -1039,6 +1560,21 @@ export const CalendarStage: React.FC<CalendarStageProps> = ({
                     onChange={(e) => setEditDuration(Number(e.target.value))}
                     className="rounded-md border bg-background px-2 py-1.5 text-xs"
                   />
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground">Repeat rule</span>
+                  <select
+                    value={editRecurrence}
+                    onChange={(e) => setEditRecurrence(e.target.value)}
+                    className="rounded-md border bg-background px-2.5 py-1 text-xs"
+                  >
+                    <option value="NONE">Does not repeat</option>
+                    <option value="DAILY">Daily</option>
+                    <option value="WEEKLY">Weekly</option>
+                    <option value="BIWEEKLY">Bi-weekly</option>
+                    <option value="MONTHLY">Monthly</option>
+                  </select>
                 </div>
 
                 {/* Task Chaining */}
@@ -1163,13 +1699,11 @@ export const CalendarStage: React.FC<CalendarStageProps> = ({
                   onClick={() => {
                     const endIso = selectedFixed.end_time;
                     setSelectedFixed(null);
-                    setNewTitle("");
-                    setCreateModal({
-                      open: true,
-                      date: endIso.slice(0, 10),
-                      startTime: endIso.slice(11, 16),
-                      duration: 60,
-                    });
+                    openQuickCreateAt(
+                      endIso.slice(0, 10),
+                      endIso.slice(11, 16),
+                      60
+                    );
                   }}
                 >
                   <Clock className="h-3.5 w-3.5" />

@@ -135,3 +135,29 @@ export interface TaskPoolItem {
   importance: number;
   urgent?: boolean;
 }
+
+export interface NoteBlock {
+  id: string;
+  type: "h1" | "h2" | "h3" | "p" | "bullet" | "number" | "todo" | "quote" | "divider";
+  text: string;
+  checked?: boolean;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  strike?: boolean;
+}
+
+export interface NotePage {
+  id: string;
+  title: string;
+  updatedAt: number;
+  blocks: NoteBlock[];
+}
+
+export interface NotificationItem {
+  id: string;
+  title: string;
+  detail?: string;
+  timestamp: number;
+  read: boolean;
+}
