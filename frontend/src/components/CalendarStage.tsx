@@ -78,9 +78,10 @@ interface CalendarStageProps {
   onSeedGreedyDemo: () => void;
   seedingDemo: boolean;
   onOpenLab: () => void;
-  // Layout resize triggers
+  // Layout resize triggers & scheduler luminance state
   leftCollapsed: boolean;
   rightOpen: boolean;
+  boardGlowPhase: "idle" | "active" | "settling";
   // CRUD
   onCreateBlock: (payload: {
     title: string;
@@ -157,6 +158,7 @@ export const CalendarStage: React.FC<CalendarStageProps> = ({
   onOpenLab,
   leftCollapsed,
   rightOpen,
+  boardGlowPhase,
   onCreateBlock,
   onUpdateBlock,
   onDeleteBlock,
@@ -671,8 +673,17 @@ export const CalendarStage: React.FC<CalendarStageProps> = ({
         </div>
       </div>
 
-      {/* Flush Edge-to-Edge FullCalendar Canvas */}
-      <div className="min-h-0 flex-1">
+      {/* Flush Edge-to-Edge FullCalendar Canvas with Scheduler Luminance Surge & Slow Settle */}
+      <div
+        className={cn(
+          "calendar-board-shell min-h-0 flex-1",
+          boardGlowPhase === "active" && "is-scheduling-active",
+          boardGlowPhase === "settling" && "is-scheduling-settling"
+        )}
+      >
+        {boardGlowPhase === "active" && (
+          <div className="scheduler-sweep-bar" aria-hidden="true" />
+        )}
         <FullCalendar
           ref={calendarRef}
           plugins={[
