@@ -45,7 +45,18 @@ from src.api.routes import router as api_router
 from src.api.settings import Settings
 from src.capabilities.reoptimizer import block_out, free_capacity
 from src.capabilities.retrieval import RetrievalEngine
-from src.capabilities.scheduler import DAILY_CAP_HARD_MINUTES, calculate_priority_score, schedule_tasks
+from src.capabilities.scheduler import (
+    ANTI_GREEDY_X_PRIORITY_THRESHOLD,
+    ANTI_GREEDY_Y_DAYS_THRESHOLD,
+    ANTI_GREEDY_Z_DAILY_TASK_LIMIT,
+    BREAK_DURATION_MINUTES,
+    DAILY_CAP_HARD_MINUTES,
+    DAGResolver,
+    PriorityScorer,
+    calculate_priority_score,
+    get_free_intervals,
+    schedule_tasks,
+)
 from src.orchestration.router import PLANNING_HORIZON_DAYS, _remap, approve_proposal, process_request
 from src.orchestration.state import SESSION_MANAGER
 from src.schemas import FixedSlot, OrchestratorResponse, ScheduledBlock, ScheduleResult, TaskItem
@@ -1404,6 +1415,326 @@ def create_ui_app(settings: Optional[Settings] = None) -> FastAPI:
             "busy_slots": [s.model_dump(mode="json") for s in busy],
             "blocks": [b.model_dump(mode="json") for b in blocks],
             "tasks": [t.model_dump(mode="json") for t in tasks],
+        }
+
+    @app.get("/api/schedule/compare-greedy")
+    def api_compare_greedy(
+        request: Request,
+        week_start: Optional[str] = Query(default=None),
+        reference_now: Optional[str] = Query(default=None),
+    ) -> dict[str, Any]:
+        """
+        Computes a real side-by-side comparison between:
+          1. Our Anti-Greedy Solver (actual scheduled blocks with multi-day chunk spacing,
+             temporal deferral P(t) < X & deadline > Y days, 15m recovery breaks, and 6.0h hard cap)
+          2. A Naive Earliest-Fit Greedy Scheduler (packs tasks back-to-back into the earliest
+             available open intervals without daily chunk pacing or recovery breaks).
+        """
+        import math
+
+        cfg = _get_cfg(request)
+        now = _resolve_ref_now(request, reference_now)
+        if week_start:
+            try:
+                raw_day = date.fromisoformat(week_start[:10])
+                monday = raw_day - timedelta(days=raw_day.weekday())
+            except ValueError:
+                monday = now.date() - timedelta(days=now.date().weekday())
+        else:
+            monday = now.date() - timedelta(days=now.date().weekday())
+
+        start_dt = datetime.combine(monday, time(0, 0))
+        end_dt = start_dt + timedelta(days=7)
+
+        session = SESSION_MANAGER.get()
+        with deps.open_store(cfg) as store:
+            fixed = _active_fixed_slots(cfg, store, start_dt, end_dt)
+            anti_blocks = [
+                session.apply_block_metadata(b)
+                for b in store.blocks(start_dt, end_dt)
+                if b.block_id not in session.completed_block_ids
+            ]
+            task_map = {t.task_id: session.apply_task_metadata(t) for t in store.tasks()}
+
+        if anti_blocks:
+            earliest_blk_day = min(b.start_time.date() for b in anti_blocks)
+            pack_anchor = datetime.combine(earliest_blk_day, time(7, 0))
+        else:
+            pack_anchor = max(
+                start_dt.replace(hour=7, minute=0),
+                _snap_15(now) if start_dt <= now < end_dt else start_dt.replace(hour=7, minute=0),
+            )
+
+        # Group actual blocks by task_id so we pack the exact same workload greedily
+        workload_by_task: dict[str, int] = {}
+        first_block_by_task: dict[str, ScheduledBlock] = {}
+        for b in sorted(anti_blocks, key=lambda x: x.start_time):
+            workload_by_task[b.task_id] = workload_by_task.get(b.task_id, 0) + b.duration_minutes
+            if b.task_id not in first_block_by_task:
+                first_block_by_task[b.task_id] = b
+
+        tasks_for_greedy: list[TaskItem] = []
+        for tid, mins in workload_by_task.items():
+            base_t = task_map.get(tid)
+            sample_b = first_block_by_task[tid]
+            clean_title = sample_b.title.split(" (Part ")[0].split(" (Phần ")[0].strip()
+            if base_t is not None:
+                t_copy = base_t.model_copy(
+                    update={
+                        "title": clean_title or base_t.title,
+                        "estimated_minutes": mins,
+                    }
+                )
+            else:
+                t_copy = TaskItem(
+                    task_id=tid,
+                    title=clean_title or sample_b.title,
+                    estimated_minutes=mins,
+                    deadline=end_dt - timedelta(hours=1),
+                    importance=3,
+                    priority_score=sample_b.priority_score or 50.0,
+                )
+            tasks_for_greedy.append(t_copy)
+
+        # Sort tasks via DAGResolver + PriorityScorer (same priority order, but packed greedily!)
+        try:
+            ordered = DAGResolver().resolve_order(tasks_for_greedy)
+        except Exception:
+            ordered = tasks_for_greedy
+        scorer = PriorityScorer(reference_time=pack_anchor)
+        for t in ordered:
+            if not t.priority_score:
+                t.priority_score = scorer.compute_score(t, pack_anchor)
+
+        # Naive Earliest-Fit Greedy Packer: no anti-greedy multi-day spacing, no 15m recovery breaks,
+        # packs each task sequentially into the earliest open intervals >= 30m (up to 10h/day cramming).
+        free_Pool = list(get_free_intervals(pack_anchor, end_dt, fixed))
+        greedy_blocks: list[dict[str, Any]] = []
+        greedy_daily_mins: dict[date, int] = {}
+        prereq_finish: dict[str, datetime] = {}
+
+        # Preserve DAG order while preferring higher priority among ready tasks
+        remaining_tasks = list(ordered)
+        scheduled_set: set[str] = set()
+        while remaining_tasks:
+            ready = [
+                t for t in remaining_tasks
+                if all(d in scheduled_set or d not in workload_by_task for d in (t.dependencies or []))
+            ]
+            if not ready:
+                ready = [remaining_tasks[0]]
+            ready.sort(key=lambda t: -(t.priority_score or 0.0))
+            curr = ready[0]
+            remaining_tasks.remove(curr)
+
+            need = int(curr.estimated_minutes or 60)
+            earliest = pack_anchor
+            for dep_id in (curr.dependencies or []):
+                if dep_id in prereq_finish and prereq_finish[dep_id] > earliest:
+                    earliest = prereq_finish[dep_id]
+
+            idx = 0
+            part_num = 1
+            last_end = earliest
+            while need > 0 and idx < len(free_Pool):
+                iv_start, iv_end = free_Pool[idx]
+                eff_start = max(iv_start, earliest)
+                eff_start = _snap_15(eff_start)
+                avail = int((iv_end - eff_start).total_seconds() // 60)
+                day_used = greedy_daily_mins.get(eff_start.date(), 0)
+                day_room = max(0, 600 - day_used)  # Naive greedy crams up to 10h/day until exhausted
+                take = min(need, avail, day_room)
+                # Snap to 15m
+                take = (take // 15) * 15
+                if take < 15 or eff_start >= iv_end:
+                    idx += 1
+                    continue
+
+                blk_end = eff_start + timedelta(minutes=take)
+                greedy_blocks.append(
+                    {
+                        "block_id": f"GREEDY_{curr.task_id}_{part_num:02d}",
+                        "task_id": curr.task_id,
+                        "title": f"[Greedy] {curr.title}",
+                        "raw_title": curr.title,
+                        "start_time": eff_start.isoformat(),
+                        "end_time": blk_end.isoformat(),
+                        "duration_minutes": take,
+                        "priority_score": round(float(curr.priority_score or 50.0), 1),
+                    }
+                )
+                greedy_daily_mins[eff_start.date()] = day_used + take
+                need -= take
+                part_num += 1
+                last_end = blk_end
+
+                # Update free_Pool interval without any 15-minute recovery buffer (0m break)
+                new_ivs: list[tuple[datetime, datetime]] = []
+                if eff_start > iv_start:
+                    new_ivs.append((iv_start, eff_start))
+                if blk_end < iv_end:
+                    new_ivs.append((blk_end, iv_end))
+                free_Pool = free_Pool[:idx] + new_ivs + free_Pool[idx + 1 :]
+                if eff_start == iv_start and blk_end < iv_end:
+                    # stay on current index (the remainder)
+                    pass
+                else:
+                    idx = 0
+
+            prereq_finish[curr.task_id] = last_end
+            scheduled_set.add(curr.task_id)
+
+        day_labels = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+        daily_comparison: list[dict[str, Any]] = []
+        greedy_hrs_list: list[float] = []
+        anti_hrs_list: list[float] = []
+
+        for offset in range(7):
+            d = monday + timedelta(days=offset)
+            fixed_m = sum(
+                int((min(f.end_time, datetime.combine(d + timedelta(days=1), time(0, 0))) - max(f.start_time, datetime.combine(d, time(0, 0)))).total_seconds() // 60)
+                for f in fixed
+                if f.category not in ("sleep", "meal") and f.start_time.date() == d
+            )
+            anti_m = sum(b.duration_minutes for b in anti_blocks if b.start_time.date() == d)
+            greedy_m = sum(int(gb["duration_minutes"]) for gb in greedy_blocks if gb["start_time"][:10] == d.isoformat())
+
+            g_h = round(greedy_m / 60.0, 2)
+            a_h = round(anti_m / 60.0, 2)
+            f_h = round(max(0, fixed_m) / 60.0, 2)
+            greedy_hrs_list.append(g_h)
+            anti_hrs_list.append(a_h)
+            daily_comparison.append(
+                {
+                    "day": day_labels[offset],
+                    "date": d.isoformat(),
+                    "fixed_hours": f_h,
+                    "greedy_study_hours": g_h,
+                    "anti_greedy_study_hours": a_h,
+                    "greedy_total_hours": round(f_h + g_h, 2),
+                    "anti_greedy_total_hours": round(f_h + a_h, 2),
+                    "daily_cap_hours": round(DAILY_CAP_HARD_MINUTES / 60.0, 1),
+                }
+            )
+
+        def _std(vals: list[float]) -> float:
+            if not vals:
+                return 0.0
+            mean = sum(vals) / len(vals)
+            return math.sqrt(sum((v - mean) ** 2 for v in vals) / len(vals))
+
+        std_g = _std(greedy_hrs_list)
+        std_a = _std(anti_hrs_list)
+        var_reduction = round(((std_g - std_a) / std_g) * 100.0, 1) if std_g > 0.05 else 0.0
+
+        peak_g = max(greedy_hrs_list) if greedy_hrs_list else 0.0
+        peak_a = max(anti_hrs_list) if anti_hrs_list else 0.0
+        burnout_g = sum(1 for h in greedy_hrs_list if h > 4.5)
+        burnout_a = sum(1 for h in anti_hrs_list if h > 4.5)
+        active_days_g = sum(1 for h in greedy_hrs_list if h > 0)
+        active_days_a = sum(1 for h in anti_hrs_list if h > 0)
+
+        return {
+            "week_start": monday.isoformat(),
+            "has_tasks": len(anti_blocks) > 0,
+            "algorithm_params": {
+                "priority_threshold_x": ANTI_GREEDY_X_PRIORITY_THRESHOLD,
+                "days_horizon_y": ANTI_GREEDY_Y_DAYS_THRESHOLD,
+                "daily_task_limit_z": ANTI_GREEDY_Z_DAILY_TASK_LIMIT,
+                "break_buffer_minutes": BREAK_DURATION_MINUTES,
+                "daily_hard_cap_hours": round(DAILY_CAP_HARD_MINUTES / 60.0, 1),
+            },
+            "greedy_blocks": greedy_blocks,
+            "anti_greedy_blocks": [b.model_dump(mode="json") for b in anti_blocks],
+            "daily_comparison": daily_comparison,
+            "metrics": {
+                "peak_daily_greedy_hours": round(peak_g, 2),
+                "peak_daily_anti_greedy_hours": round(peak_a, 2),
+                "std_dev_greedy": round(std_g, 2),
+                "std_dev_anti_greedy": round(std_a, 2),
+                "variance_reduction_pct": max(0.0, var_reduction),
+                "burnout_days_greedy": burnout_g,
+                "burnout_days_anti_greedy": burnout_a,
+                "active_days_greedy": active_days_g,
+                "active_days_anti_greedy": active_days_a,
+                "recovery_breaks_minutes": len(anti_blocks) * BREAK_DURATION_MINUTES,
+            },
+        }
+
+    @app.post("/api/schedule/seed-anti-greedy-demo")
+    def api_seed_anti_greedy_demo(
+        request: Request,
+        body: dict[str, Any] = Body(default_factory=dict),
+    ) -> dict[str, Any]:
+        """
+        Seeds a realistic 4-course university exam week into the target week using the real
+        Anti-Greedy + DAG ScheduleSolver so live demos immediately showcase multi-day spacing
+        versus Naive Earliest-Fit Greedy cramming.
+        """
+        cfg = _get_cfg(request)
+        raw_week = (body.get("week_start") or "").strip()
+        now = _resolve_ref_now(request, body.get("reference_now"))
+        if raw_week:
+            try:
+                d0 = date.fromisoformat(raw_week[:10])
+                monday = d0 - timedelta(days=d0.weekday())
+            except ValueError:
+                monday = now.date() - timedelta(days=now.date().weekday())
+        else:
+            monday = now.date() - timedelta(days=now.date().weekday())
+
+        # Plan across the full viewed week starting Monday 08:00 so all 7 columns (Mon-Sun) showcase spacing
+        anchor = datetime.combine(monday, time(8, 0))
+        window_end = anchor + timedelta(days=7)
+
+        demo_specs = [
+            ("DEMO_T1", "Calculus II Midterm Prep", 240, 2, datetime.combine(monday + timedelta(days=6), time(21, 0)), []),
+            ("DEMO_T2", "DSA Graph & Heap Practice", 240, 2, datetime.combine(monday + timedelta(days=6), time(22, 0)), []),
+            ("DEMO_T3", "Computer Networks Lab Report", 180, 2, datetime.combine(monday + timedelta(days=6), time(22, 30)), ["DEMO_T2"]),
+            ("DEMO_T4", "Software Architecture Review", 180, 2, datetime.combine(monday + timedelta(days=6), time(23, 0)), []),
+        ]
+
+        demo_tasks: list[TaskItem] = []
+        scorer = PriorityScorer(reference_time=anchor)
+        for tid, title, mins, imp, dl, deps_list in demo_specs:
+            t = TaskItem(
+                task_id=tid,
+                title=title,
+                estimated_minutes=mins,
+                importance=imp,
+                deadline=dl,
+                dependencies=deps_list,
+                is_splittable=True,
+                splittable=True,
+                duration_provenance="user_explicit",
+            )
+            t.priority_score = scorer.compute_score(t, anchor)
+            demo_tasks.append(t)
+
+        session = SESSION_MANAGER.get()
+        with deps.open_store(cfg) as store:
+            fixed = _active_fixed_slots(cfg, store, anchor, window_end)
+            existing_blocks, _ = _active_scheduled_blocks(store, anchor, window_end)
+            solved = schedule_tasks(
+                demo_tasks,
+                fixed,
+                anchor,
+                window_end,
+                existing_blocks=existing_blocks,
+                allow_soft_ceiling=False,
+            )
+            mapping = store.commit_schedule(demo_tasks, solved.scheduled_blocks, anchor)
+            c_tasks, c_blocks = _remap(demo_tasks, solved.scheduled_blocks, mapping)
+            session.scheduled_blocks = [session.apply_block_metadata(b) for b in store.blocks()]
+            session.active_tasks = [session.apply_task_metadata(t) for t in store.tasks()]
+
+        return {
+            "seeded": True,
+            "week_start": monday.isoformat(),
+            "tasks_count": len(c_tasks),
+            "blocks_count": len(c_blocks),
+            "total_minutes": sum(b.duration_minutes for b in c_blocks),
+            "message": f"Loaded 4 exam-week courses ({len(c_blocks)} spaced Anti-Greedy sessions)",
         }
 
     @app.get("/api/notes")

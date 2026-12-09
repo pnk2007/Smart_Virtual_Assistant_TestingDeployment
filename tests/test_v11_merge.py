@@ -172,3 +172,26 @@ def test_go_swim_at_2pm_about_2_hours_parses_1400_and_schedules_without_deadline
     assert blk.title == "Go swim"
     assert blk.duration_minutes == 120
     assert blk.entry_type == "personal_commitment"
+
+
+def test_greedy_vs_anti_greedy_comparison_and_demo_seed(ui_client):
+    seed_resp = ui_client.post(
+        "/api/schedule/seed-anti-greedy-demo",
+        json={"week_start": "2026-12-07"},
+    ).json()
+    assert seed_resp["seeded"] is True
+    assert seed_resp["tasks_count"] == 4
+    assert seed_resp["blocks_count"] >= 8
+
+    cmp_resp = ui_client.get("/api/schedule/compare-greedy?week_start=2026-12-07").json()
+    assert cmp_resp["has_tasks"] is True
+    assert len(cmp_resp["daily_comparison"]) == 7
+    assert len(cmp_resp["greedy_blocks"]) >= 4
+    assert len(cmp_resp["anti_greedy_blocks"]) >= 8
+
+    metrics = cmp_resp["metrics"]
+    assert metrics["peak_daily_anti_greedy_hours"] < metrics["peak_daily_greedy_hours"]
+    assert metrics["variance_reduction_pct"] >= 30.0
+    assert metrics["burnout_days_anti_greedy"] < metrics["burnout_days_greedy"]
+    assert metrics["active_days_anti_greedy"] > metrics["active_days_greedy"]
+

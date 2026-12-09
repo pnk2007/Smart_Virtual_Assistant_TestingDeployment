@@ -83,3 +83,7 @@ Desktop.ini
 
 # Temporary screenshots / files written by the Claude desktop app
 Claude outputs/
+
+# Frontend dependencies
+node_modules/
+frontend/node_modules/

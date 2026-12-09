@@ -1,0 +1,228 @@
+/*! Notion & Linear Minimalist Design System Tokens: #FBFBFA | #2383E2 */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --notion-sidebar-hex: #FBFBFA;
+    --notion-blue-hex: #2383E2;
+    --background: 0 0% 100%;
+    --foreground: 240 10% 10%;
+    --card: 0 0% 100%;
+    --card-foreground: 240 10% 10%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 240 10% 10%;
+    --primary: 210 77% 51%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 240 5% 96%;
+    --secondary-foreground: 240 6% 15%;
+    --muted: 60 9% 98%;
+    --muted-foreground: 240 4% 46%;
+    --accent: 240 5% 96%;
+    --accent-foreground: 240 6% 12%;
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 240 6% 90%;
+    --input: 240 6% 88%;
+    --ring: 210 77% 51%;
+    --radius: 0.5rem;
+    --sidebar-surface: #FBFBFA;
+  }
+
+  .dark {
+    --background: 240 6% 7%;
+    --foreground: 240 5% 96%;
+    --card: 240 6% 10%;
+    --card-foreground: 240 5% 96%;
+    --popover: 240 6% 11%;
+    --popover-foreground: 240 5% 96%;
+    --primary: 210 85% 56%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 240 5% 15%;
+    --secondary-foreground: 240 5% 94%;
+    --muted: 240 5% 13%;
+    --muted-foreground: 240 5% 63%;
+    --accent: 240 5% 16%;
+    --accent-foreground: 240 5% 96%;
+    --destructive: 0 68% 54%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 240 5% 17%;
+    --input: 240 5% 18%;
+    --ring: 210 85% 56%;
+    --sidebar-surface: #151518;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  html {
+    font-size: calc(16px * var(--font-scale, 1));
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+}
+
+/* =========================================================================
+   FullCalendar v6 — Linear / Notion Calendar Minimalist Theme Overrides
+   ========================================================================= */
+.fc {
+  --fc-border-color: hsl(var(--border));
+  --fc-page-bg-color: transparent;
+  --fc-neutral-bg-color: hsl(var(--muted));
+  --fc-list-event-hover-bg-color: hsl(var(--accent));
+  --fc-today-bg-color: rgba(35, 131, 226, 0.045);
+  --fc-now-indicator-color: #ef4444;
+  font-family: inherit;
+}
+
+.dark .fc {
+  --fc-today-bg-color: rgba(56, 139, 253, 0.06);
+}
+
+.fc .fc-scrollgrid {
+  border-radius: 0.625rem;
+  overflow: hidden;
+  border: 1px solid hsl(var(--border));
+}
+
+.fc .fc-col-header-cell {
+  background: hsl(var(--card));
+  padding: 8px 4px;
+  font-weight: 500;
+  font-size: 0.775rem;
+  color: hsl(var(--muted-foreground));
+}
+
+.fc .fc-day-today .fc-col-header-cell-cushion {
+  color: #2383E2;
+  font-weight: 600;
+}
+
+.fc .fc-timegrid-slot {
+  height: var(--fc-slot-height, 1.75rem);
+  border-bottom-style: dotted;
+}
+
+.fc .fc-timegrid-slot-label-cushion {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 0.68rem;
+  color: hsl(var(--muted-foreground));
+  padding-right: 8px;
+}
+
+.fc .fc-timegrid-event,
+.fc .fc-daygrid-event {
+  border-radius: 6px;
+  border-width: 1px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+  transition: transform 140ms ease, box-shadow 140ms ease, opacity 140ms ease;
+}
+
+.fc .fc-timegrid-event:hover,
+.fc .fc-daygrid-event:hover {
+  z-index: 20 !important;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.14);
+}
+
+/* Category-styled calendar blocks */
+.fc-event-study {
+  background-color: rgba(35, 131, 226, 0.12) !important;
+  border-color: rgba(35, 131, 226, 0.28) !important;
+  border-left: 3px solid #2383E2 !important;
+  color: #15589c !important;
+}
+.dark .fc-event-study {
+  background-color: rgba(56, 139, 253, 0.17) !important;
+  border-color: rgba(56, 139, 253, 0.34) !important;
+  border-left: 3px solid #529cca !important;
+  color: #bfdbfe !important;
+}
+
+.fc-event-coding {
+  background-color: rgba(139, 92, 246, 0.12) !important;
+  border-color: rgba(139, 92, 246, 0.28) !important;
+  border-left: 3px solid #8b5cf6 !important;
+  color: #5b21b6 !important;
+}
+.dark .fc-event-coding {
+  background-color: rgba(139, 92, 246, 0.18) !important;
+  border-color: rgba(139, 92, 246, 0.35) !important;
+  border-left: 3px solid #a78bfa !important;
+  color: #ddd6fe !important;
+}
+
+.fc-event-personal {
+  background-color: rgba(16, 185, 129, 0.12) !important;
+  border-color: rgba(16, 185, 129, 0.28) !important;
+  border-left: 3px solid #10b981 !important;
+  color: #065f46 !important;
+}
+.dark .fc-event-personal {
+  background-color: rgba(16, 185, 129, 0.17) !important;
+  border-color: rgba(16, 185, 129, 0.34) !important;
+  border-left: 3px solid #34d399 !important;
+  color: #a7f3d0 !important;
+}
+
+.fc-event-fixed {
+  background-color: rgba(113, 113, 122, 0.10) !important;
+  border-color: rgba(113, 113, 122, 0.22) !important;
+  border-left: 3px solid #71717a !important;
+  color: #52525b !important;
+}
+.dark .fc-event-fixed {
+  background-color: rgba(113, 113, 122, 0.16) !important;
+  border-color: rgba(113, 113, 122, 0.28) !important;
+  border-left: 3px solid #a1a1aa !important;
+  color: #d4d4d8 !important;
+}
+
+/* Naive Greedy Ghost Overlay Block */
+.fc-event-greedy-ghost {
+  background-color: rgba(249, 115, 22, 0.13) !important;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(249, 115, 22, 0.08),
+    rgba(249, 115, 22, 0.08) 6px,
+    transparent 6px,
+    transparent 12px
+  ) !important;
+  border: 1.5px dashed #f97316 !important;
+  border-left: 3px dashed #ea580c !important;
+  color: #c2410c !important;
+  pointer-events: auto;
+}
+.dark .fc-event-greedy-ghost {
+  background-color: rgba(249, 115, 22, 0.16) !important;
+  border: 1.5px dashed #fb923c !important;
+  border-left: 3px dashed #f97316 !important;
+  color: #fed7aa !important;
+}
+
+.fc-event-completed {
+  opacity: 0.52 !important;
+}
+.fc-event-completed .fc-event-title {
+  text-decoration: line-through;
+}
+
+/* Thin subtle scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(140, 140, 150, 0.25);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(140, 140, 150, 0.45);
+}
