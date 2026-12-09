@@ -78,10 +78,10 @@ interface CalendarStageProps {
   onSeedGreedyDemo: () => void;
   seedingDemo: boolean;
   onOpenLab: () => void;
-  // Layout resize triggers & scheduler luminance state
+  // Layout resize triggers & per-task luminance state
   leftCollapsed: boolean;
   rightOpen: boolean;
-  boardGlowPhase: "idle" | "active" | "settling";
+  highlightedBlockIds: Set<string>;
   // CRUD
   onCreateBlock: (payload: {
     title: string;
@@ -158,7 +158,7 @@ export const CalendarStage: React.FC<CalendarStageProps> = ({
   onOpenLab,
   leftCollapsed,
   rightOpen,
-  boardGlowPhase,
+  highlightedBlockIds,
   onCreateBlock,
   onUpdateBlock,
   onDeleteBlock,
@@ -273,6 +273,7 @@ export const CalendarStage: React.FC<CalendarStageProps> = ({
       if (!feedVisibility[cat.key]) continue;
       const isCompleted = completedIds.has(blk.block_id);
       const isPinned = pinnedIds.has(blk.block_id);
+      const isNewlyScheduled = highlightedBlockIds.has(blk.block_id);
       list.push({
         id: blk.block_id,
         title: blk.title,
@@ -282,6 +283,7 @@ export const CalendarStage: React.FC<CalendarStageProps> = ({
         classNames: [
           `fc-event-${cat.key}`,
           isCompleted ? "fc-event-completed" : "",
+          isNewlyScheduled ? "fc-event-newly-scheduled" : "",
         ].filter(Boolean),
         extendedProps: {
           kind: "scheduled",
@@ -317,6 +319,7 @@ export const CalendarStage: React.FC<CalendarStageProps> = ({
     feedVisibility,
     completedIds,
     pinnedIds,
+    highlightedBlockIds,
     showGreedyGhost,
     greedyData,
     viewType,
@@ -480,7 +483,12 @@ export const CalendarStage: React.FC<CalendarStageProps> = ({
             </span>
           </div>
         )}
-        <div className="truncate text-[11.5px] font-semibold tracking-tight">
+        <div
+          className={cn(
+            "text-[11.5px] font-semibold tracking-tight",
+            isShort ? "truncate" : "line-clamp-2 whitespace-normal break-words"
+          )}
+        >
           {arg.event.title}
         </div>
         {blk && blk.duration_minutes >= 90 && blk.priority_score ? (
@@ -673,17 +681,8 @@ export const CalendarStage: React.FC<CalendarStageProps> = ({
         </div>
       </div>
 
-      {/* Flush Edge-to-Edge FullCalendar Canvas with Scheduler Luminance Surge & Slow Settle */}
-      <div
-        className={cn(
-          "calendar-board-shell min-h-0 flex-1",
-          boardGlowPhase === "active" && "is-scheduling-active",
-          boardGlowPhase === "settling" && "is-scheduling-settling"
-        )}
-      >
-        {boardGlowPhase === "active" && (
-          <div className="scheduler-sweep-bar" aria-hidden="true" />
-        )}
+      {/* Flush Edge-to-Edge FullCalendar Canvas */}
+      <div className="min-h-0 flex-1">
         <FullCalendar
           ref={calendarRef}
           plugins={[

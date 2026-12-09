@@ -215,41 +215,34 @@ export function App() {
     remainingSeconds: 1500,
   });
 
-  // Undo / Redo, Scheduler Luminance & Toasts
+  // Undo / Redo, Per-Task Luminance & Toasts
   const [undoStack, setUndoStack] = useState<HistorySnapshot[]>([]);
   const [redoStack, setRedoStack] = useState<HistorySnapshot[]>([]);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
-  const [boardGlowPhase, setBoardGlowPhase] = useState<
-    "idle" | "active" | "settling"
-  >("idle");
-  const settleTimerRef = useRef<number | null>(null);
-
-  const withSchedulerLuminance = useCallback(
-    async <T,>(taskFn: () => Promise<T>): Promise<T> => {
-      if (settleTimerRef.current !== null) {
-        window.clearTimeout(settleTimerRef.current);
-        settleTimerRef.current = null;
-      }
-      const startedAt = performance.now();
-      setBoardGlowPhase("active");
-      try {
-        const result = await taskFn();
-        // Ensure at least a 240ms active brightening beat even for instant <15ms offline solves
-        const elapsed = performance.now() - startedAt;
-        if (elapsed < 240) {
-          await new Promise((r) => window.setTimeout(r, 240 - elapsed));
-        }
-        return result;
-      } finally {
-        setBoardGlowPhase("settling");
-        settleTimerRef.current = window.setTimeout(() => {
-          setBoardGlowPhase("idle");
-          settleTimerRef.current = null;
-        }, 2200);
-      }
-    },
-    []
+  const [highlightedBlockIds, setHighlightedBlockIds] = useState<Set<string>>(
+    new Set()
   );
+  const highlightTimerRef = useRef<number | null>(null);
+  const prevWeekRef = useRef<string | null>(null);
+  const prevBlockFingerprintsRef = useRef<Map<string, string>>(new Map());
+
+  const flashTaskBlocks = useCallback((ids: string[]) => {
+    const cleanIds = Array.from(new Set(ids.filter(Boolean)));
+    if (cleanIds.length === 0) return;
+    if (highlightTimerRef.current !== null) {
+      window.clearTimeout(highlightTimerRef.current);
+      highlightTimerRef.current = null;
+    }
+    // Reset then apply on next animation frame so repeat edits to the same block replay the glow
+    setHighlightedBlockIds(new Set());
+    window.requestAnimationFrame(() => {
+      setHighlightedBlockIds(new Set(cleanIds));
+      highlightTimerRef.current = window.setTimeout(() => {
+        setHighlightedBlockIds(new Set());
+        highlightTimerRef.current = null;
+      }, 2650);
+    });
+  }, []);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
@@ -303,9 +296,38 @@ export function App() {
   );
 
   const refreshSchedule = useCallback(
-    async (targetWeek = weekStart) => {
+    async (
+      targetWeek = weekStart,
+      opts?: { highlightChanges?: boolean; explicitBlockIds?: string[] }
+    ) => {
       try {
         const wData = await api.getWeekSchedule(targetWeek);
+        const nextBlocks: ScheduledBlockItem[] = wData.blocks || [];
+        const nextFingerprints = new Map<string, string>();
+        for (const b of nextBlocks) {
+          nextFingerprints.set(
+            b.block_id,
+            `${b.start_time}|${b.end_time}|${b.title}`
+          );
+        }
+
+        if (opts?.highlightChanges) {
+          const toFlash: string[] = [...(opts.explicitBlockIds || [])];
+          if (prevWeekRef.current === targetWeek) {
+            for (const b of nextBlocks) {
+              const prevFp = prevBlockFingerprintsRef.current.get(b.block_id);
+              const currFp = nextFingerprints.get(b.block_id);
+              if (!prevFp || prevFp !== currFp) {
+                toFlash.push(b.block_id);
+              }
+            }
+          }
+          flashTaskBlocks(toFlash);
+        }
+
+        prevWeekRef.current = targetWeek;
+        prevBlockFingerprintsRef.current = nextFingerprints;
+
         setWeekData(wData);
         if (viewType === "dayGridMonth") {
           const mData = await api.getMonthSchedule(
@@ -323,7 +345,7 @@ export function App() {
         showToast(err.message || "Could not load schedule");
       }
     },
-    [weekStart, viewType, monthCursor, showToast]
+    [weekStart, viewType, monthCursor, showToast, flashTaskBlocks]
   );
 
   useEffect(() => {
@@ -555,7 +577,10 @@ export function App() {
           },
         ]);
         showToast(resp.message || "Schedule updated");
-        await refreshSchedule(nextWeek);
+        await refreshSchedule(nextWeek, {
+          highlightChanges: true,
+          explicitBlockIds: blocks.map((b) => b.block_id),
+        });
         return;
       }
 
@@ -607,10 +632,8 @@ export function App() {
     ]);
     setIsThinking(true);
     try {
-      await withSchedulerLuminance(async () => {
-        const resp = await api.submitPrompt(text, language, draftId);
-        await handleOrchestratorResponse(resp);
-      });
+      const resp = await api.submitPrompt(text, language, draftId);
+      await handleOrchestratorResponse(resp);
     } catch (err: any) {
       setMessages((prev) => [
         ...prev,
@@ -632,30 +655,28 @@ export function App() {
     pushUndo("Seed 4-Course Exam Week");
     setSeedingDemo(true);
     try {
-      await withSchedulerLuminance(async () => {
-        const res = await api.seedAntiGreedyDemo(weekStart);
-        setShowGreedyGhost(true);
-        await refreshSchedule(weekStart);
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: `SEED_${Date.now()}`,
-            role: "assistant",
-            tone: "ok",
-            badge: "ANTI-GREEDY DEMO",
-            text: `${res.message}. Dashed orange [GREEDY] ghost blocks are now overlaid on your timetable so you can compare Naive cramming vs. Anti-Greedy spacing.`,
-            blocksCreated: res.blocks_count,
-            pipeline: [
-              { stage: "4 Courses (14h)", detail: "Demo workload", status: "done" },
-              { stage: "Kahn's DAG", detail: "DSA -> Networks Lab", status: "done" },
-              { stage: "Max-Heap P(t)", detail: "ADR-003 formula", status: "done" },
-              { stage: "Anti-Greedy", detail: "-50% daily variance", status: "done" },
-            ],
-            timestamp: Date.now(),
-          },
-        ]);
-        showToast("Seeded 4-course exam week & activated Greedy Ghost diff");
-      });
+      const res = await api.seedAntiGreedyDemo(weekStart);
+      setShowGreedyGhost(true);
+      await refreshSchedule(weekStart, { highlightChanges: true });
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `SEED_${Date.now()}`,
+          role: "assistant",
+          tone: "ok",
+          badge: "ANTI-GREEDY DEMO",
+          text: `${res.message}. Dashed orange [GREEDY] ghost blocks are now overlaid on your timetable so you can compare Naive cramming vs. Anti-Greedy spacing.`,
+          blocksCreated: res.blocks_count,
+          pipeline: [
+            { stage: "4 Courses (14h)", detail: "Demo workload", status: "done" },
+            { stage: "Kahn's DAG", detail: "DSA -> Networks Lab", status: "done" },
+            { stage: "Max-Heap P(t)", detail: "ADR-003 formula", status: "done" },
+            { stage: "Anti-Greedy", detail: "-50% daily variance", status: "done" },
+          ],
+          timestamp: Date.now(),
+        },
+      ]);
+      showToast("Seeded 4-course exam week & activated Greedy Ghost diff");
     } catch (err: any) {
       showToast(err.message || "Could not seed demo week");
     } finally {
@@ -702,19 +723,17 @@ export function App() {
         return;
       }
       pushUndo(`Import ${file.name}`);
-      await withSchedulerLuminance(async () => {
-        for (const ev of parsed) {
-          await api.blockBusyTime({
-            title: ev.title,
-            date: ev.date,
-            start_time: ev.startTime,
-            end_time: ev.endTime,
-          });
-        }
-        const firstMon = getMondayIso(new Date(parsed[0].date + "T00:00:00"));
-        setWeekStart(firstMon);
-        await refreshSchedule(firstMon);
-      });
+      for (const ev of parsed) {
+        await api.blockBusyTime({
+          title: ev.title,
+          date: ev.date,
+          start_time: ev.startTime,
+          end_time: ev.endTime,
+        });
+      }
+      const firstMon = getMondayIso(new Date(parsed[0].date + "T00:00:00"));
+      setWeekStart(firstMon);
+      await refreshSchedule(firstMon, { highlightChanges: true });
       showToast(`Imported ${parsed.length} event(s) from ${file.name}`);
     } catch (err: any) {
       showToast(err.message || "Failed to import .ics file");
@@ -792,21 +811,26 @@ export function App() {
               }}
               onQuickSchedulePoolTask={async (item) => {
                 pushUndo(`Auto-fit '${item.title}'`);
-                await withSchedulerLuminance(async () => {
-                  const resp = await api.createBlock({
-                    title: item.title,
-                    date: toLocalDateIso(),
-                    start_time: "auto",
-                    auto_slot: true,
-                    duration_minutes: item.minutes,
-                    importance: item.importance,
-                  });
-                  if (resp.status === "OK") {
-                    setTaskPool((prev) => prev.filter((p) => p.id !== item.id));
-                    await refreshSchedule(weekStart);
-                    showToast(`Scheduled '${item.title}'`);
-                  }
+                const resp = await api.createBlock({
+                  title: item.title,
+                  date: toLocalDateIso(),
+                  start_time: "auto",
+                  auto_slot: true,
+                  duration_minutes: item.minutes,
+                  importance: item.importance,
                 });
+                if (resp.status === "OK") {
+                  const createdIds = [
+                    resp.block?.block_id,
+                    ...((resp.blocks || []).map((b: any) => b.block_id)),
+                  ].filter(Boolean);
+                  setTaskPool((prev) => prev.filter((p) => p.id !== item.id));
+                  await refreshSchedule(weekStart, {
+                    highlightChanges: true,
+                    explicitBlockIds: createdIds,
+                  });
+                  showToast(`Scheduled '${item.title}'`);
+                }
               }}
               onRemovePoolTask={(id) =>
                 setTaskPool((prev) => prev.filter((p) => p.id !== id))
@@ -888,40 +912,51 @@ export function App() {
               onOpenLab={() => setMode("lab")}
               leftCollapsed={leftCollapsed}
               rightOpen={rightOpen}
-              boardGlowPhase={boardGlowPhase}
+              highlightedBlockIds={highlightedBlockIds}
               onCreateBlock={async (payload) => {
                 pushUndo(`Create '${payload.title}'`);
-                await withSchedulerLuminance(async () => {
-                  await api.createBlock({
-                    title: payload.title,
-                    date: payload.date,
-                    start_time: payload.start_time,
-                    auto_slot: payload.start_time === "auto",
-                    duration_minutes: payload.duration_minutes,
-                    importance: payload.importance,
-                    recurrence_rule: payload.recurrence_rule,
-                    allow_overlap: true,
-                  });
-                  if (payload.poolIdToRemove) {
-                    setTaskPool((prev) =>
-                      prev.filter((p) => p.id !== payload.poolIdToRemove)
-                    );
-                  }
-                  await refreshSchedule(weekStart);
+                const resp = await api.createBlock({
+                  title: payload.title,
+                  date: payload.date,
+                  start_time: payload.start_time,
+                  auto_slot: payload.start_time === "auto",
+                  duration_minutes: payload.duration_minutes,
+                  importance: payload.importance,
+                  recurrence_rule: payload.recurrence_rule,
+                  allow_overlap: true,
+                });
+                const createdIds = [
+                  resp?.block?.block_id,
+                  ...((resp?.blocks || []).map((b: any) => b.block_id)),
+                ].filter(Boolean);
+                if (payload.poolIdToRemove) {
+                  setTaskPool((prev) =>
+                    prev.filter((p) => p.id !== payload.poolIdToRemove)
+                  );
+                }
+                await refreshSchedule(weekStart, {
+                  highlightChanges: true,
+                  explicitBlockIds: createdIds,
                 });
                 showToast(`Created '${payload.title}'`);
               }}
               onUpdateBlock={async (payload) => {
                 pushUndo(`Update '${payload.title}'`);
-                await withSchedulerLuminance(async () => {
-                  const res = await api.updateBlock({
-                    ...payload,
-                    ripple_group: true,
-                    allow_overlap: false,
-                  });
-                  await refreshSchedule(weekStart);
-                  showToast(res.message || `Updated '${payload.title}'`);
+                const res = await api.updateBlock({
+                  ...payload,
+                  ripple_group: true,
+                  allow_overlap: false,
                 });
+                const updatedIds = [
+                  payload.block_id,
+                  res?.block?.block_id,
+                  ...(res?.rippled_block_ids || []),
+                ].filter(Boolean);
+                await refreshSchedule(weekStart, {
+                  highlightChanges: true,
+                  explicitBlockIds: updatedIds,
+                });
+                showToast(res.message || `Updated '${payload.title}'`);
               }}
               onDeleteBlock={async (blk, delMode) => {
                 pushUndo(`Delete '${blk.title}'`);
@@ -1054,10 +1089,8 @@ export function App() {
               }
               onApproveProposal={async () => {
                 if (!activeProposalId) return;
-                await withSchedulerLuminance(async () => {
-                  const resp = await api.approveProposal(activeProposalId);
-                  await handleOrchestratorResponse(resp);
-                });
+                const resp = await api.approveProposal(activeProposalId);
+                await handleOrchestratorResponse(resp);
               }}
               onRejectProposal={async () => {
                 if (activeProposalId) {
@@ -1067,23 +1100,19 @@ export function App() {
                 setCalloutResponse(null);
               }}
               onResolveOverload={async (action) => {
-                await withSchedulerLuminance(async () => {
-                  const resp = await api.resolveOverload(
-                    action,
-                    activeProposalId
-                  );
-                  await handleOrchestratorResponse(resp);
-                });
+                const resp = await api.resolveOverload(
+                  action,
+                  activeProposalId
+                );
+                await handleOrchestratorResponse(resp);
               }}
               onSubmitManualTask={async (payload) => {
                 const fallbackDl = `${addDaysIso(toLocalDateIso(), 1)}T21:00`;
-                await withSchedulerLuminance(async () => {
-                  const resp = await api.submitManualTask({
-                    ...payload,
-                    deadline: payload.deadline || fallbackDl,
-                  });
-                  await handleOrchestratorResponse(resp);
+                const resp = await api.submitManualTask({
+                  ...payload,
+                  deadline: payload.deadline || fallbackDl,
                 });
+                await handleOrchestratorResponse(resp);
               }}
             />
           </div>
@@ -1120,15 +1149,13 @@ export function App() {
                 e.preventDefault();
                 pushUndo(`Block '${busyTitle}'`);
                 setBusyModalOpen(false);
-                await withSchedulerLuminance(async () => {
-                  await api.blockBusyTime({
-                    title: busyTitle.trim() || "Busy Time",
-                    date: busyDate,
-                    start_time: busyStart,
-                    end_time: busyEnd,
-                  });
-                  await refreshSchedule(weekStart);
+                await api.blockBusyTime({
+                  title: busyTitle.trim() || "Busy Time",
+                  date: busyDate,
+                  start_time: busyStart,
+                  end_time: busyEnd,
                 });
+                await refreshSchedule(weekStart, { highlightChanges: true });
                 showToast(`Blocked '${busyTitle}' & re-optimized schedule`);
               }}
               className="space-y-3 pt-1 text-xs"
