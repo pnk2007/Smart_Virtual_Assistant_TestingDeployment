@@ -28,7 +28,7 @@ from src.storage.schedule_store import ScheduleStore  # noqa: E402
 
 NOW = datetime(2026, 10, 26, 8, 0)          # Monday 08:00
 NOW_ISO = NOW.isoformat()
-CALENDAR = REPO_ROOT / "data" / "sample_calendar.json"
+CALENDAR = REPO_ROOT / "tests" / "data" / "sample_calendar_fixture.json"
 TEMPLATES = REPO_ROOT / "data" / "task_templates.json"
 
 

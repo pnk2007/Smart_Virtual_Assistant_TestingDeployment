@@ -46,10 +46,10 @@ pip install -r requirements.txt
 # 4. Create your local .env configuration (runs 100% offline if no Gemini key is added)
 cp .env.example .env
 
-# 5. Run the automated test suite (341 tests)
+# 5. Run the automated test suite (412 tests)
 python3 -m pytest tests -v
 
-# 6. Start the Notion Light/Dark Web UI Workspace at http://127.0.0.1:8000
+# 6. Start the Notion / Linear Light & Dark Web UI Workspace at http://127.0.0.1:8000
 python3 -m uvicorn src.ui.server:app --reload --host 127.0.0.1 --port 8000
 ```
 
@@ -82,9 +82,12 @@ smart-virtual-assistant/
 │   ├── orchestration/
 │   │   ├── router.py             # R5: End-to-end gatekeeper routing pipeline + approve_proposal() (UC05)
 │   │   └── state.py              # Session state tracker (clarification lifecycle, overload candidates, pins, CRUD)
-│   ├── ui/                       # V6 Notion Light/Dark Consumer Productivity Server & Frontend
-│   │   ├── server.py             # FastAPI UI app (`uvicorn src.ui.server:app --reload`) + Task CRUD endpoints
-│   │   └── static/               # index.html, style.css (Light/Dark tokens), app.js (live clock, popover CRUD)
+│   ├── ui/                       # FastAPI Web Server & Compiled React/Vite Production Assets
+│   │   ├── server.py             # FastAPI UI app + Task CRUD + Greedy vs. Anti-Greedy comparison API
+│   │   └── static/               # Compiled production bundle (index.html, style.css, app.js)
+├── frontend/                     # React + TypeScript + Tailwind + shadcn/ui + FullCalendar v6 + Recharts
+│   ├── src/                      # Components (CalendarStage, RightCopilotDrawer, NotesWorkspace, AlgorithmLabStudio, SettingsWorkspace)
+│   └── vite.config.ts            # Builds directly into src/ui/static/ (`npm run build --prefix frontend`)
 │   └── api/                      # Core REST API endpoints & settings (Step 6, ADR-007)
 │       ├── main.py               # Legacy Step 6 application factory (`src.api.main:app`)
 │       ├── routes.py             # /api/* REST endpoints (chat, proposals, drafts, manual tasks, week schedule)

@@ -30,7 +30,7 @@ from src.schemas import ScheduledBlock, TaskItem  # noqa: E402
 from src.storage.schedule_store import ScheduleStore  # noqa: E402
 
 NOW = datetime(2026, 10, 26, 8, 0)  # Monday 08:00
-CALENDAR = str(REPO_ROOT / "data" / "sample_calendar.json")
+CALENDAR = str(REPO_ROOT / "tests" / "data" / "sample_calendar_fixture.json")
 TEMPLATES = str(REPO_ROOT / "data" / "task_templates.json")
 
 

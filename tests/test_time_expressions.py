@@ -28,7 +28,7 @@ from src.storage.schedule_store import ScheduleStore  # noqa: E402
 
 DATA = json.loads((REPO_ROOT / "tests" / "data" / "time_expressions.json").read_text(encoding="utf-8"))
 NOW = datetime.fromisoformat(DATA["reference_now"])
-CALENDAR = str(REPO_ROOT / "data" / "sample_calendar.json")
+CALENDAR = str(REPO_ROOT / "tests" / "data" / "sample_calendar_fixture.json")
 TEMPLATES = str(REPO_ROOT / "data" / "task_templates.json")
 
 

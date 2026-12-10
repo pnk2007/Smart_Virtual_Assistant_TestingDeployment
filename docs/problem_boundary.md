@@ -10,7 +10,7 @@
 
 ### 2.1 Time Representation
 
-A working week is discretized into time slots, each lasting 30 or 60 minutes.
+A working week is discretized into 15-minute time slots across a 24-hour grid.
 
 ### 2.2 Fixed Commitments
 
@@ -43,9 +43,9 @@ The set of tasks to be scheduled is \(T\). Each task \(t_i \in T\) is represente
 
 ### 3.3 Explicit Trade-offs to Document
 
-**Trade-off 1: AI versus algorithms.** Using an LLM to understand natural-language requests makes the user experience more flexible, but introduces latency and the risk of incorrect extraction. The team therefore uses the LLM only at the input-understanding layer, while the scheduling layer uses fully deterministic algorithms to ensure speed and absolute accuracy [cite: 1, 2].
+**Trade-off 1: AI versus algorithms.** Using an LLM to understand natural-language requests makes the user experience more flexible, but introduces latency and the risk of incorrect extraction. The team therefore uses the LLM only at the input-understanding layer (with deterministic rule fallbacks), while the scheduling layer uses fully deterministic algorithms to ensure speed and absolute accuracy.
 
-**Trade-off 2: Greedy versus backtracking.** The Greedy algorithm runs very quickly (\(O(N \log N)\)), but may occasionally fail to fit tasks into a nearly full week. The team accepts Greedy as the default and activates Backtracking only when a local scheduling conflict occurs.
+**Trade-off 2: Naive Greedy versus Anti-Greedy + Backtracking.** Naive earliest-fit Greedy packing runs quickly (\(O(N \log N)\)) but causes single-day cramming and cognitive burnout. The team enforces Anti-Greedy multi-day pacing (daily hard caps, per-task daily chunk limits, and 15-minute recovery buffers) combined with Kahn's DAG topological sorting and backtracking on local conflicts.
 
 ## 4. Twelve Representative Use Cases
 

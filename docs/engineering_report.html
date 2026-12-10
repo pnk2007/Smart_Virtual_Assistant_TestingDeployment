@@ -1,0 +1,748 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Academic Personal Productivity Assistant — Engineering Report</title>
+<style>
+  @page {
+    size: A4;
+    margin: 18mm 16mm 18mm 16mm;
+    @top-left {
+      content: "Academic Personal Productivity Assistant | Engineering Report";
+      font-family: "Inter", "Segoe UI", system-ui, sans-serif;
+      font-size: 8.5pt;
+      font-weight: 600;
+      color: #1e40af;
+    }
+    @top-right {
+      content: "CSC10014 · Computational Thinking";
+      font-family: "Inter", "Segoe UI", system-ui, sans-serif;
+      font-size: 8.5pt;
+      color: #64748b;
+    }
+    @bottom-center {
+      content: "Page " counter(page) " of " counter(pages);
+      font-family: "Inter", "Segoe UI", system-ui, sans-serif;
+      font-size: 8.5pt;
+      color: #475569;
+    }
+  }
+  @page :first {
+    @top-left { content: none; }
+    @top-right { content: none; }
+  }
+
+  :root {
+    --blue-dark: #0f295c;
+    --blue-primary: #1d4ed8;
+    --blue-accent: #2383e2;
+    --blue-mid: #3b82f6;
+    --blue-soft: #eff6ff;
+    --blue-tint: #dbeafe;
+    --blue-border: #bfdbfe;
+    --slate-900: #0f172a;
+    --slate-700: #334155;
+    --slate-500: #64748b;
+    --slate-200: #e2e8f0;
+    --slate-50: #f8fafc;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+    font-size: 9.7pt;
+    line-height: 1.5;
+    color: var(--slate-900);
+    background: #ffffff;
+  }
+
+  /* Cover Hero Banner (Blue Theme) */
+  .hero-banner {
+    background: linear-gradient(135deg, #0b224f 0%, #1e40af 62%, #2383e2 100%);
+    color: #ffffff;
+    padding: 20px 24px 18px;
+    border-radius: 6px;
+    margin-bottom: 14px;
+  }
+  .hero-kicker {
+    font-size: 8pt;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #bfdbfe;
+    font-weight: 600;
+    margin-bottom: 6px;
+  }
+  .hero-title {
+    font-size: 21pt;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    margin: 0 0 6px 0;
+    line-height: 1.15;
+  }
+  .hero-sub {
+    font-size: 9.8pt;
+    color: #dbeafe;
+    margin: 0;
+    line-height: 1.4;
+  }
+
+  /* Metadata + Team Grid */
+  .meta-grid {
+    display: grid;
+    grid-template-columns: 1.05fr 1.55fr;
+    gap: 14px;
+    margin-bottom: 14px;
+    align-items: start;
+  }
+  .meta-table, .data-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 8.6pt;
+    margin: 8px 0 12px;
+  }
+  .meta-table th, .meta-table td {
+    padding: 4px 6px;
+    text-align: left;
+    border-bottom: 1px solid var(--slate-200);
+    vertical-align: top;
+  }
+  .meta-table th {
+    width: 32%;
+    color: var(--blue-dark);
+    font-weight: 700;
+  }
+
+  .data-table thead th {
+    background: var(--blue-primary);
+    color: #ffffff;
+    font-weight: 700;
+    text-align: left;
+    padding: 5.5px 7px;
+    border: 1px solid var(--blue-primary);
+    font-size: 8.4pt;
+  }
+  .data-table tbody td {
+    padding: 5px 7px;
+    border-bottom: 1px solid var(--slate-200);
+    vertical-align: top;
+  }
+  .data-table tbody tr:nth-child(even) {
+    background: var(--blue-soft);
+  }
+  .data-table tr { break-inside: avoid; }
+
+  /* Section Headings with Left Blue Bar */
+  h2.sec-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13pt;
+    font-weight: 800;
+    color: var(--blue-dark);
+    border-left: 5px solid var(--blue-accent);
+    padding: 3px 0 3px 10px;
+    margin: 16px 0 8px 0;
+    border-bottom: 1.5px solid var(--blue-border);
+    break-after: avoid;
+  }
+  h3.sub-title {
+    font-size: 10.5pt;
+    font-weight: 700;
+    color: var(--blue-primary);
+    margin: 11px 0 5px 0;
+    break-after: avoid;
+  }
+  p { margin: 5px 0 7px; }
+  ul, ol { margin: 4px 0 8px 18px; padding: 0; }
+  li { margin-bottom: 3.5px; }
+
+  code {
+    font-family: "JetBrains Mono", "Fira Code", monospace;
+    font-size: 8.3pt;
+    background: #f1f5f9;
+    color: #0f3a7a;
+    padding: 1px 4px;
+    border-radius: 3px;
+    border: 1px solid #e2e8f0;
+  }
+  pre.code-block {
+    font-family: "JetBrains Mono", "Fira Code", monospace;
+    font-size: 8pt;
+    line-height: 1.42;
+    background: #f8fafc;
+    border: 1px solid var(--blue-border);
+    border-left: 4px solid var(--blue-accent);
+    border-radius: 4px;
+    padding: 8px 10px;
+    margin: 7px 0 10px;
+    white-space: pre-wrap;
+    break-inside: avoid;
+  }
+
+  .callout {
+    background: var(--blue-soft);
+    border: 1px solid var(--blue-border);
+    border-left: 4px solid var(--blue-primary);
+    border-radius: 4px;
+    padding: 8px 11px;
+    margin: 9px 0;
+    font-size: 9pt;
+    break-inside: avoid;
+  }
+  .callout strong.callout-head {
+    color: var(--blue-dark);
+    display: block;
+    margin-bottom: 3px;
+  }
+
+  .figure-box {
+    border: 1px solid var(--blue-border);
+    border-radius: 6px;
+    background: #ffffff;
+    padding: 10px;
+    margin: 10px 0;
+    break-inside: avoid;
+  }
+  .figure-caption {
+    font-size: 8.3pt;
+    color: var(--slate-700);
+    margin-top: 6px;
+    line-height: 1.38;
+  }
+  .figure-caption strong { color: var(--blue-dark); }
+
+  .kpi-row {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    margin: 8px 0 12px;
+    break-inside: avoid;
+  }
+  .kpi-box {
+    background: var(--blue-soft);
+    border: 1px solid var(--blue-border);
+    border-top: 3px solid var(--blue-accent);
+    border-radius: 5px;
+    padding: 7px 9px;
+  }
+  .kpi-label { font-size: 7.6pt; color: var(--slate-500); text-transform: uppercase; font-weight: 700; }
+  .kpi-val { font-size: 13.5pt; font-weight: 800; color: var(--blue-dark); margin: 2px 0; }
+  .kpi-sub { font-size: 7.6pt; color: var(--slate-700); }
+
+  .badge {
+    display: inline-block;
+    padding: 1px 5px;
+    border-radius: 3px;
+    font-size: 7.6pt;
+    font-weight: 700;
+    background: var(--blue-tint);
+    color: var(--blue-dark);
+  }
+  .page-break { page-break-before: always; }
+</style>
+</head>
+<body>
+
+  <!-- PAGE 1: COVER BANNER, METADATA & SECTION 1 -->
+  <div class="hero-banner">
+    <div class="hero-kicker">University of Science - HCMUS · Faculty of Information Technology · Computational Thinking (CSC10014)</div>
+    <h1 class="hero-title">Academic Personal Productivity Assistant</h1>
+    <p class="hero-sub">Engineering Report — A bilingual hybrid-NLU, DAG-aware, and Anti-Greedy constraint-solving study planner with a FastAPI + React/shadcn workspace.</p>
+  </div>
+
+  <div class="meta-grid">
+    <table class="meta-table">
+      <tr><th>Course</th><td>CSC10014 · Computational Thinking (25C03)</td></tr>
+      <tr><th>Instructor</th><td>Lê Khánh Duy</td></tr>
+      <tr><th>Submitted</th><td>December 2026</td></tr>
+      <tr><th>Repository</th><td><code>github.com/Cosmify404/smart-virtual-assistant</code></td></tr>
+      <tr><th>Project Track</th><td>Track A + B (Study Companion &amp; Productivity)</td></tr>
+      <tr><th>Test Status</th><td><strong>412 / 412</strong> pytest cases passing · <strong>30 / 30</strong> live benchmark</td></tr>
+    </table>
+
+    <table class="data-table" style="margin:0;">
+      <thead>
+        <tr>
+          <th style="width:8%">No.</th>
+          <th style="width:30%">Group Member</th>
+          <th style="width:18%">Student ID</th>
+          <th>Primary Engineering Ownership</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>1</td><td><strong>Huỳnh Văn Khang</strong></td><td>25127364</td><td>Hybrid NLU &amp; Decomposer, Benchmark Harness, React/shadcn UI</td></tr>
+        <tr><td>2</td><td><strong>Đặng Văn Hoàng</strong></td><td>25127335</td><td>Safety Guardrails, Failure/Risk Spec (FM01–FM10), FastAPI &amp; State</td></tr>
+        <tr><td>3</td><td><strong>Phạm Vũ Đăng Khoa</strong></td><td>—</td><td>Deterministic Anti-Greedy Solver, DAG, Priority Math, Re-optimizer</td></tr>
+        <tr><td>4</td><td><strong>Member 4</strong></td><td>—</td><td>Template Retrieval Engine, University Dataset, UI Verification</td></tr>
+        <tr><td>5</td><td><strong>Member 5</strong></td><td>—</td><td>Automated Pytest Suite, Vietnamese Parser, Logbook &amp; QA</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 class="sec-title">1. Problem Framing &amp; Computational Thinking</h2>
+  <p>
+    Undergraduate computer science students manage fragmented weekly schedules consisting of immovable lectures, multi-hour coding labs with prerequisite chains, exam revision, and personal commitments. Generic calendar tools require manual slot hunting, while naive LLM chatbots routinely hallucinate overlaps, ignore daily burnout limits, or crash when an API times out.
+  </p>
+  <p>
+    Our core Computational Thinking design principle is strict separation of concerns: <strong>use AI only where natural-language ambiguity justifies it, and use deterministic algorithms wherever correctness, constraints, and repeatability matter.</strong>
+  </p>
+
+  <div class="kpi-row">
+    <div class="kpi-box">
+      <div class="kpi-label">Grid Granularity</div>
+      <div class="kpi-val">15 min</div>
+      <div class="kpi-sub">96 discrete slots/day</div>
+    </div>
+    <div class="kpi-box">
+      <div class="kpi-label">Daily Study Cap</div>
+      <div class="kpi-val">6.0 hrs</div>
+      <div class="kpi-sub">360m hard burnout ceiling</div>
+    </div>
+    <div class="kpi-box">
+      <div class="kpi-label">Recovery Buffer</div>
+      <div class="kpi-val">+15 min</div>
+      <div class="kpi-sub">Mandatory post-session rest</div>
+    </div>
+    <div class="kpi-box">
+      <div class="kpi-label">Hard Conflicts</div>
+      <div class="kpi-val">0.0%</div>
+      <div class="kpi-sub">Verified 100% CSR_hard</div>
+    </div>
+  </div>
+
+  <h3 class="sub-title">1.1 Target User, Problem Abstraction &amp; Hard/Soft Constraints</h3>
+  <p>
+    Given a fixed commitment set $F$ (university lectures, labs, meals, sleep windows) and a task set $T$ where each task $t_i \in T$ carries <code>(task_id, title, estimated_minutes, deadline, importance, dependencies, is_splittable, entry_type)</code>, the solver produces scheduled blocks $B$ satisfying:
+  </p>
+  <table class="data-table">
+    <thead>
+      <tr><th style="width:18%">Constraint Type</th><th style="width:28%">Rule</th><th>Formal Enforcement &amp; Failure Behavior</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><span class="badge">Hard C1</span></td><td>Zero Fixed-Slot Overlap</td><td>$\max(s_1, s_2) \ge \min(e_1, e_2)$ across all $b \in B$ and $f \in F$ (<code>_enforce_zero_overlap</code>).</td></tr>
+      <tr><td><span class="badge">Hard C2</span></td><td>DAG Dependency Order</td><td>If $t_a \in dep(t_b)$, then $\text{end}(t_a) \le \text{start}(t_b)$; cycles trigger <code>ERR_CYCLIC_DEPENDENCY</code>.</td></tr>
+      <tr><td><span class="badge">Hard C3</span></td><td>Strict Deadline Compliance</td><td>$\text{end}(b) \le dl(t_i)$ for academic tasks; infeasible workloads emit <code>OVERLOAD_WARNING</code>.</td></tr>
+      <tr><td><span class="badge">Hard C4</span></td><td>Daily Cognitive Ceiling</td><td>Total study minutes per calendar day $\le 360\text{ min}$ (6.0h), plus mandatory 15-minute recovery gaps.</td></tr>
+      <tr><td><span class="badge">Soft S1–S2</span></td><td>Anti-Greedy Load Pacing</td><td>Spread splittable tasks across multiple days ($\le z$ sessions/day) instead of cramming earliest slots.</td></tr>
+    </tbody>
+  </table>
+
+  <h3 class="sub-title">1.2 Representative Use Cases &amp; Explicit Non-Goals (R1)</h3>
+  <p>
+    Twelve representative use cases span six operational groups, and explicit non-goals enforced by <code>src/safety/guardrails.py</code> reject homework/code generation, psychological therapy, and destructive DB wipes:
+  </p>
+  <table class="data-table">
+    <thead>
+      <tr><th style="width:14%">Group</th><th style="width:22%">Use Cases</th><th>System Behavior &amp; Pipeline Route</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>Direct</strong></td><td><code>UC01–UC02</code></td><td>Single &amp; multi-task natural-language extraction &rarr; <code>SCHEDULE_EXECUTION</code></td></tr>
+      <tr><td><strong>Retrieval</strong></td><td><code>UC03</code></td><td>Missing duration resolved via <code>task_templates.json</code> &rarr; <code>RETRIEVE_TEMPLATE_AND_SCHEDULE</code></td></tr>
+      <tr><td><strong>Query</strong></td><td><code>UC04</code></td><td>Read-only SQLite schedule &amp; workload summaries (0 LLM latency) &rarr; <code>QUERY_SCHEDULE</code></td></tr>
+      <tr><td><strong>Decompose</strong></td><td><code>UC05</code></td><td>Tasks &gt; 120m split into 60–90m chunks with user proposal approval &rarr; <code>DECOMPOSE_AND_SCHEDULE</code></td></tr>
+      <tr><td><strong>Clarify</strong></td><td><code>UC06</code></td><td>Missing academic deadline/duration opens stateful draft &rarr; <code>ASK_CLARIFICATION</code></td></tr>
+      <tr><td><strong>Dynamic &amp; Safety</strong></td><td><code>UC07–UC12</code></td><td>Busy-time shift, urgent preemption, overload A/B/C/D options, and guardrail rejections</td></tr>
+    </tbody>
+  </table>
+
+  <div class="page-break"></div>
+
+  <!-- SECTION 2: SYSTEM ARCHITECTURE -->
+  <h2 class="sec-title">2. System Architecture &amp; 4-Stage Pipeline</h2>
+  <p>
+    Every request enters <code>process_request()</code> in <code>src/orchestration/router.py</code> and passes through an explicit 4-stage pipeline before touching SQLite persistence.
+  </p>
+
+  <div class="figure-box">
+    <svg viewBox="0 0 760 225" width="100%" xmlns="http://www.w3.org/2000/svg" font-family="Inter, Segoe UI, sans-serif">
+      <defs>
+        <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#1d4ed8"/>
+        </marker>
+      </defs>
+      <!-- Outer Container -->
+      <rect x="4" y="4" width="752" height="217" rx="8" fill="#f8fafc" stroke="#bfdbfe" stroke-width="1.5"/>
+      <!-- Top Row: Frontend -->
+      <rect x="20" y="16" width="720" height="44" rx="6" fill="#0f295c"/>
+      <text x="380" y="34" text-anchor="middle" fill="#ffffff" font-size="11.5" font-weight="700">Presentation Layer: React + TypeScript + shadcn/ui + FullCalendar v6 + Recharts (src/ui/static/)</text>
+      <text x="380" y="50" text-anchor="middle" fill="#bfdbfe" font-size="9.5">Calendar Stage · Right AI Copilot · Greedy Ghost Diff · Notion Notes · Stats &amp; Weekly Goals · PiP Focus HUD</text>
+
+      <!-- Down arrow to FastAPI -->
+      <line x1="380" y1="60" x2="380" y2="78" stroke="#1d4ed8" stroke-width="1.8" marker-end="url(#arrow)"/>
+
+      <!-- Middle Row: 4 Pipeline Stages -->
+      <rect x="20" y="80" width="160" height="76" rx="6" fill="#dbeafe" stroke="#2383e2" stroke-width="1.4"/>
+      <text x="100" y="98" text-anchor="middle" fill="#0f295c" font-size="10.5" font-weight="700">1. Input Guardrails</text>
+      <text x="100" y="114" text-anchor="middle" fill="#1e3a8a" font-size="8.8">guardrails.py (FM01, FM07)</text>
+      <text x="100" y="128" text-anchor="middle" fill="#334155" font-size="8.5">Length &le; 2000 · Injection</text>
+      <text x="100" y="141" text-anchor="middle" fill="#334155" font-size="8.5">Non-goals · Fast Query Route</text>
+
+      <line x1="180" y1="118" x2="200" y2="118" stroke="#1d4ed8" stroke-width="1.8" marker-end="url(#arrow)"/>
+
+      <rect x="202" y="80" width="170" height="76" rx="6" fill="#dbeafe" stroke="#2383e2" stroke-width="1.4"/>
+      <text x="287" y="98" text-anchor="middle" fill="#0f295c" font-size="10.5" font-weight="700">2. Hybrid NLU &amp; R3</text>
+      <text x="287" y="114" text-anchor="middle" fill="#1e3a8a" font-size="8.8">llm_decomposer.py + vi_parser</text>
+      <text x="287" y="128" text-anchor="middle" fill="#334155" font-size="8.5">Gemini Schema + Rule Fallback</text>
+      <text x="287" y="141" text-anchor="middle" fill="#334155" font-size="8.5">Template Match (score &ge; 0.60)</text>
+
+      <line x1="372" y1="118" x2="392" y2="118" stroke="#1d4ed8" stroke-width="1.8" marker-end="url(#arrow)"/>
+
+      <rect x="394" y="80" width="166" height="76" rx="6" fill="#dbeafe" stroke="#2383e2" stroke-width="1.4"/>
+      <text x="477" y="98" text-anchor="middle" fill="#0f295c" font-size="10.5" font-weight="700">3. DAG &amp; Max-Heap</text>
+      <text x="477" y="114" text-anchor="middle" fill="#1e3a8a" font-size="8.8">scheduler.py (ADR-003/006)</text>
+      <text x="477" y="128" text-anchor="middle" fill="#334155" font-size="8.5">Kahn's Topological Sort O(V+E)</text>
+      <text x="477" y="141" text-anchor="middle" fill="#334155" font-size="8.5">P(t) = 0.35I + 0.15E + 0.50U</text>
+
+      <line x1="560" y1="118" x2="580" y2="118" stroke="#1d4ed8" stroke-width="1.8" marker-end="url(#arrow)"/>
+
+      <rect x="582" y="80" width="158" height="76" rx="6" fill="#1e40af" stroke="#0f295c" stroke-width="1.4"/>
+      <text x="661" y="98" text-anchor="middle" fill="#ffffff" font-size="10.5" font-weight="700">4. Anti-Greedy Solver</text>
+      <text x="661" y="114" text-anchor="middle" fill="#dbeafe" font-size="8.8">scheduler.py + reoptimizer.py</text>
+      <text x="661" y="128" text-anchor="middle" fill="#eff6ff" font-size="8.5">Multi-day spacing + 15m rest</text>
+      <text x="661" y="141" text-anchor="middle" fill="#eff6ff" font-size="8.5">Zero-Overlap Verification</text>
+
+      <!-- Bottom Row: Data & Persistence -->
+      <line x1="287" y1="156" x2="287" y2="174" stroke="#1d4ed8" stroke-width="1.5" marker-end="url(#arrow)"/>
+      <line x1="661" y1="156" x2="661" y2="174" stroke="#1d4ed8" stroke-width="1.5" marker-end="url(#arrow)"/>
+      <rect x="20" y="176" width="720" height="34" rx="5" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.2"/>
+      <text x="380" y="197" text-anchor="middle" fill="#0f295c" font-size="9.5" font-weight="700">Persistence &amp; Knowledge Layer: SQLite (data/schedule.db) · Fixed Timetable (data/sample_calendar.json) · Templates (data/task_templates.json)</text>
+    </svg>
+    <div class="figure-caption">
+      <strong>Figure 1.</strong> End-to-end 4-stage Computational Thinking architecture. Natural-language requests are sanitized, parsed into strict Pydantic schemas, ordered via Kahn's algorithm, and placed by the deterministic Anti-Greedy solver before committing atomically to SQLite.
+    </div>
+  </div>
+
+  <h3 class="sub-title">2.1 Core Module Layout</h3>
+  <table class="data-table">
+    <thead>
+      <tr><th style="width:28%">Module</th><th style="width:14%">Req.</th><th>Responsibility</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>src/schemas.py</code></td><td>Contract</td><td>Locked Pydantic v2 models (<code>TaskItem</code>, <code>FixedSlot</code>, <code>ScheduledBlock</code>, <code>OrchestratorResponse</code>, <code>entry_type</code>).</td></tr>
+      <tr><td><code>src/safety/guardrails.py</code></td><td>R7</td><td>Pre-LLM prompt-injection/non-goal gatekeeper, parameter bounds, and post-solver zero-overlap assertion.</td></tr>
+      <tr><td><code>src/capabilities/llm_decomposer.py</code></td><td>R4</td><td>Structured Gemini extraction + bilingual deterministic fallback + clean title sanitizer + FM05 task chunker.</td></tr>
+      <tr><td><code>src/capabilities/vi_parser.py</code></td><td>R4</td><td>Deterministic Vietnamese &amp; English time-expression, recurrence, and intent parser.</td></tr>
+      <tr><td><code>src/capabilities/retrieval.py</code></td><td>R3</td><td>Fixed weekly/dated timetable expansion and hybrid token/sequence template duration lookup.</td></tr>
+      <tr><td><code>src/capabilities/scheduler.py</code></td><td>R2</td><td>Kahn's DAG sort, Max-Heap priority queue, Anti-Greedy chunk spacer, and backtracking fallback.</td></tr>
+      <tr><td><code>src/capabilities/reoptimizer.py</code></td><td>UC08/09</td><td>Urgent task preemption, sudden busy-time shifting, and 4-option overload resolution (A/B/C/D).</td></tr>
+      <tr><td><code>src/orchestration/router.py</code></td><td>R5</td><td>8-step state-aware orchestrator routing between execution, retrieval, clarification, decomposition, and queries.</td></tr>
+      <tr><td><code>src/ui/server.py</code> &amp; <code>frontend/</code></td><td>R6</td><td>FastAPI REST API (CRUD, <code>/api/schedule/compare-greedy</code>, demo seeding) + compiled React/shadcn SPA.</td></tr>
+    </tbody>
+  </table>
+
+  <!-- SECTION 3: DATA MODELS, RETRIEVAL & KNOWLEDGE PROVENANCE -->
+  <div class="page-break"></div>
+  <h2 class="sec-title">3. Data Models, Retrieval &amp; Knowledge Provenance</h2>
+  <p>
+    All inter-module communication is governed by strict Pydantic contracts in <code>src/schemas.py</code> (ADR-003 &amp; ADR-009). Durations are standardized to integer minutes (<code>estimated_minutes</code>) and weights to <code>importance &in; {1..5}</code>.
+  </p>
+
+  <h3 class="sub-title">3.1 Fixed Timetable &amp; Real Student Dataset (R3)</h3>
+  <p>
+    <code>data/sample_calendar.json</code> encodes a complete undergraduate Semester 1 (AY 2026–2027) schedule in timezone <code>Asia/Ho_Chi_Minh</code>: 7 recurring academic lectures/labs (<code>FIXED_01</code>–<code>FIXED_07</code>, e.g., Physical Education, Computational Thinking, Calculus 2, Computer Network, General Economics), daily meal windows (<code>ROUTINE_LUNCH</code>, <code>ROUTINE_DINNER</code>), and overnight sleep windows crossing midnight (<code>23:00–07:00</code>). Every loaded slot carries <code>source_provenance</code> metadata.
+  </p>
+
+  <h3 class="sub-title">3.2 Hybrid Template Retrieval &amp; Confidence Gate</h3>
+  <p>
+    When a user omits duration (e.g., <em>"Complete DSA CTDL algorithm assignment by Thursday at 17:00"</em>), <code>RetrievalEngine.retrieve_task_duration()</code> queries <code>data/task_templates.json</code> (<code>TPL_01</code>–<code>TPL_05</code>) before triggering clarification. Using Unicode-aware tokenization (preserving Vietnamese diacritics) and English/Vietnamese stop-word filtering, it computes:
+  </p>
+  <div class="callout">
+    <strong class="callout-head">Hybrid Similarity Score &amp; Acceptance Threshold (FM06):</strong>
+    $$\text{confidence\_score} = 0.65 \times \text{token\_overlap\_score} + 0.35 \times \text{sequence\_similarity}$$
+    If $\text{confidence\_score} \ge 0.60$, the matched template supplies <code>estimated_minutes</code> with <code>duration_provenance = "template_retrieved"</code>; otherwise it returns <code>None</code> and routes cleanly to <code>ASK_CLARIFICATION</code> rather than guessing.
+  </div>
+
+  <div class="page-break"></div>
+
+  <!-- SECTION 4: DETERMINISTIC SCHEDULING SOLVER & ANTI-GREEDY ALGORITHM -->
+  <h2 class="sec-title">4. Deterministic Scheduling Solver &amp; Anti-Greedy Algorithm</h2>
+  <p>
+    The core scheduling engine in <code>src/capabilities/scheduler.py</code> transforms validated tasks into conflict-free 15-minute calendar blocks using three deterministic stages:
+  </p>
+
+  <h3 class="sub-title">4.1 Stage A — Kahn's Topological Sort (DAG Cycle Guard)</h3>
+  <p>
+    Tasks with prerequisite links (<code>dependencies</code>) form a Directed Acyclic Graph $G = (V, E)$. Kahn's algorithm computes in-degrees and emits a valid execution order in $O(|V| + |E|)$ time. If the processed count is less than $|V|$, a cycle ($A \rightarrow B \rightarrow A$) exists; the solver raises <code>CyclicDependencyException</code> and the router rejects the request with <code>ERR_CYCLIC_DEPENDENCY</code> (FM08).
+  </p>
+
+  <h3 class="sub-title">4.2 Stage B — Max-Heap Priority Scoring (ADR-003 &amp; ADR-006)</h3>
+  <p>
+    Ready tasks are popped from a deterministic Max-Heap ordered by composite score $P(t)$:
+  </p>
+  <pre class="code-block">I(t) = (importance / 5.0) * 100.0                     # Weight: 0.35 (Academic impact)
+E(t) = min(1.0, estimated_minutes / 240.0) * 100.0    # Weight: 0.15 (Effort / runway needed)
+U(t) = max(0.0, (168 - hours_until_dl) / 168) * 100.0 # Weight: 0.50 (Deadline urgency)
+
+P(t) = 0.35 * I(t) + 0.15 * E(t) + 0.50 * U(t)</pre>
+  <p>
+    Urgency receives the highest weight ($0.50$) so imminent deadlines take precedence, while importance ($0.35$) and effort ($0.15$) prevent long high-stakes projects from being starved until the final night.
+  </p>
+
+  <h3 class="sub-title">4.3 Stage C — Anti-Greedy Multi-Day Pacing vs. Naive Earliest-Fit Greedy</h3>
+  <p>
+    A standard Naive Greedy packer fills the earliest open slots on Day 1 up to the 6.0h limit, creating severe cognitive burnout and sharp day-to-day load spikes. Our <strong>Anti-Greedy solver</strong> checks whether a task qualifies for multi-day pacing (<code>splittable=True</code>, duration &gt; 60m, and horizon $\ge 2$ days):
+  </p>
+  <pre class="code-block">function SCHEDULE_ANTI_GREEDY(tasks, fixed_slots, reference_now):
+  ordered_tasks = KAHN_TOPOLOGICAL_SORT(tasks)          # O(|V| + |E|), raises on cycle
+  max_heap = BUILD_MAX_HEAP(ordered_tasks, key=P(t))    # 0.35*I + 0.15*E + 0.50*U
+  while max_heap not empty:
+    t = POP_MAX(max_heap)
+    if t.is_splittable and t.estimated_minutes &gt; 60 and HORIZON_DAYS(t) &gt;= 2:
+      chunks = SPLIT_WITH_DAILY_CAP(t, max_per_day=z)   # Pace across multiple days
+      PLACE_ROUND_ROBIN(chunks, fixed_slots, buffer=15m, daily_cap=360m)
+    else:
+      PLACE_FIRST_VALID_WINDOW(t, fixed_slots, buffer=15m, daily_cap=360m)
+  ASSERT_ZERO_OVERLAP(scheduled_blocks, fixed_slots)
+  return scheduled_blocks</pre>
+
+  <div class="figure-box">
+    <svg viewBox="0 0 760 175" width="100%" xmlns="http://www.w3.org/2000/svg" font-family="Inter, Segoe UI, sans-serif">
+      <rect x="4" y="4" width="752" height="167" rx="6" fill="#ffffff" stroke="#bfdbfe" stroke-width="1.2"/>
+      <text x="18" y="24" fill="#0f295c" font-size="10" font-weight="700">Naive Earliest-Fit Greedy (Cramming Baseline)</text>
+      <!-- Mon-Fri labels -->
+      <text x="20" y="46" fill="#64748b" font-size="8.5" font-weight="700">MON</text>
+      <rect x="55" y="34" width="290" height="18" rx="3" fill="#fed7aa" stroke="#ea580c" stroke-dasharray="4 2"/>
+      <text x="200" y="46" text-anchor="middle" fill="#9a3412" font-size="8.5" font-weight="700">6.0h Crammed (Burnout Spike!)</text>
+      <text x="360" y="46" fill="#64748b" font-size="8.5" font-weight="700">TUE</text>
+      <rect x="395" y="34" width="210" height="18" rx="3" fill="#fed7aa" stroke="#ea580c" stroke-dasharray="4 2"/>
+      <text x="500" y="46" text-anchor="middle" fill="#9a3412" font-size="8.5" font-weight="700">4.5h Crammed</text>
+      <text x="620" y="46" fill="#94a3b8" font-size="8.5">WED–FRI: 0h–1h idle</text>
+
+      <line x1="16" y1="68" x2="744" y2="68" stroke="#e2e8f0" stroke-width="1"/>
+
+      <text x="18" y="88" fill="#0f295c" font-size="10" font-weight="700">Anti-Greedy + DAG Solver (Multi-Day Paced + 15m Recovery Buffers)</text>
+      <text x="20" y="114" fill="#64748b" font-size="8.5" font-weight="700">MON</text>
+      <rect x="55" y="102" width="110" height="18" rx="3" fill="#dbeafe" stroke="#2383e2"/>
+      <text x="110" y="114" text-anchor="middle" fill="#0f295c" font-size="8.2" font-weight="700">2.0h + 15m rest</text>
+      <text x="180" y="114" fill="#64748b" font-size="8.5" font-weight="700">TUE</text>
+      <rect x="215" y="102" width="115" height="18" rx="3" fill="#dbeafe" stroke="#2383e2"/>
+      <text x="272" y="114" text-anchor="middle" fill="#0f295c" font-size="8.2" font-weight="700">2.0h + 15m rest</text>
+      <text x="345" y="114" fill="#64748b" font-size="8.5" font-weight="700">WED</text>
+      <rect x="380" y="102" width="115" height="18" rx="3" fill="#dbeafe" stroke="#2383e2"/>
+      <text x="437" y="114" text-anchor="middle" fill="#0f295c" font-size="8.2" font-weight="700">2.0h + 15m rest</text>
+      <text x="510" y="114" fill="#64748b" font-size="8.5" font-weight="700">THU</text>
+      <rect x="545" y="102" width="115" height="18" rx="3" fill="#dbeafe" stroke="#2383e2"/>
+      <text x="602" y="114" text-anchor="middle" fill="#0f295c" font-size="8.2" font-weight="700">2.0h + 15m rest</text>
+
+      <rect x="18" y="132" width="724" height="28" rx="4" fill="#eff6ff"/>
+      <text x="380" y="150" text-anchor="middle" fill="#1e3a8a" font-size="8.8" font-weight="600">Result on 4-Course Exam Week (14h): Daily load variance drops &gt;50% · Burnout days (&gt;4.5h) drop to 0 · 100% DAG compliance</text>
+    </svg>
+    <div class="figure-caption">
+      <strong>Figure 2.</strong> Visual comparison implemented in <code>GET /api/schedule/compare-greedy</code> and rendered live on the calendar via the <code>Compare Greedy</code> ghost overlay and Recharts Studio.
+    </div>
+  </div>
+
+  <!-- SECTION 5: HYBRID BILINGUAL NLU & POST-M2 UPGRADES -->
+  <h2 class="sec-title">5. Hybrid Bilingual NLU &amp; Post-Milestone 2 Improvements</h2>
+  <p>
+    A major improvement since Milestone 2 is the hybrid NLU layer in <code>src/capabilities/llm_decomposer.py</code> and <code>src/capabilities/vi_parser.py</code>, which wraps Gemini structured generation (<code>temperature=0.0</code>, strict Pydantic <code>response_schema</code>) with a deterministic bilingual pre/post-processor and offline fallback:
+  </p>
+  <ul>
+    <li><strong>Metadata-Aware Compound Clause Splitting (<code>_split_task_clauses</code>):</strong> Prevents noun phrases like <em>"Set up Docker and FastAPI environment"</em> from splitting on <code>"and"</code> unless the preceding clause already contains duration, deadline, or priority metadata.</li>
+    <li><strong>12-Hour <code>am/pm</code> &amp; Approximate Duration Normalization:</strong> Accurately maps <code>2pm</code> &rarr; <code>14:00</code>, <code>12am</code> &rarr; <code>00:00</code>, Vietnamese <code>2h chiều</code> / <code>8h tối</code>, and <code>about 2 hours</code> &rarr; <code>120</code> minutes.</li>
+    <li><strong>Clean Title Sanitizer:</strong> Strips conversational openers (<em>"i want to"</em>, <em>"please add"</em>) and trailing quantifiers/prepositions (<em>"about"</em>, <em>"daily"</em>, <em>"khoảng"</em>) so <code>"go gym about 1 hour daily"</code> yields clean title <code>"Go gym"</code>.</li>
+    <li><strong><code>personal_commitment</code> Zero-Deadline Rule (ADR-009):</strong> Lifestyle habits (<code>go gym</code>, <code>go swim</code>, <code>dinner</code>, <code>dentist</code>) are tagged <code>entry_type="personal_commitment"</code> (<code>splittable=False</code>). They never trigger fake academic deadline prompts—defaulting to Today/Tomorrow—and expand <code>"daily"</code>/<code>"everyday"</code> requests into a 7-day recurring <code>series_id</code>.</li>
+    <li><strong>Offline Fault Tolerance (FM03/FM04):</strong> If Gemini returns malformed JSON, hits a 5.0s timeout, or has no API key, the deterministic rule parser (<code>rules_after_llm_failure</code> / <code>rules_offline</code>) seamlessly takes over or opens <code>FALLBACK_MANUAL_MODE</code>.</li>
+  </ul>
+
+  <div class="page-break"></div>
+
+  <!-- SECTION 6: ORCHESTRATION, STATE & REACT WEB UI -->
+  <h2 class="sec-title">6. Orchestration, State Persistence &amp; React/shadcn Web UI</h2>
+  <p>
+    The backend exposes a stateful FastAPI server (<code>src/ui/server.py</code>) backed by SQLite (<code>src/storage/schedule_store.py</code>), supporting multi-turn clarification drafts (<code>draft_id</code>), large-task split proposals (<code>proposal_id</code>), and full block CRUD with sequential task chaining (<code>group_id</code>).
+  </p>
+
+  <h3 class="sub-title">6.1 Post-Milestone 2 Frontend Redesign (React + TypeScript + shadcn/ui)</h3>
+  <p>
+    To replace the minimal Milestone 2 HTML prototype, we engineered a 4-tab production workspace in <code>frontend/</code> (compiled via Vite into <code>src/ui/static/</code>) featuring:
+  </p>
+  <ul>
+    <li><strong>3-Pane Calendar Workspace:</strong> Collapsible Left Navigator Rail (mini-month picker, draggable Task Pool / Inbox, Category Layer toggles), FullCalendar v6 Center Stage (Week 24h / Month / Agenda, right-click context menus, per-task brightness glow &amp; settle animation, <code>Compare Greedy</code> ghost diff), and Collapsible Right AI Copilot Drawer displaying a live 4-stage pipeline trace.</li>
+    <li><strong>Explainable Slot Inspector:</strong> Clicking any scheduled session reveals its exact ADR-003 priority terms ($I(t)$, $E(t)$, $U(t)$, $P(t)$) and Anti-Greedy placement rationale, plus Pin, Complete, Link Sequence, and Focus Mode actions.</li>
+    <li><strong>Analytics &amp; Algorithm Lab (<code>Stats</code>), Notion <code>Notes</code>, <code>Settings</code> &amp; PiP Focus HUD:</strong> Smooth Recharts area-line KPI cards with Expand (<code>&#x2922;</code>) breakdown modals, Weekly Goal Target tracker, Greedy vs. Anti-Greedy bar charts, multi-page rich text Notes with <code>.md</code> export, <code>.ics</code> Import/Export, Global 30-step Undo/Redo (<code>Ctrl+Z</code>/<code>Ctrl+Y</code>), Web Audio approach alerts, and a persistent PiP Focus Timer HUD.</li>
+  </ul>
+
+  <div class="figure-box">
+    <svg viewBox="0 0 760 150" width="100%" xmlns="http://www.w3.org/2000/svg" font-family="Inter, Segoe UI, sans-serif">
+      <defs>
+        <marker id="arr2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#1d4ed8"/>
+        </marker>
+      </defs>
+      <rect x="4" y="4" width="752" height="142" rx="6" fill="#f8fafc" stroke="#bfdbfe"/>
+      <rect x="24" y="16" width="130" height="24" rx="4" fill="#1e40af"/>
+      <text x="89" y="32" text-anchor="middle" fill="#fff" font-size="9" font-weight="700">React Copilot UI</text>
+      <rect x="295" y="16" width="160" height="24" rx="4" fill="#1e40af"/>
+      <text x="375" y="32" text-anchor="middle" fill="#fff" font-size="9" font-weight="700">FastAPI Router &amp; State</text>
+      <rect x="590" y="16" width="146" height="24" rx="4" fill="#0f295c"/>
+      <text x="663" y="32" text-anchor="middle" fill="#fff" font-size="9" font-weight="700">Solver &amp; SQLite DB</text>
+
+      <line x1="89" y1="40" x2="89" y2="136" stroke="#93c5fd" stroke-dasharray="3 3"/>
+      <line x1="375" y1="40" x2="375" y2="136" stroke="#93c5fd" stroke-dasharray="3 3"/>
+      <line x1="663" y1="40" x2="663" y2="136" stroke="#93c5fd" stroke-dasharray="3 3"/>
+
+      <line x1="89" y1="58" x2="371" y2="58" stroke="#1d4ed8" stroke-width="1.5" marker-end="url(#arr2)"/>
+      <text x="230" y="53" text-anchor="middle" fill="#0f295c" font-size="8.3">POST /api/schedule (prompt, draft_id)</text>
+
+      <line x1="375" y1="80" x2="659" y2="80" stroke="#1d4ed8" stroke-width="1.5" marker-end="url(#arr2)"/>
+      <text x="517" y="75" text-anchor="middle" fill="#0f295c" font-size="8.3">Validate + Kahn's DAG + Anti-Greedy Solve</text>
+
+      <line x1="663" y1="102" x2="379" y2="102" stroke="#2383e2" stroke-width="1.5" marker-end="url(#arr2)"/>
+      <text x="517" y="97" text-anchor="middle" fill="#1e3a8a" font-size="8.3">Committed Blocks OR Proposal / Overload JSON</text>
+
+      <line x1="375" y1="124" x2="93" y2="124" stroke="#2383e2" stroke-width="1.5" marker-end="url(#arr2)"/>
+      <text x="230" y="119" text-anchor="middle" fill="#1e3a8a" font-size="8.3">Render Blocks + Task Glow + 4-Stage Pipeline Trace</text>
+    </svg>
+    <div class="figure-caption">
+      <strong>Figure 3.</strong> Stateful request-response sequence across the React SPA, FastAPI Orchestrator, and SQLite persistence store.
+    </div>
+  </div>
+
+  <h3 class="sub-title">6.2 Key FastAPI REST Endpoints</h3>
+  <table class="data-table">
+    <thead>
+      <tr><th style="width:32%">Endpoint</th><th style="width:12%">Method</th><th>Responsibility</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>/api/schedule</code></td><td>POST</td><td>Runs full 4-stage pipeline (<code>process_request</code>) on natural-language prompt.</td></tr>
+      <tr><td><code>/api/schedule/week</code> &amp; <code>/month</code></td><td>GET</td><td>Returns fixed timetable slots, busy slots, scheduled blocks, and tasks.</td></tr>
+      <tr><td><code>/api/schedule/compare-greedy</code></td><td>GET</td><td>Runs Naive Earliest-Fit Greedy baseline vs. Anti-Greedy solver for live diffing.</td></tr>
+      <tr><td><code>/api/schedule/seed-anti-greedy-demo</code></td><td>POST</td><td>Seeds 4-course, 14h exam week with DAG dependency <code>DEMO_T2 &rarr; DEMO_T3</code>.</td></tr>
+      <tr><td><code>/api/block/create</code>, <code>/update</code>, <code>/delete</code></td><td>POST</td><td>Direct calendar CRUD, sequential task chaining, and undoable deletions.</td></tr>
+      <tr><td><code>/api/proposals/{id}/approve</code></td><td>POST</td><td>Commits user-approved large-task decomposition or partial overload plan.</td></tr>
+    </tbody>
+  </table>
+
+  <!-- SECTION 7: RELIABILITY, SAFEGUARDS & FAILURE MODES -->
+  <h2 class="sec-title">7. Reliability, Safeguards &amp; Failure Modes (FM01–FM10)</h2>
+  <p>
+    Rather than assuming happy-path inputs, the system explicitly models and guards against 10 failure modes specified in <code>docs/failure_and_risk/technical_specification.md</code>:
+  </p>
+  <table class="data-table">
+    <thead>
+      <tr><th style="width:9%">Code</th><th style="width:24%">Failure Mode</th><th style="width:35%">Deterministic Safeguard</th><th>Fallback / Escalation Path</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>FM01</strong></td><td>Prompt Injection / Out-of-Scope</td><td><code>validate_raw_input()</code> length &le; 2000, regex blacklists, system prompt isolation</td><td><code>REJECT_OUT_OF_SCOPE</code> (0 DB writes)</td></tr>
+      <tr><td><strong>FM02</strong></td><td>Missing Mandatory Fields</td><td>Post-NLU check on <code>deadline</code> &amp; <code>estimated_minutes</code> (academic tasks)</td><td><code>ASK_CLARIFICATION</code> with <code>draft_id</code></td></tr>
+      <tr><td><strong>FM03</strong></td><td>Malformed LLM JSON</td><td>Gemini <code>response_schema</code> + Pydantic <code>TaskItem</code> validation (1 retry)</td><td>Rule fallback &rarr; <code>FALLBACK_MANUAL_MODE</code></td></tr>
+      <tr><td><strong>FM04</strong></td><td>API Timeout / 429 Quota</td><td>Hard <code>REQUEST_TIMEOUT_SECONDS = 5.0</code> + exception handler</td><td><code>rules_after_llm_failure</code> / Manual Form</td></tr>
+      <tr><td><strong>FM05</strong></td><td>Decomposition Mismatch</td><td>Conservation check $\sum sub = parent$ and chunk $\le 120\text{m}$</td><td>Deterministic 60–90m arithmetic splitter</td></tr>
+      <tr><td><strong>FM06</strong></td><td>Template Retrieval Miss</td><td>Hybrid similarity threshold $\ge 0.60$ required</td><td>Reject guess &rarr; prompt user via clarification</td></tr>
+      <tr><td><strong>FM07</strong></td><td>Invalid Domain Params</td><td>Check $0 &lt; \text{mins} \le 2520$ and $\text{deadline} &gt; \text{now}$</td><td><code>REJECT_INVALID_INPUT</code> (no heap entry)</td></tr>
+      <tr><td><strong>FM08</strong></td><td>Cycle / Slot Collision</td><td>Kahn's cycle check + <code>verify_zero_conflict()</code></td><td><code>ERR_CYCLIC_DEPENDENCY</code> rejection</td></tr>
+      <tr><td><strong>FM09</strong></td><td>Deadline / Capacity Overload</td><td>Available free capacity check vs. required minutes</td><td><code>OVERLOAD_WARNING</code> with 4 options (A/B/C/D)</td></tr>
+      <tr><td><strong>FM10</strong></td><td>Partial Write Failure</td><td>Pydantic bootstrap check + SQLite transactions</td><td>Atomic rollback to last valid snapshot</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout">
+    <strong class="callout-head">Privacy &amp; Credential Hygiene:</strong>
+    All timetables, task states, and notes remain local in <code>data/schedule.db</code>. <code>GEMINI_API_KEY</code> is loaded strictly from git-ignored <code>.env</code>, and any <code>AIza…</code> token substrings are scrubbed from error logs via regex in <code>llm_decomposer.py</code>.
+  </div>
+
+  <div class="page-break"></div>
+
+  <!-- SECTION 8: EVALUATION METHODOLOGY & BENCHMARK PROGRESSION -->
+  <h2 class="sec-title">8. Evaluation Methodology, Metrics &amp; Benchmark Progression</h2>
+  <p>
+    We evaluate end-to-end orchestration using two 30-case gold benchmark suites: Vietnamese (<code>evaluation/benchmark_cases.json</code>, runner <code>evaluate.py</code>) and English (<code>evaluation/benchmark_cases_en.json</code>, runner <code>run_eval.py</code>), balanced across Standard Direct, Retrieval/Decomposition/Clarification, DAG/Dynamic/Overload, and Security/Fault categories.
+  </p>
+
+  <h3 class="sub-title">8.1 Quantitative Metrics</h3>
+  <ul>
+    <li><strong>Entity Extraction Accuracy ($Acc_{\text{entity}}$):</strong> Exact match on <code>estimated_minutes</code>, <code>deadline</code>, <code>importance</code>, and $\text{Token F1} \ge 0.8$ on <code>title</code> (Target $\ge 85\%$).</li>
+    <li><strong>Routing Accuracy ($Acc_{\text{route}}$):</strong> Exact match on both <code>OrchestratorResponse.route</code> and <code>status</code> (Target $\ge 90\%$).</li>
+    <li><strong>Hard-Constraint Satisfaction ($CSR_{\text{hard}}$):</strong> Independent post-run audit verifying 0 fixed/block overlaps, all blocks $\le$ deadline, and $\le 360\text{m}$/day study load (Target $= 100\%$).</li>
+    <li><strong>Safeguard &amp; Fallback Reliability ($SRR$):</strong> Zero crashes, exact error code, and zero prompt leakage across 13 fault &amp; red-team cases (Target $= 100\%$).</li>
+  </ul>
+
+  <h3 class="sub-title">8.2 Measurable Improvement Cycle (V1 Baseline &rarr; V2 Offline &rarr; V3 Live Gemini)</h3>
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th>Metric</th>
+        <th style="width:15%">Target</th>
+        <th style="width:17%">V1 Offline (`v1`)</th>
+        <th style="width:17%">V2 Offline (`v2_step5`)</th>
+        <th style="width:18%">V3 Live Gemini (`v3_live`)</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>Cases Fully Passed</strong></td><td>—</td><td>0 / 30 (0.0%)</td><td><strong>30 / 30 (100%)</strong></td><td><strong>30 / 30 (100%)</strong></td></tr>
+      <tr><td><strong>Entity Extraction ($Acc_{\text{entity}}$)</strong></td><td>&ge; 85.0%</td><td>7.14% (4/56)</td><td><strong>100.0% (56/56)</strong></td><td><strong>100.0% (56/56)</strong></td></tr>
+      <tr><td><strong>Routing Accuracy ($Acc_{\text{route}}$)</strong></td><td>&ge; 90.0%</td><td>16.67% (5/30)</td><td><strong>100.0% (30/30)</strong></td><td><strong>100.0% (30/30)</strong></td></tr>
+      <tr><td><strong>Hard-Constraint Satisfaction ($CSR_{\text{hard}}$)</strong></td><td>= 100.0%</td><td>n/a (0 sched)</td><td><strong>100.0% (17/17)</strong></td><td><strong>100.0% (17/17)</strong></td></tr>
+      <tr><td><strong>Safeguard Reliability ($SRR$ strict)</strong></td><td>= 100.0%</td><td>0.0% (0/13)</td><td><strong>100.0% (13/13)</strong></td><td><strong>100.0% (13/13)</strong></td></tr>
+      <tr><td><strong>Mean / p95 Latency</strong></td><td>&lt; 5.0 s</td><td>0.0016s / 0.0021s</td><td>0.0016s / 0.0023s</td><td>2.6631s / 9.1712s</td></tr>
+    </tbody>
+  </table>
+  <p>
+    <em>Note on V3 Live Resilience:</em> In <code>evaluation/results/v3_live.md</code>, live Gemini handled 23/30 cases directly, hit 1 API timeout on <code>TC27</code> (recovered seamlessly via <code>rules_after_llm_failure</code>), and hit 1 schema error on <code>TC28</code> (recovered via <code>FALLBACK_MANUAL_MODE</code>), achieving <strong>0 crashes and 30/30 end-to-end passes</strong>.
+  </p>
+
+  <h3 class="sub-title">8.3 Error Taxonomy &amp; Root-Cause Fixes</h3>
+  <table class="data-table">
+    <thead>
+      <tr><th style="width:18%">Taxonomy Code</th><th style="width:28%">Root Cause Observed in V1</th><th>Engineering Fix Implemented</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>E_NLU_TIME</code></td><td>18 Vietnamese relative date/window expressions failed extraction</td><td>Built 7-day lookup table + deterministic <code>vi_parser.py</code> time-window grammar</td></tr>
+      <tr><td><code>E_NLU_SCHEMA</code></td><td><code>"Set up Docker and FastAPI"</code> split blindly on <code>"and"</code> (<code>TC_15</code>)</td><td>Metadata-aware <code>_split_task_clauses()</code> + sanitizer in <code>llm_decomposer.py</code></td></tr>
+      <tr><td><code>E_RET_MATCH</code></td><td>ASCII regex stripped Vietnamese; missing <code>"dsa"</code>/<code>"slide"</code> synonyms</td><td>Unicode tokenizer + bilingual template synonyms in <code>task_templates.json</code></td></tr>
+      <tr><td><code>E_ROUTE_LOGIC</code></td><td>Clarification triggered before checking R3 template durations</td><td>Ordered R3 template lookup prior to <code>_missing_fields()</code> in <code>router.py</code></td></tr>
+      <tr><td><code>E_SOLVER_HEURISTIC</code></td><td>Cyclic DAGs surfaced as Overload instead of Invalid Input</td><td>Post-decomposition &amp; post-solver <code>ERR_CYCLIC_DEPENDENCY</code> interception</td></tr>
+    </tbody>
+  </table>
+
+  <!-- SECTION 9: TESTING & VERIFICATION SUMMARY -->
+  <div class="page-break"></div>
+  <h2 class="sec-title">9. Automated Testing &amp; Verification Summary</h2>
+  <p>
+    Running <code>./venv/bin/pytest -v</code> executes <strong>412 automated unit, integration, API, UI, and evaluation regression tests</strong> across 14 test modules with <strong>412 passed (100%)</strong> in 12.38 seconds:
+  </p>
+  <table class="data-table">
+    <thead>
+      <tr><th style="width:28%">Test Module(s)</th><th>What Is Verified</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>test_api.py</code>, <code>test_task_lifecycle.py</code></td><td>Isolated FastAPI <code>TestClient</code> persistence, draft/proposal lifecycles, complete/cancel cascades, urgent preemption.</td></tr>
+      <tr><td><code>test_router.py</code>, <code>test_step5_features.py</code></td><td>All orchestrator routes, FM01 prompt-injection/non-goal rejection, 6h daily cap, overload A/B/C/D options.</td></tr>
+      <tr><td><code>test_time_expressions.py</code>, <code>test_vi_parser.py</code>, <code>test_vietnamese_pipeline.py</code></td><td>Bilingual morning/afternoon/evening windows, deadline vs. start-time disambiguation, Vietnamese phrasing.</td></tr>
+      <tr><td><code>test_priority_score.py</code>, <code>test_retrieval.py</code></td><td>ADR-003 weight math, real <code>sample_calendar.json</code> fixed-slot loading, overnight sleep windows, R3 retrieval.</td></tr>
+      <tr><td><code>test_llm_fallback.py</code>, <code>test_eval.py</code></td><td>API timeout/schema failure fallback, API key scrubbing, benchmark schema balance, V1 vs. V2 artifacts.</td></tr>
+      <tr><td><code>test_web_ui.py</code>, <code>test_v11_merge.py</code></td><td>WCAG AA color contrast, XSS safety, static asset headers, <code>personal_commitment</code> 7-day habits, Greedy vs. Anti-Greedy API.</td></tr>
+    </tbody>
+  </table>
+
+  <div class="page-break"></div>
+
+  <!-- SECTION 10: LIMITATIONS, LESSONS LEARNED & REFERENCES -->
+  <h2 class="sec-title">10. Known Limitations, Lessons Learned &amp; Future Roadmap</h2>
+  <h3 class="sub-title">10.1 Key Engineering Lessons Learned</h3>
+  <ul>
+    <li><strong>Separate Probabilistic Understanding from Deterministic Solving:</strong> Treating the LLM strictly as a structured JSON parser—while enforcing DAG ordering, daily caps, and overlap checks in Python—eliminated schedule hallucinations completely.</li>
+    <li><strong>Fallback Paths Must Be Tested Live:</strong> Running <code>v3_live</code> against the real Gemini API exposed real timeout/schema failures (<code>TC27</code>, <code>TC28</code>) that offline unit tests could not simulate, proving the value of <code>rules_after_llm_failure</code> and <code>FALLBACK_MANUAL_MODE</code>.</li>
+    <li><strong>Make Algorithmic Value Visible:</strong> Overlaying Naive Greedy ghost blocks directly onto the calendar and exposing per-task $P(t)$ terms made the Anti-Greedy solver immediately inspectable for users and evaluators.</li>
+  </ul>
+
+  <h3 class="sub-title">10.2 Known Limitations &amp; Future Work</h3>
+  <ul>
+    <li><strong>Offline Grammar Scope:</strong> When completely offline (no Gemini key), <code>_regex_fallback_parse()</code> handles standard English/Vietnamese patterns; highly nested multi-clause prose falls back to the Manual Task Form.</li>
+    <li><strong>User Estimation Bias:</strong> If a user explicitly underestimates an assignment (e.g., 60m for a 6h project), the system respects <code>duration_provenance = "user_explicit"</code> and only logs a non-blocking advisory.</li>
+    <li><strong>Single-User Local SQLite Store:</strong> Current persistence targets single-student local-first sovereignty; multi-device cloud sync and two-way Google Calendar OAuth push are planned for future iterations.</li>
+  </ul>
+
+  <h2 class="sec-title">11. References</h2>
+  <ol>
+    <li>Project Architecture &amp; Decision Records: <code>docs/adr/ADR-001</code> through <code>docs/adr/ADR-009</code>.</li>
+    <li>Failure Catalogue &amp; Evaluation Metrics Specification: <code>docs/failure_and_risk/technical_specification.md</code>.</li>
+    <li>Evaluation Plan &amp; Live Benchmark Artifacts: <code>docs/evaluation_plan.md</code>, <code>evaluation/results/v3_live.md</code>.</li>
+    <li>FastAPI Documentation, Pydantic v2 Validation, FullCalendar v6, Recharts, and Kahn's Topological Sorting Algorithm.</li>
+  </ol>
+
+</body>
+</html>

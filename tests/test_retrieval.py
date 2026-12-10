@@ -47,22 +47,22 @@ def test_tokenize_keeps_technical_tokens():
 # Weekly calendar
 # ---------------------------------------------------------------------------
 
-def test_reference_week_contains_the_eight_classes(engine):
+def test_reference_week_contains_the_seven_classes(engine):
     slots = engine.load_fixed_calendar(WEEK, WEEK + timedelta(days=7))
     classes = {s.event_id: s for s in slots if s.category in ("lecture", "lab", "meeting")}
 
-    assert sorted(classes) == [f"FIXED_{i:02d}" for i in range(1, 9)]
-    dsa = classes["FIXED_01"]
-    assert (dsa.start_time, dsa.end_time) == (datetime(2026, 10, 26, 7), datetime(2026, 10, 26, 10))
-    assert dsa.day_of_week == 2
-    assert classes["FIXED_08"].start_time == datetime(2026, 10, 31, 9)  # Saturday = 7
+    assert sorted(classes) == [f"FIXED_{i:02d}" for i in range(1, 8)]
+    pe = classes["FIXED_01"]
+    assert (pe.start_time, pe.end_time) == (datetime(2026, 10, 26, 7, 30), datetime(2026, 10, 26, 11, 10))
+    assert pe.day_of_week == 2
+    assert classes["FIXED_07"].start_time == datetime(2026, 10, 31, 9, 30)  # Saturday = 7
 
 
 def test_calendar_repeats_every_week(engine):
     """Regression: the old file only covered 2026-10-20, so every other week had no fixed slots."""
     next_week = WEEK + timedelta(days=7)
     slots = engine.load_fixed_calendar(next_week, next_week + timedelta(days=7))
-    assert any(s.event_id == "FIXED_01" and s.start_time == datetime(2026, 11, 2, 7) for s in slots)
+    assert any(s.event_id == "FIXED_01" and s.start_time == datetime(2026, 11, 2, 7, 30) for s in slots)
 
 
 def test_sleep_crosses_midnight_and_blocks_early_morning(engine):
@@ -83,12 +83,12 @@ def test_every_day_has_sleep_and_meals(engine):
 
 def test_window_filters_slots(engine):
     slots = engine.load_fixed_calendar(datetime(2026, 10, 26, 10), datetime(2026, 10, 26, 12, 0))
-    assert [s.event_id for s in slots] == ["ROUTINE_LUNCH"]
+    assert [s.event_id for s in slots] == ["FIXED_01", "ROUTINE_LUNCH"]
 
 
 def test_default_window_is_reference_week(engine):
     slots = engine.load_fixed_calendar()
-    assert min(s.start_time for s in slots if s.event_id == "FIXED_01") == datetime(2026, 10, 26, 7)
+    assert min(s.start_time for s in slots if s.event_id == "FIXED_01") == datetime(2026, 10, 26, 7, 30)
 
 
 def test_one_off_dated_slots_are_still_supported(tmp_path):
