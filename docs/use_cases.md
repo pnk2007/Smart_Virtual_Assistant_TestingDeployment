@@ -4,18 +4,18 @@
 
 | UC ID | Use Case Name | Feature Group | Technical Requirements (R1–R8) | Responsible Team Member |
 |:---:|---|---|:---:|---|
-| **UC01** | Add a single task using natural language | Direct Scheduling Path | R2, R4, R5, R6 | Văn Hoàng |
-| **UC02** | Allocate multiple tasks around a fixed class timetable | Direct Scheduling Path | R2, R3, R4, R6 | Văn Hoàng |
-| **UC03** | Automatically retrieve a standard duration from the study-template repository | Knowledge Retrieval Path | R3, R4, R5 | Ngọc Khang |
-| **UC04** | Query and filter the schedule by course or priority | Data Retrieval Path | R3, R5, R6 | Ngọc Khang |
-| **UC05** | Automatically decompose a large project into smaller tasks | AI Decomposition Path | R2, R4, R5 | Văn Khang |
-| **UC06** | Ask follow-up questions when required information is missing | Clarification Path | R4, R5, R6 | Văn Khang |
-| **UC07** | Schedule a chain of tasks with dependency constraints (DAG) | Constraint Resolution (DSA Core) | R2, R5, R7 | Khánh Long |
-| **UC08** | Re-optimize the weekly schedule when an urgent task is inserted | Dynamic Optimization (DSA Core) | R2, R3, R6 | Khánh Long |
-| **UC09** | Detect deadline overload and suggest rescheduling | Verification and Conflict Resolution | R2, R5, R7 | Đăng Khoa |
-| **UC10** | Reject unreasonable input and detect circular dependencies | Validation | R2, R7 | Đăng Khoa |
-| **UC11** | Switch to a manual form and Regex when AI connectivity is lost | Fallback Path | R5, R6, R7 | Văn Khang |
-| **UC12** | Refuse out-of-scope requests and defend against prompt injection | Safety and Security | R5, R7 | Đăng Khoa |
+| **UC01** | Add a single task using natural language | Direct Scheduling Path | R2, R4, R5, R6 | Đặng Văn Hoàng |
+| **UC02** | Allocate multiple tasks around a fixed class timetable | Direct Scheduling Path | R2, R3, R4, R6 | Đặng Văn Hoàng |
+| **UC03** | Automatically retrieve a standard duration from the study-template repository | Knowledge Retrieval Path | R3, R4, R5 | Phan Ngọc Khang |
+| **UC04** | Query and filter the schedule by course or priority | Data Retrieval Path | R3, R5, R6 | Phan Ngọc Khang |
+| **UC05** | Automatically decompose a large project into smaller tasks | AI Decomposition Path | R2, R4, R5 | Huỳnh Văn Khang |
+| **UC06** | Ask follow-up questions when required information is missing | Clarification Path | R4, R5, R6 | Huỳnh Văn Khang |
+| **UC07** | Schedule a chain of tasks with dependency constraints (DAG) | Constraint Resolution (DSA Core) | R2, R5, R7 | Đặng Văn Hoàng |
+| **UC08** | Re-optimize the weekly schedule when an urgent task is inserted | Dynamic Optimization (DSA Core) | R2, R3, R6 | Đặng Văn Hoàng |
+| **UC09** | Detect deadline overload and suggest rescheduling | Verification and Conflict Resolution | R2, R5, R7 | Phạm Vũ Đăng Khoa |
+| **UC10** | Reject unreasonable input and detect circular dependencies | Validation | R2, R7 | Phạm Vũ Đăng Khoa |
+| **UC11** | Switch to a manual form and Regex when AI connectivity is lost | Fallback Path | R5, R6, R7 | Huỳnh Văn Khang |
+| **UC12** | Refuse out-of-scope requests and defend against prompt injection | Safety and Security | R5, R7 | Đặng Khánh Long |
 
 ---
 

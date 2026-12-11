@@ -229,9 +229,24 @@ function parseIcsEvents(icsText: string): {
 
 export function App() {
   const nowInit = new Date();
+  const urlParams =
+    typeof window !== "undefined"
+      ? new URLSearchParams(window.location.search)
+      : null;
 
   // 4-Tab Workspace State ("calendar" | "notes" | "stats" | "settings")
-  const [mode, setMode] = useState<WorkspaceMode>("calendar");
+  const [mode, setMode] = useState<WorkspaceMode>(() => {
+    const qTab = urlParams?.get("tab");
+    if (
+      qTab === "calendar" ||
+      qTab === "notes" ||
+      qTab === "stats" ||
+      qTab === "settings"
+    ) {
+      return qTab;
+    }
+    return "calendar";
+  });
   const [leftCollapsed, setLeftCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem("sidebarCollapsed") === "true";
@@ -243,6 +258,8 @@ export function App() {
 
   // Preferences State
   const [theme, setTheme] = useState<"light" | "dark">(() => {
+    const qTheme = urlParams?.get("theme");
+    if (qTheme === "light" || qTheme === "dark") return qTheme;
     try {
       return localStorage.getItem("appa_theme_v13") === "light"
         ? "light"
@@ -301,7 +318,9 @@ export function App() {
   const [hiddenFixedCount, setHiddenFixedCount] = useState<number>(0);
 
   // Greedy vs Anti-Greedy Comparison State
-  const [showGreedyGhost, setShowGreedyGhost] = useState<boolean>(false);
+  const [showGreedyGhost, setShowGreedyGhost] = useState<boolean>(
+    () => urlParams?.get("greedy") === "1"
+  );
   const [greedyData, setGreedyData] =
     useState<GreedyComparisonResponse | null>(null);
   const [greedyLoading, setGreedyLoading] = useState<boolean>(false);
