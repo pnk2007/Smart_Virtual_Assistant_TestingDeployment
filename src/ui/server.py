@@ -209,6 +209,19 @@ def _localize_response_message(resp: OrchestratorResponse, language: Optional[st
                 f"({long_blk.start_time:%H:%M}–{long_blk.end_time:%H:%M}); "
                 "take a 10–15 min break every 60–90 minutes."
             )
+        # A personal appointment that hit a class was moved to the nearest free slot: say so.
+        for mv in resp.moved_commitments or []:
+            try:
+                rs, re_, ns, ne = (datetime.fromisoformat(mv[k]) for k in ("requested_start", "requested_end", "new_start", "new_end"))
+            except (KeyError, ValueError):
+                continue
+            msg += (
+                f" '{mv.get('title')}' at {rs:%H:%M}–{re_:%H:%M} on {rs:%a %d/%m}"
+                + (f" (and {mv['days'] - 1} more days)" if mv.get("days", 1) > 1 else "")
+                + " clashes with "
+                + f"{', '.join(mv.get('conflicts') or [])}, so it was moved to the nearest free slot "
+                + f"{ns:%H:%M}–{ne:%H:%M}. If the appointment cannot move, drag it back."
+            )
     elif resp.status == "CLARIFICATION_NEEDED":
         field_en = {
             "deadline": "deadline",
@@ -316,6 +329,15 @@ def _active_scheduled_blocks(store, start: datetime, end: datetime) -> tuple[lis
         and (tasks.get(b.task_id) is None or tasks[b.task_id].status not in ("COMPLETED", "CANCELLED"))
     ]
     return blocks, tasks
+
+
+def _ceil_15(dt: datetime) -> datetime:
+    """Next 15-minute mark at or after dt (planning never starts in the past)."""
+    base = dt.replace(second=0, microsecond=0)
+    extra = (-base.minute) % 15
+    if extra == 0 and (dt.second or dt.microsecond):
+        extra = 15
+    return base + timedelta(minutes=extra)
 
 
 def _snap_15(dt: datetime) -> datetime:
@@ -1459,6 +1481,8 @@ def create_ui_app(settings: Optional[Settings] = None) -> FastAPI:
         if anti_blocks:
             earliest_blk_day = min(b.start_time.date() for b in anti_blocks)
             pack_anchor = datetime.combine(earliest_blk_day, time(7, 0))
+            # The greedy ghost never starts in the past (it put a block at 07:00 on a day already at 12:26).
+            pack_anchor = max(pack_anchor, _ceil_15(now))
         else:
             pack_anchor = max(
                 start_dt.replace(hour=7, minute=0),
@@ -1719,8 +1743,9 @@ def create_ui_app(settings: Optional[Settings] = None) -> FastAPI:
         else:
             monday = now.date() - timedelta(days=now.date().weekday())
 
-        # Plan across the full viewed week starting Monday 08:00 so all 7 columns (Mon-Sun) showcase spacing
-        anchor = datetime.combine(monday, time(8, 0))
+        # Plan across the full viewed week starting Monday 08:00 so all 7 columns (Mon-Sun) showcase spacing,
+        # but never before "now" (seeding the current week at 10:00 put sessions in the morning already gone).
+        anchor = max(datetime.combine(monday, time(8, 0)), _ceil_15(now))
         window_end = anchor + timedelta(days=7)
 
         demo_specs = [

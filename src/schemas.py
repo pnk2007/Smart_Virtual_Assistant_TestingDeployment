@@ -243,3 +243,6 @@ class OrchestratorResponse(BaseModel):
     rescheduled_task_ids: list[str] = Field(default_factory=list)    # UC08: tasks moved out of busy time
     blocked_interval: Optional[dict] = None                   # UC08: {"start", "end"} reported busy
     conflicting_fixed_event_ids: list[str] = Field(default_factory=list)  # UC09: user-fixed time hits these
+    # A personal appointment whose time hit a class/routine and was moved to the nearest free slot:
+    # [{"title", "requested_start", "requested_end", "new_start", "new_end", "conflicts": [names]}]
+    moved_commitments: list[dict] = Field(default_factory=list)

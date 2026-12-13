@@ -330,13 +330,21 @@ def test_urgent_insertion_never_overlaps_existing_blocks():
 # V3 Bilingual NLU, Smart Duration Inference & Clean UI Server Tests
 # ---------------------------------------------------------------------------
 
+def test_v3_clock_time_without_deadline_word_is_the_start():
+    res = run("review DSA slides tomorrow at 8pm")
+    task = res.extracted_tasks[0]
+    assert task.requested_start is not None and task.requested_start.hour == 20
+    assert res.schedule_result.scheduled_blocks[0].start_time.hour == 20
+
+
 @pytest.mark.parametrize(
     ("prompt", "expected_min_duration", "expected_deadline_hour"),
     [
         ("di cho ngay mai", 45, 21),
         ("go grocery shopping tomorrow", 45, 21),
         ("Prepare for my DSA presentation tomorrow afternoon", 90, 17),
-        ("review DSA slides tomorrow at 8pm", 90, 20),
+        # ADR-008: no "by/before" -> 8pm is WHEN to start; the window runs to 23:00 (see test below).
+        ("review DSA slides tomorrow at 8pm", 90, 23),
     ],
 )
 def test_v3_bilingual_smart_duration_and_deadline_inference(

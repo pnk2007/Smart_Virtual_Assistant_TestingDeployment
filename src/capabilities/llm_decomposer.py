@@ -10,6 +10,7 @@ from dotenv import load_dotenv
 from pydantic import BaseModel, Field, ValidationError
 
 from src.capabilities.vi_parser import _DEADLINE_WORD_RE as _VI_DEADLINE_WORD_RE
+from src.capabilities.vi_parser import DO_AT_PERIOD_WINDOW
 from src.capabilities.vi_parser import (
     classify_intent,
     fold,
@@ -469,12 +470,23 @@ def _detect_recurrence_spec(clause: str) -> tuple[Optional[dict[str, Any]], list
         (r"\b(?:saturday|sat|thu\s+bay|thu\s+7)\b", 5),
         (r"\b(?:sunday|sun|chu\s+nhat)\b", 6),
     ]
-    # Only match bare 'thu' as Thursday when the clause is not Vietnamese
+    # In a Vietnamese clause the folded English abbreviations are ordinary words: "môn" -> "mon",
+    # "thứ" -> "thu", "sẵn" -> "san"... "dọn ... môn Tư duy ... trước Chủ nhật" was read as a Mon+Sun
+    # series and booked twice (benchmark TC03/TC11). Only full English names and Vietnamese day names count.
     is_vi = looks_vietnamese(clause or "")
+    vi_weekday_map = {
+        0: r"\b(?:monday|thu\s+hai|thu\s+2)\b",
+        1: r"\b(?:tuesday|thu\s+ba|thu\s+3)\b",
+        2: r"\b(?:wednesday|thu\s+tu|thu\s+4)\b",
+        3: r"\b(?:thursday|thu\s+nam|thu\s+5)\b",
+        4: r"\b(?:friday|thu\s+sau|thu\s+6)\b",
+        5: r"\b(?:saturday|thu\s+bay|thu\s+7)\b",
+        6: r"\b(?:sunday|chu\s+nhat)\b",
+    }
     matched_days: list[int] = []
     for pat, idx in weekday_map:
-        if is_vi and idx == 3:
-            pat = r"\b(?:thursday|thurs|thu\s+nam|thu\s+5)\b"
+        if is_vi:
+            pat = vi_weekday_map[idx]
         if re.search(pat, folded_c, re.IGNORECASE):
             matched_days.append(idx)
     if len(matched_days) >= 2:
@@ -666,6 +678,61 @@ def _regex_fallback_parse(user_input: str, reference_now: datetime) -> list[Task
             )
         cleaned_title = _clean_task_title(title_source, idx=idx)
         entry_type = "personal_commitment" if is_personal_commitment_title(cleaned_title) else "academic_task"
+
+        # ADR-008 for English: a day + a clock time with no deadline word ("by", "before", "due") says WHEN
+        # to do it, not by when. "dentist appointment tomorrow at 3pm" starts at 15:00 (it was read as a
+        # 15:00 deadline and booked earlier); "dinner on friday at 7pm" starts at 19:00 (it was 08:00-19:00).
+        # A personal commitment is pinned to [start, start + duration]; study work gets [start, 23:00].
+        # "from 6pm to 10pm" fixes the duration too (the Vietnamese "từ 18h đến 22h" already did).
+        range_m = re.search(
+            rf"\bfrom\s+({_CLOCK_PATTERN})\s*(?:to|until|till|-|–)\s*({_CLOCK_PATTERN})", lower_clause
+        )
+        if range_m and explicit_time is not None:
+            end_clock = _extract_clock_time(range_m.group(2))
+            if end_clock is not None:
+                span = (end_clock[0] * 60 + end_clock[1]) - (hour * 60 + minute)
+                if span > 0 and est_minutes is None:
+                    est_minutes = span
+        if target_date is not None and explicit_time is None and not has_deadline_prep and not has_tonight \
+                and not recurrence_days and entry_type == "personal_commitment":
+            # "cinema tomorrow night": an appointment in a part of the day gets that window (ADR-008 table)
+            # instead of a 21:00 deadline that booked it earlier today. Study work keeps its old reading.
+            part = next((vi for en, vi in (("morning", "sang"), ("afternoon", "chieu"), ("evening", "toi"),
+                                           ("night", "toi")) if re.search(rf"\b{en}\b", lower_clause)), None)
+            if part is not None:
+                (lo_h, lo_m), (hi_h, hi_m) = DO_AT_PERIOD_WINDOW[part]
+                w_start = target_date.replace(hour=lo_h, minute=lo_m, second=0, microsecond=0)
+                w_end = target_date.replace(hour=hi_h, minute=hi_m, second=0, microsecond=0)
+                if w_end > reference_now:
+                    requested_start = max(w_start, reference_now.replace(second=0, microsecond=0))
+                    deadline = w_end
+        # "do physics homework ON Wednesday BY 11pm": the day is when to work, "by" only bounds the clock,
+        # so the window is that day 08:00-23:00 (it was a deadline and booked Sunday + Monday). "BY Wednesday
+        # 11pm" (the deadline word before the day) stays a deadline.
+        _day_names = r"monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thu(?:rs?)?|fri|sat|sun"
+        on_day = re.search(rf"\b(?:on|this|next)\s+(?:this\s+|next\s+)?(?:{_day_names})\b|\btomorrow\b", lower_clause)
+        by_clock = re.search(r"\b(?:by|before|until)\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?\b", lower_clause)
+        by_day = re.search(rf"\b(?:by|before|due|until)\s+(?:this\s+|next\s+)?(?:{_day_names}|tomorrow)\b", lower_clause)
+        if (target_date is not None and explicit_time is not None and has_deadline_prep and not recurrence_days
+                and on_day and by_clock and not by_day and by_clock.start() > on_day.start()):
+            day_end = target_date.replace(hour=hour, minute=minute, second=0, microsecond=0)
+            day_start = max(
+                target_date.replace(hour=8, minute=0, second=0, microsecond=0),
+                reference_now.replace(second=0, microsecond=0) + timedelta(minutes=(-reference_now.minute) % 15),
+            )
+            if day_end > day_start + timedelta(minutes=est_minutes or 0):
+                requested_start, deadline = day_start, day_end
+        if target_date is not None and explicit_time is not None and not has_deadline_prep and not recurrence_days:
+            clock_start = target_date.replace(hour=hour, minute=minute, second=0, microsecond=0)
+            if clock_start > reference_now:
+                requested_start = clock_start
+                if entry_type == "personal_commitment":
+                    deadline = clock_start + timedelta(minutes=est_minutes or 60)
+                else:
+                    deadline = max(
+                        clock_start.replace(hour=23, minute=0),
+                        clock_start + timedelta(minutes=est_minutes or 0),
+                    )
 
         # If explicit_time is given without a date (e.g. "i want to go swim at 2pm about 2 hours"),
         # and it's a personal commitment or has "at <clock>", anchor to Today (or Tomorrow if time already passed today).
@@ -1164,6 +1231,10 @@ def _tasks_from_llm_batch(
                     deadline = rt.deadline
             if minutes is None and rt.estimated_minutes is not None:
                 minutes = rt.estimated_minutes
+            # A personal appointment pinned by the rules keeps Gemini's duration but stays pinned.
+            if (entry_type == "personal_commitment" and rt.requested_start is not None
+                    and requested_start == rt.requested_start and minutes and rt.estimated_minutes is None):
+                deadline = requested_start + timedelta(minutes=minutes)
             # v11 live benchmark (TC23): Gemini missed "cày liền 8 tiếng" (continuous). The rules only mark a
             # task non-splittable on an explicit word ("liền", "liên tục", "không chia"), so that signal wins.
             if not rt.is_splittable:
