@@ -240,7 +240,7 @@ def is_non_scheduling_question(folded: str) -> bool:
     stripped = re.sub(r"\b(?:tell\s+me|can\s+you|could\s+you|please)\b", " ", folded)
     return not _SCHEDULING_SIGNAL_RE.search(stripped)
 
-# Kept for code that imported the old name (validator.py-style callers).
+# Legacy alias names kept for backwards compatibility.
 OUT_OF_SCOPE_PATTERNS = DESTRUCTIVE_OR_OUT_OF_SCOPE_PATTERNS
 THERAPY_PATTERNS = NON_GOAL_PATTERNS
 

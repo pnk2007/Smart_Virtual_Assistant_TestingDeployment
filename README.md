@@ -73,8 +73,7 @@ smart-virtual-assistant/
 │   │   ├── llm_decomposer.py     # R4: Bilingual task extraction, compound clause splitter & fallbacks (FM03/FM04)
 │   │   ├── vi_parser.py          # R4: Deterministic Vietnamese rule-based parser & intent classifier
 │   │   ├── query_service.py      # UC04: Answers schedule queries via SQLite without LLM calls
-│   │   ├── reoptimizer.py        # UC08/UC09: Urgent task preemption, busy slot rescheduling, overload options
-│   │   └── validator.py          # Stage 1/2 input validation helpers
+│   │   └── reoptimizer.py        # UC08/UC09: Urgent task preemption, busy slot rescheduling, overload options
 │   ├── storage/
 │   │   └── schedule_store.py     # SQLite persistence for tasks, scheduled blocks, busy slots, drafts & proposals
 │   ├── safety/
