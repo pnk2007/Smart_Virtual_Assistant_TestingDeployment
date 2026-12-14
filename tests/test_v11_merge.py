@@ -177,13 +177,13 @@ def test_go_swim_at_2pm_about_2_hours_parses_1400_and_schedules_without_deadline
 def test_greedy_vs_anti_greedy_comparison_and_demo_seed(ui_client):
     seed_resp = ui_client.post(
         "/api/schedule/seed-anti-greedy-demo",
-        json={"week_start": "2026-12-07"},
+        json={"week_start": "2026-12-07", "reference_now": "2026-12-07T07:00:00"},  # fixed clock: seeding never plans in the past
     ).json()
     assert seed_resp["seeded"] is True
     assert seed_resp["tasks_count"] == 4
     assert seed_resp["blocks_count"] >= 8
 
-    cmp_resp = ui_client.get("/api/schedule/compare-greedy?week_start=2026-12-07").json()
+    cmp_resp = ui_client.get("/api/schedule/compare-greedy?week_start=2026-12-07&reference_now=2026-12-07T07:00:00").json()
     assert cmp_resp["has_tasks"] is True
     assert len(cmp_resp["daily_comparison"]) == 7
     assert len(cmp_resp["greedy_blocks"]) >= 4

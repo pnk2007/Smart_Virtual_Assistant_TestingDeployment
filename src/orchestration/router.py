@@ -849,13 +849,46 @@ def _plan_and_respond(
             and t.deadline == t.requested_start + timedelta(minutes=t.estimated_minutes)
         )
 
+    def _nearest_free_start(t: TaskItem) -> Optional[datetime]:
+        """Closest 15-min start on the same day (07:00-23:00) that hits no class, routine or booked block."""
+        dur = timedelta(minutes=t.estimated_minutes or 60)
+        want = t.requested_start
+        day_lo, day_hi = want.replace(hour=7, minute=0), want.replace(hour=23, minute=0)
+        for k in range(1, 16 * 4 + 1):
+            for sign in (1, -1):                     # same distance: later first, then earlier
+                cand = want + sign * timedelta(minutes=15 * k)
+                if cand < day_lo or cand + dur > day_hi or cand < now:
+                    continue
+                probe = t.model_copy(update={"requested_start": cand, "deadline": cand + dur})
+                if not pinned_conflicts(probe, fixed_slots, existing):
+                    return cand
+        return None
+
+    moved_commitments: list[dict] = []
     pinned = [t for t in extracted_tasks if _is_strict_pinned(t)]
     for task in list(pinned):
         hits = pinned_conflicts(task, fixed_slots, existing)
         if hits:
-            # For recurring series or personal commitments that hit a routine meal/class slot,
-            # widen the day window so the solver auto-places it in the nearest conflict-free slot on that day.
+            # A personal appointment (or a recurring series) never overlaps a class: it moves to the
+            # NEAREST free slot that day and the reply says so (it used to move silently, often to 08:00).
             if task.recurrence_rule is not None or task.entry_type == "personal_commitment":
+                names = [next((f.title for f in fixed_slots if f.event_id == h), "a booked task") for h in hits]
+                old_start, old_end = task.requested_start, task.deadline
+                cand = _nearest_free_start(task)
+                if cand is not None:
+                    task.requested_start = cand
+                    task.deadline = cand + timedelta(minutes=task.estimated_minutes or 60)
+                    if task.recurrence_rule is not None and any(m["title"] == task.title for m in moved_commitments):
+                        next(m for m in moved_commitments if m["title"] == task.title)["days"] += 1
+                    else:
+                        moved_commitments.append({
+                            "days": 1,
+                            "title": task.title,
+                            "requested_start": old_start.isoformat(), "requested_end": old_end.isoformat(),
+                            "new_start": task.requested_start.isoformat(), "new_end": task.deadline.isoformat(),
+                            "conflicts": list(dict.fromkeys(names)),
+                        })
+                    continue
                 day_base = task.requested_start.replace(hour=8, minute=0, second=0, microsecond=0)
                 task.requested_start = max(now, day_base)
                 task.deadline = task.requested_start.replace(hour=23, minute=0, second=0, microsecond=0)
@@ -1005,7 +1038,14 @@ def _plan_and_respond(
         b = long_pinned[0]
         message += (f" Lưu ý: '{b.title}' kéo dài {_minutes_label(b.duration_minutes)} liên tục "
                     f"({b.start_time:%H:%M}–{b.end_time:%H:%M}); bạn nên nghỉ 10–15 phút sau mỗi 60–90 phút học.")
-    return commit(ready_tasks, new_blocks, route, message, explanation=schedule_result.explanation)
+    for mv in moved_commitments:
+        rs, re_, ns, ne = (datetime.fromisoformat(mv[k]) for k in ("requested_start", "requested_end", "new_start", "new_end"))
+        when = f"{rs:%d/%m}" if mv.get("days", 1) == 1 else f"{rs:%d/%m} (và {mv['days'] - 1} ngày khác)"
+        message += (f" '{mv['title']}' lúc {rs:%H:%M}–{re_:%H:%M} {when} trùng {', '.join(mv['conflicts'])}, "
+                    f"nên được dời sang {ns:%H:%M}–{ne:%H:%M} (khung trống gần nhất). "
+                    "Nếu không đổi được giờ hẹn, hãy kéo khối về giờ cũ.")
+    return commit(ready_tasks, new_blocks, route, message, explanation=schedule_result.explanation,
+                  moved_commitments=moved_commitments)
 
 
 # =====================================================================

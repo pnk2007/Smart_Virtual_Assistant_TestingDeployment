@@ -116,6 +116,11 @@ PERSONAL_COMMITMENT_PHRASES: list[str] = [
     "dentist", "kham rang", "nha si", "doctor", "kham benh", "bac si",
     "shopping", "go shopping", "grocery", "di cho", "di sieu thi", "mua sam",
     "da bong", "cau long", "yoga", "meditation", "thien", "haircut", "cat toc",
+    # 13/12: errands, family, events and part-time work found while checking slide "Upgrade 2"
+    "cinema", "go to the cinema", "rap phim", "birthday party", "an sinh nhat", "di sinh nhat",
+    "du sinh nhat", "tiec sinh nhat", "tiec", "dam cuoi", "wedding", "pick up", "don em", "don con", "don ban", "don me",
+    "dua don", "call mom", "call dad", "call my", "phone call", "goi dien", "part-time", "part time",
+    "lam them", "di lam", "ca lam",
 ]
 
 # Words stripped from the start / end of a title (folded, whole words, applied repeatedly).
@@ -250,7 +255,11 @@ _WEEKDAY_RE = re.compile(
 _RELATIVE_RE = re.compile(
     r"\b(?:(sang|trua|chieu|toi|dem)\s+(nay|mai|qua)|(?:hom|ngay)\s+(nay|mai|qua|kia)|(cuoi\s+tuan(?:\s+nay)?))\b"
 )
-_BARE_TOMORROW_RE = re.compile(r"\b(?:truoc|vao|han|den|cho|het)\s+(mai)\b")
+# Bare "mai" = tomorrow after a time word, or opening the request / a clause ("mai 3 giờ chiều khám răng"
+# was booked TODAY). Elsewhere a bare "mai" may be a name ("gặp Mai"), so it is left alone.
+_ON_DAY_VI_RE = re.compile(r"\bvao\s+(?:thu\s*(?:hai|ba|tu|nam|sau|bay|[2-7])|chu\s*nhat|ngay\s+mai|mai)\b")
+_BY_CLOCK_VI_RE = re.compile(r"\b(?:truoc|cham nhat|tre nhat)\s+(?:luc\s+)?\d{1,2}\s*(?:h|gio|:)")
+_BARE_TOMORROW_RE = re.compile(r"(?:\b(?:truoc|vao|han|den|cho|het)\s+|^\s*|[,;.]\s*)(mai)\b")
 _QUALIFIER_RE = re.compile(r"\btuan\s+(nay|sau|toi)\b")
 # "chủ nhật này", "thứ 4 này": "này" right after a weekday = this week (masked from the title).
 _WEEKDAY_THIS_RE = re.compile(r"(?:\bthu\s*(?:hai|ba|tu|nam|sau|bay|[2-7])|\bchu\s*nhat)\s+(nay)\b")
@@ -852,6 +861,16 @@ def _parse_segment(src: str, folded: str, seg: _Segment, now: datetime) -> _Pars
         do_at = _do_at_window(time_tokens, folded[:e], now, minutes)    # "vào thứ 4 từ 8 giờ", "tối mai"
         if do_at:
             requested_start, deadline = do_at
+    # "làm bài VÀO thứ 4 TRƯỚC 23h": the day is when to work, "trước" only bounds the clock -> window
+    # Wednesday 08:00-23:00. "TRƯỚC 23h thứ 4" (deadline word before the day) stays a deadline.
+    if requested_start is None and deadline is not None:
+        seg_f = folded[s:e]
+        on_day = _ON_DAY_VI_RE.search(seg_f)
+        by_clock = _BY_CLOCK_VI_RE.search(seg_f)
+        if on_day and by_clock and by_clock.start() > on_day.end() - 1:
+            day_start = max(deadline.replace(hour=8, minute=0, second=0, microsecond=0), _ceil_15(now))
+            if deadline > day_start + timedelta(minutes=minutes or 0):
+                requested_start = day_start
     for t in time_tokens:
         glue = _TIME_GLUE_BEFORE_RE.search(folded[s:t.start])
         masked.append((s + glue.start() if glue else t.start, t.end))
@@ -878,6 +897,17 @@ def _parse_segment(src: str, folded: str, seg: _Segment, now: datetime) -> _Pars
 
     if is_splittable and is_continuous_single_session_title(title):
         is_splittable = False
+
+    # A personal appointment at a clock time ("khám răng lúc 3 giờ chiều mai") is pinned to that hour
+    # (1 h by default) instead of the study window [start, 23:00]; same rule as the English parser.
+    if (
+        requested_start is not None
+        and minutes is None
+        and any(t.kind == "clock" for t in time_tokens)
+        and not _DEADLINE_WORD_RE.search(folded[s:e])
+        and is_personal_commitment_title(title)
+    ):
+        deadline = requested_start + timedelta(minutes=60)
 
     if importance is None and _EXAM_RE.search(folded[s:e]):
         importance_inferred: Optional[int] = 4

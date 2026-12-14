@@ -57,7 +57,9 @@ from src.schemas import ScheduledBlock, TaskItem  # noqa: E402
 from src.storage.schedule_store import ScheduleStore  # noqa: E402
 
 DEFAULT_BENCHMARK = REPO_ROOT / "evaluation" / "benchmark_cases.json"
-DEFAULT_CALENDAR = REPO_ROOT / "data" / "sample_calendar.json"
+# The 30 cases were written against this fixed calendar (e.g. TC20: Wednesday lecture 13:00-15:00).
+# data/sample_calendar.json is now the real HCMUS timetable used by the app, so it must not drive the benchmark.
+DEFAULT_CALENDAR = REPO_ROOT / "tests" / "data" / "sample_calendar_fixture.json"
 DEFAULT_TEMPLATES = REPO_ROOT / "data" / "task_templates.json"
 DEFAULT_OUT_DIR = REPO_ROOT / "evaluation" / "results"
 
