@@ -260,9 +260,13 @@ def _localize_response_message(resp: OrchestratorResponse, language: Optional[st
                         where = f"in the window {ws:%H:%M %d/%m}–{we:%H:%M %d/%m}"
                     except ValueError:
                         pass
-                msg = f"Schedule overload: {req_h}h needed {where}, but only {avail_h}h of open capacity remains"
                 deficit = ov.get("deficit_hours")
-                msg += f" ({deficit}h short)." if deficit else "."
+                if deficit:
+                    msg = (f"Schedule overload: {req_h}h needed {where}, but only {avail_h}h of open "
+                           f"capacity remains ({deficit}h short).")
+                else:
+                    msg = (f"Almost full: {req_h}h needed {where} and {avail_h}h is free on paper, but the gaps "
+                           "are too short or scattered for 60–90 min sessions with 15 min breaks.")
                 msg += " Choose an option below."
             else:
                 msg = "Not enough open study slots before the deadline. Please select a resolution strategy below."

@@ -327,6 +327,16 @@ def _clean_task_title(raw_title: str, idx: int = 1) -> str:
     cleaned = re.sub(r"^\s*(?:for|to|on|about|around)\s+", "", cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(r"^\s*(?:my|the|a|an)\s+", "", cleaned, flags=re.IGNORECASE)
 
+    # A trailing priority note is metadata, not part of the name ("Read Economics chapters, low priority").
+    cleaned = re.sub(
+        r"[\s,;-]*\b(?:(?:very\s+)?(?:low|medium|high|top)\s+priority|priority\s+(?:low|medium|high|\d)"
+        r"|importance\s*\d|not\s+urgent|urgent)\s*$",
+        "", cleaned, flags=re.IGNORECASE,
+    )
+
+    # "Tập gym mỗi" (the day word was already taken as a date): drop the orphan "mỗi / hàng / every".
+    cleaned = re.sub(r"\s+(?:mỗi|moi|hàng|hang|hằng|every)\s*$", "", cleaned.strip(), flags=re.IGNORECASE)
+
     # Repeatedly strip trailing dangling prepositions, quantifiers, and recurrence tokens
     for _ in range(4):
         cleaned = re.sub(r"\s{2,}", " ", cleaned).strip(" ,.-:\"'“”‘’")
@@ -1014,6 +1024,18 @@ def _rule_based_parse(user_input: str, reference_now: datetime) -> tuple[str, li
         for i, task in enumerate(combined, start=1):
             task.task_id = f"TSK_{i:02d}"
         return classify_intent(cleaned_input), combined
+
+    # A Vietnamese request that mixes a repeating habit with other tasks ("khám răng lúc 3 giờ chiều thứ 4
+    # và tập gym mỗi ngày lúc 6 giờ sáng"): each clause is parsed on its own, so "mỗi ngày" expands only
+    # its own clause. It used to merge both into one task, or drop the repetition.
+    if (len(clauses) > 1 and not has_dag_or_header and looks_vietnamese(cleaned_input)
+            and _detect_recurrence_spec(cleaned_input)[1]):
+        combined_rec: list[TaskItem] = []
+        for clause in clauses:
+            combined_rec.extend(_rule_based_parse(clause, reference_now)[1])
+        for i, task in enumerate(combined_rec, start=1):
+            task.task_id = f"TSK_{i:02d}"
+        return classify_intent(cleaned_input), combined_rec
 
     if looks_vietnamese(cleaned_input) and not _ENGLISH_FRAME_RE.search(cleaned_input):
         parsed = parse_vietnamese_request(cleaned_input, reference_now)

@@ -211,3 +211,30 @@ def test_demo_seed_current_week_skips_the_past_morning(client):
     client.post("/api/schedule/seed-anti-greedy-demo", json={"week_start": "2026-12-14", "reference_now": ref})
     g = client.get("/api/schedule/compare-greedy", params={"week_start": "2026-12-14", "reference_now": ref}).json()
     assert all(b["start_time"] >= "2026-12-14T10:00" for b in g["anti_greedy_blocks"] + g["greedy_blocks"])
+
+
+def test_trailing_priority_note_is_not_part_of_the_title():
+    task = parse_request("read Economics chapters 3 hours by Saturday 10pm, low priority", THU).tasks[0]
+    assert task.title == "Read Economics chapters"
+
+
+def test_overload_message_never_says_zero_hours_short(client):
+    resp = _schedule(client, "Trước 23h thứ 2 mình phải xong: ôn Giải tích 5 tiếng, làm bài tập Mạng 3 tiếng "
+                             "và viết báo cáo Kinh tế 4 tiếng.", SUN.replace(hour=15, minute=30), language="vi")
+    assert resp["status"] == "OVERLOAD"
+    assert "Thiếu 0 giờ" not in resp["message"]
+
+
+@pytest.mark.parametrize("joiner", [" và ", "; "])
+def test_vietnamese_habit_mixed_with_another_task(joiner):
+    # "mỗi ngày" used to merge both tasks into one (with "và") or be dropped (with ";").
+    text = f"Khám răng lúc 3 giờ chiều thứ 4{joiner}tập gym mỗi ngày lúc 6 giờ sáng 30 phút"
+    tasks = parse_request(text, SUN.replace(hour=15, minute=30)).tasks
+    dentist = [t for t in tasks if t.title == "Khám răng"]
+    gym = [t for t in tasks if t.title == "Tập gym"]
+    assert len(dentist) == 1 and dentist[0].requested_start == datetime(2026, 12, 16, 15, 0)
+    assert len(gym) == 7 and all(t.recurrence_rule is not None for t in gym)
+
+
+def test_habit_title_has_no_orphan_moi():
+    assert {t.title for t in parse_request("tập gym mỗi ngày lúc 6 giờ tối", THU).tasks} == {"Tập gym"}

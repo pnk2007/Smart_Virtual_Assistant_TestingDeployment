@@ -180,11 +180,20 @@ def analyse_overload(
     }
     where = (f"trong khung {window_start:%H:%M} {window_start:%d/%m}–{horizon:%H:%M} {horizon:%d/%m}"
              if in_window else "trước hạn")
-    message = (
-        f"Không đủ thời gian: cần {_h(required)} giờ nhưng {where} chỉ còn tối đa "
-        f"{_h(available)} giờ học (đã tính lịch cố định, việc đã xếp và trần 6 giờ/ngày). "
-        f"Thiếu {_h(deficit)} giờ. Bạn chọn một phương án bên dưới nhé."
-    )
+    if deficit > 0:
+        message = (
+            f"Không đủ thời gian: cần {_h(required)} giờ nhưng {where} chỉ còn tối đa "
+            f"{_h(available)} giờ học (đã tính lịch cố định, việc đã xếp và trần 6 giờ/ngày). "
+            f"Thiếu {_h(deficit)} giờ. Bạn chọn một phương án bên dưới nhé."
+        )
+    else:
+        # Capacity covers the hours on paper, but the free gaps are too short or scattered for
+        # 60-90 min sessions with 15 min breaks (it used to say "Thiếu 0 giờ").
+        message = (
+            f"Gần như kín lịch: cần {_h(required)} giờ, {where} còn {_h(available)} giờ trống, nhưng các "
+            "khoảng trống quá ngắn hoặc rời rạc cho các buổi học 60–90 phút có nghỉ 15 phút, nên không xếp hết được. "
+            "Bạn chọn một phương án bên dưới nhé."
+        )
     return ERR_INSUFFICIENT_FREE_SLOTS, resolution, message
 
 
