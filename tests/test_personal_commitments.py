@@ -238,3 +238,10 @@ def test_vietnamese_habit_mixed_with_another_task(joiner):
 
 def test_habit_title_has_no_orphan_moi():
     assert {t.title for t in parse_request("tập gym mỗi ngày lúc 6 giờ tối", THU).tasks} == {"Tập gym"}
+
+
+def test_moved_appointment_respects_evening_routines_a_week_ahead(client):
+    # The calendar used to stop at the deadline + 1 h, so dinner on 21/12 was invisible and the dentist
+    # moved onto it (17:15-18:15).
+    resp = _schedule(client, "dentist appointment next Monday at 3pm", datetime(2026, 12, 14, 14, 0))
+    assert _blocks(resp) == [("12-21T19:00", "20:00")]

@@ -732,6 +732,10 @@ def _plan_and_respond(
     furthest_deadline = max(
         [window_end] + [t.deadline + timedelta(hours=1) for t in extracted_tasks if t.deadline is not None]
     )
+    # One extra day of calendar: an appointment that hits a class may move later that same day, so the
+    # evening routines must be visible ("dentist next Monday 3pm" landed on dinner when the calendar stopped
+    # at 16:00, the deadline + 1 h).
+    furthest_deadline = furthest_deadline + timedelta(days=1)
     try:
         fixed_slots = hard_slots(now, furthest_deadline)
     except (OSError, ValueError) as exc:
